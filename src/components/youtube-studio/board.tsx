@@ -12,6 +12,7 @@ import { runCut } from "@/components/creative-studio/pipeline";
 import { AwsLimitNote } from "@/components/creative-studio/aws-limit-note";
 import { Chip } from "@/components/creative-studio/canvas";
 import { YT_CTA_CLASSES, YT_GHOST, ytApi, ytSend } from "@/components/youtube-studio/ui";
+import { PackageCard } from "@/components/youtube-studio/package-card";
 
 type Tone = "neutral" | "blue" | "red" | "amber" | "green";
 type Kind = "manus" | "pick" | "poll" | "script" | "cut" | "edit" | "kling" | "fit" | "broll";
@@ -387,6 +388,7 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
       </div>
 
       {(done === chapters.length || video.stitch) && <FinalCard video={video} ready={done === chapters.length} onVideo={onVideo} />}
+      {chapters.every((v) => v.finalCut) && <PackageCard key={video.package?.at ?? "none"} video={video} onVideo={onVideo} />}
 
       <ol className="space-y-2">
         {chapters.map((v) => {

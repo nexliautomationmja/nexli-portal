@@ -11,7 +11,7 @@ import type { TranscriptWord } from "@/lib/creative-studio/tables";
  * "C-P-A" → "CPA", "I-R-S" → "IRS".
  */
 
-const LETTER_SPELLINGS: Record<string, string> = { "C-P-A": "CPA", "I-R-S": "IRS", "C-E-O": "CEO", "P-AND-L": "P&L" };
+export const LETTER_SPELLINGS: Record<string, string> = { "C-P-A": "CPA", "I-R-S": "IRS", "C-E-O": "CEO", "P-AND-L": "P&L" };
 
 export function normalizeWord(raw: string): string {
   let w = raw.trim().toUpperCase();

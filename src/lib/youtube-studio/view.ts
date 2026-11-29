@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { creativeEdits, creativeProjects } from "@/lib/creative-studio/tables";
 import { presignOutput } from "@/lib/creative-studio/remotion";
 import type { StitchState } from "@/lib/youtube-studio/stitch";
+import type { YoutubePackage } from "@/lib/youtube-studio/package";
 import { signPaths } from "@/lib/creative-studio/storage";
 import { youtubeVideos } from "@/lib/youtube-studio/tables";
 import { outlineMinutes, type YoutubeOutline } from "@/lib/youtube-studio/shared";
@@ -32,6 +33,8 @@ export interface YoutubeVideoView {
   chapters: ChapterLite[];
   /** The joined MP4: its link (6 h), size and chapter starts; `current` = made from every chapter's latest render. */
   stitch: (StitchState & { url: string | null; current: boolean }) | null;
+  /** The YouTube upload details (title, description, tags), once written. */
+  package: YoutubePackage | null;
   error: string | null;
   createdAt: string;
 }
@@ -74,6 +77,7 @@ export async function videoView(video: YoutubeVideo): Promise<YoutubeVideoView> 
     planning: Boolean(video.claimedAt && Date.now() - video.claimedAt.getTime() < PLANNING_MS),
     chapters: chapters.map((c) => ({ id: c.id, index: c.youtubeIndex ?? 0, title: c.title, status: c.status })),
     stitch: await stitchView(video.stitch as StitchState | null, chapters.map((c) => c.id)),
+    package: (video.package as unknown as YoutubePackage | null) ?? null,
     error: video.error,
     createdAt: video.createdAt.toISOString(),
   };
