@@ -267,7 +267,7 @@ export async function addClipVideo(projectId: string, file: File, afterIdx: numb
 }
 
 /** Kling accepts PNG/JPG only — convert a WebP frame to PNG in the browser. */
-async function toPng(blob: Blob): Promise<{ blob: Blob; mime: string }> {
+export async function toPng(blob: Blob): Promise<{ blob: Blob; mime: string }> {
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement("canvas");
   canvas.width = bitmap.width;

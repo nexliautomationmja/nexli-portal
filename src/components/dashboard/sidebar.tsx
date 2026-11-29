@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/icons";
 import { NotificationBell } from "@/components/dashboard/notification-bell";
 import { MetaLogo } from "@/components/creative-studio/meta";
+import { YouTubeLogo } from "@/components/youtube-studio/youtube-logo";
 import { ShimmerPill } from "@/components/ui/shimmer-pill";
 import type { Tier } from "@/lib/tier-access";
 
@@ -68,7 +69,8 @@ type NavAccent =
   | "emerald"
   | "amber"
   | "neutral"
-  | "meta";
+  | "meta"
+  | "youtube";
 
 interface NavItem {
   href: string;
@@ -177,6 +179,7 @@ const fullNav: NavItem[] = fullNavOrder
 /** Admin-only tools (Marcel and team members), shown right after Engagements. */
 const adminNav: NavItem[] = [
   { href: "/dashboard/creative-studio", label: "Creative Studio", icon: MetaLogo, accent: "meta" },
+  { href: "/dashboard/youtube-studio", label: "YouTube Studio", icon: YouTubeLogo, accent: "youtube" },
   { href: "/dashboard/ads", label: "Ads Command Center", icon: MetaLogo, accent: "meta", badgeNoun: "to review", badgeOnIcon: true, shimmer: true },
 ];
 

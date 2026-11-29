@@ -11,7 +11,7 @@ export const SYNE = { fontFamily: "var(--font-syne), sans-serif" };
 
 // ─── Color system (literal Tailwind classes per accent) ────
 
-export type Accent = "blue" | "violet" | "cyan" | "amber" | "emerald" | "stripe" | "lime";
+export type Accent = "blue" | "violet" | "cyan" | "amber" | "emerald" | "stripe" | "lime" | "red";
 
 export const ACCENT = {
   blue: {
@@ -75,6 +75,19 @@ export const ACCENT = {
     noteStrip: "bg-lime-400/10 border border-lime-400/20",
     successStrip: "bg-lime-400/10 border border-lime-400/30",
     dotBg: "#A3E635",
+  },
+  red: {
+    // YouTube Studio (Nov 29 2026): YouTube's red.
+    chip: "bg-red-500/20 border border-red-500/35",
+    chipGlow: "drop-shadow(0 4px 10px rgba(255, 0, 0, 0.3))",
+    icon: "text-red-400",
+    headerTile: "bg-red-500/10 border border-red-500/20",
+    headerIcon: "text-red-500",
+    check: "text-red-500",
+    badgeDone: "bg-red-500/20 text-red-200 border border-red-500/30",
+    noteStrip: "bg-red-500/10 border border-red-500/20",
+    successStrip: "bg-red-500/10 border border-red-500/30",
+    dotBg: "#FF0000",
   },
   emerald: {
     chip: "bg-emerald-500/20 border border-emerald-500/30",

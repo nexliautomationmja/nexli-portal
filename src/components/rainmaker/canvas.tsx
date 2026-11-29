@@ -40,7 +40,14 @@ export function RainmakerStyles() {
  * Edge to edge on phones, framed from sm up. overflow-clip (not hidden) keeps
  * sticky children sticking to the viewport.
  */
-export function RainmakerCanvas({ fill = false, children }: { fill?: boolean; children: React.ReactNode }) {
+/** The canvas's three background glows: the brand's blue / violet / cyan, or YouTube Studio's reds. */
+const GLOWS = {
+  brand: ["rgba(59,130,246,0.12)", "rgba(139,92,246,0.09)", "rgba(6,182,212,0.09)"],
+  red: ["rgba(255,0,0,0.13)", "rgba(244,63,94,0.08)", "rgba(220,38,38,0.09)"],
+} as const;
+
+export function RainmakerCanvas({ fill = false, glow = "brand", children }: { fill?: boolean; glow?: keyof typeof GLOWS; children: React.ReactNode }) {
+  const [g1, g2, g3] = GLOWS[glow];
   // `fill`: exactly one screen tall (chat pages scroll inside, not the page).
   // The phone top bar shows until md, so the height switches there.
   const height = fill
@@ -53,9 +60,9 @@ export function RainmakerCanvas({ fill = false, children }: { fill?: boolean; ch
     >
       <RainmakerStyles />
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-        <div className="absolute -top-40 -right-32 h-[560px] w-[560px] rounded-full" style={{ background: "radial-gradient(circle, rgba(59,130,246,0.12) 0%, transparent 70%)" }} />
-        <div className="absolute top-1/3 -left-40 h-[480px] w-[480px] rounded-full" style={{ background: "radial-gradient(circle, rgba(139,92,246,0.09) 0%, transparent 70%)" }} />
-        <div className="absolute -bottom-32 -right-24 h-[480px] w-[480px] rounded-full" style={{ background: "radial-gradient(circle, rgba(6,182,212,0.09) 0%, transparent 70%)" }} />
+        <div className="absolute -top-40 -right-32 h-[560px] w-[560px] rounded-full" style={{ background: `radial-gradient(circle, ${g1} 0%, transparent 70%)` }} />
+        <div className="absolute top-1/3 -left-40 h-[480px] w-[480px] rounded-full" style={{ background: `radial-gradient(circle, ${g2} 0%, transparent 70%)` }} />
+        <div className="absolute -bottom-32 -right-24 h-[480px] w-[480px] rounded-full" style={{ background: `radial-gradient(circle, ${g3} 0%, transparent 70%)` }} />
       </div>
       {children}
     </div>
@@ -86,6 +93,7 @@ export function PageColumn({
 const GRADIENT = {
   brand: "from-blue-400 via-violet-400 to-cyan-300",
   success: "from-emerald-300 to-cyan-300",
+  red: "from-red-500 via-rose-400 to-orange-300",
 } as const;
 
 /** Gradient text for headline words. */

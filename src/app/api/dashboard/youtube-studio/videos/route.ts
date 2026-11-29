@@ -1,0 +1,44 @@
+import { NextRequest, NextResponse } from "next/server";
+import { db } from "@/db";
+import { presenterForStudio } from "@/lib/creative-studio/presenters";
+import { requireYoutubeAdmin } from "@/lib/youtube-studio/access";
+import { youtubeVideos } from "@/lib/youtube-studio/tables";
+import { LENGTHS } from "@/lib/youtube-studio/shared";
+import { videoCards } from "@/lib/youtube-studio/view";
+
+export const maxDuration = 30;
+
+/** The owner's YouTube videos, newest first. */
+export async function GET() {
+  const access = await requireYoutubeAdmin();
+  if (!access.ok) return access.response;
+  return NextResponse.json({ videos: await videoCards(access.ownerId) });
+}
+
+/**
+ * A new YouTube video: { topic, targetMinutes (5–60), presenterId?, broll }.
+ * The page then writes its outline.
+ */
+export async function POST(req: NextRequest) {
+  const access = await requireYoutubeAdmin();
+  if (!access.ok) return access.response;
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const minutes = Number(body?.targetMinutes);
+  if (!(LENGTHS as readonly number[]).includes(minutes)) return NextResponse.json({ error: "Pick a length." }, { status: 400 });
+  const topic = typeof body?.topic === "string" ? body.topic.trim().slice(0, 6000) : "";
+  // Nexli's studio (no studio row): a saved presenter of it, or null = Daniela.
+  const presenter = await presenterForStudio(access.ownerId, null, body?.presenterId ?? null);
+  if (presenter === undefined) return NextResponse.json({ error: "That presenter isn't in Nexli's studio." }, { status: 400 });
+  const [row] = await db
+    .insert(youtubeVideos)
+    .values({
+      ownerId: access.ownerId,
+      createdBy: access.actorId,
+      topic,
+      targetMinutes: minutes,
+      presenter,
+      broll: body?.broll === true,
+    })
+    .returning({ id: youtubeVideos.id });
+  return NextResponse.json({ ok: true, id: row.id });
+}

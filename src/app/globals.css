@@ -474,6 +474,14 @@ html {
 .dark .icon-chip-meta {
   border-color: rgba(163, 230, 53, 0.6);
 }
+/* YouTube Studio: the YouTube logo (it brings its own red) in a red outline. */
+.icon-chip-youtube {
+  background: rgba(255, 0, 0, 0.1);
+  border-color: rgba(204, 0, 0, 0.45);
+}
+.dark .icon-chip-youtube {
+  border-color: rgba(255, 80, 80, 0.55);
+}
 
 /* Colored glow in dark mode — the Launch Pad chip look */
 .dark .icon-chip-blue { filter: drop-shadow(0 4px 10px rgba(37, 99, 235, 0.35)); }
@@ -484,6 +492,7 @@ html {
 .dark .icon-chip-amber { filter: drop-shadow(0 4px 10px rgba(245, 158, 11, 0.35)); }
 .dark .icon-chip-rose { filter: drop-shadow(0 4px 10px rgba(244, 63, 94, 0.35)); color: #fb7185; }
 .dark .icon-chip-meta { filter: drop-shadow(0 4px 10px rgba(163, 230, 53, 0.35)); }
+.dark .icon-chip-youtube { filter: drop-shadow(0 4px 10px rgba(255, 0, 0, 0.35)); }
 /* Ads Command Center: the Rainmaker shimmer ring (drawn in the sidebar) with a violet glow */
 .dark .icon-chip-shimmer { filter: drop-shadow(0 4px 10px rgba(139, 92, 246, 0.35)); }
 

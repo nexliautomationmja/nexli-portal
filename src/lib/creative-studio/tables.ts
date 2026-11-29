@@ -442,6 +442,9 @@ export const creativeProjects = pgTable("creative_projects", {
   scriptScore: jsonb("script_score").$type<ScriptScore | null>(),
   /** A request is checking Kling or saving a render for this video (the page and the cron take turns; stale after 150 s). */
   pollClaimedAt: timestamp("poll_claimed_at"),
+  /** A chapter of a YouTube Studio video (youtube_videos.id) and its place in it (0-based); null on every other video. */
+  youtubeVideoId: uuid("youtube_video_id"),
+  youtubeIndex: integer("youtube_index"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -1170,6 +1173,10 @@ export function ensureCreativeStudioTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE "creative_clips" ADD COLUMN IF NOT EXISTS "upload" jsonb`);
       // Nov 29 2026: the page and the background cron take turns checking Kling / saving renders.
       await db.execute(sql`ALTER TABLE "creative_projects" ADD COLUMN IF NOT EXISTS "poll_claimed_at" timestamp`);
+      // Nov 29 2026: YouTube Studio's chapters are Creative Studio videos.
+      await db.execute(sql`ALTER TABLE "creative_projects" ADD COLUMN IF NOT EXISTS "youtube_video_id" uuid`);
+      await db.execute(sql`ALTER TABLE "creative_projects" ADD COLUMN IF NOT EXISTS "youtube_index" integer`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_projects_youtube_idx" ON "creative_projects" ("youtube_video_id", "youtube_index")`);
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "creative_hook_tests" (
           "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
