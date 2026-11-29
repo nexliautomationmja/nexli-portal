@@ -105,6 +105,9 @@ function ffmpegBinary(): Promise<string> {
   return binary;
 }
 
+/** The ffmpeg binary's path (for a caller that streams through it, e.g. YouTube Studio's join). */
+export const ffmpegPath = () => ffmpegBinary();
+
 function run(args: string[], timeoutMs = 240_000): Promise<{ stderr: string }> {
   return ffmpegBinary().then(
     (bin) =>

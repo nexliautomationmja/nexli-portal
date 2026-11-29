@@ -386,6 +386,8 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
         </div>
       </div>
 
+      {(done === chapters.length || video.stitch) && <FinalCard video={video} ready={done === chapters.length} onVideo={onVideo} />}
+
       <ol className="space-y-2">
         {chapters.map((v) => {
           const st = stageOf(v, firstScripted);
@@ -439,6 +441,74 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
         </p>
       )}
     </section>
+  );
+}
+
+/** The whole video: join the rendered chapters into one MP4 (again when a chapter changes), watch it, download it. */
+function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: boolean; onVideo: (v: YoutubeVideoView) => void }) {
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const st = video.stitch;
+  // A join older than its 6-minute claim belongs to a request that died.
+  const [loadedAt] = useState(() => Date.now());
+  const live = joining || (st?.status === "joining" && loadedAt - new Date(st.at).getTime() < 6 * 60_000);
+
+  async function join() {
+    setJoining(true);
+    setError(null);
+    const r = await ytSend<YoutubeVideoView>(ytApi(`${video.id}/stitch`), "POST");
+    setJoining(false);
+    if (r.ok) onVideo(r.data);
+    else {
+      setError(r.error);
+      if (r.data) onVideo(r.data);
+    }
+  }
+
+  const mb = st?.bytes ? Math.round(st.bytes / 1024 / 1024) : null;
+  const length = st?.durationS ? `${Math.floor(st.durationS / 60)}:${String(Math.round(st.durationS % 60)).padStart(2, "0")}` : null;
+  return (
+    <div className="rounded-3xl border border-red-500/30 bg-red-500/[0.06] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[15px] font-bold text-white" style={SYNE}>
+          The YouTube video
+        </p>
+        {st?.status === "done" && (
+          <Chip tone={st.current ? "green" : "amber"}>
+            {st.current ? "Up to date" : "A chapter changed since"} · {length}
+            {mb ? ` · ${mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`}` : ""}
+          </Chip>
+        )}
+      </div>
+      {st?.status === "done" && st.url ? (
+        <div className="mt-3 space-y-3">
+          <video src={st.url} controls playsInline preload="metadata" className="aspect-video w-full rounded-2xl border border-white/10 bg-black" />
+          <div className="flex flex-wrap items-center gap-2">
+            <a href={st.url} download className={`${YT_CTA_CLASSES} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
+              Download the MP4
+            </a>
+            {ready && !st.current && (
+              <button type="button" onClick={() => void join()} disabled={live} className={YT_GHOST}>
+                {live ? "Joining…" : "Join again with the new renders"}
+              </button>
+            )}
+            <span className="text-[11px] text-neutral-500">The link lasts 6 hours (reload the page for a new one).</span>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <p className="min-w-0 flex-1 text-sm text-neutral-200">
+            {ready ? "Every chapter is rendered. Join them into one MP4 for YouTube: the video is copied as it is (no quality loss), only the sound is evened out at the joins." : "Render every chapter first."}
+          </p>
+          {ready && (
+            <button type="button" onClick={() => void join()} disabled={live} className={`${YT_CTA_CLASSES} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
+              {live ? "Joining… (a few minutes)" : "Join into one video"}
+            </button>
+          )}
+        </div>
+      )}
+      {(error || st?.error) && <p className="mt-2 text-xs text-rose-200">{error ?? st?.error}</p>}
+    </div>
   );
 }
 

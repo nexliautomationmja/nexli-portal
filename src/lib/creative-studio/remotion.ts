@@ -182,6 +182,11 @@ export async function renderState(renderId: string, bucketName: string): Promise
   };
 }
 
+/** S3 in Remotion's region with its credentials: files kept next to the renders (a YouTube video's joined chapters). */
+export function remotionS3() {
+  return getAwsClient({ region: region(), service: "s3" });
+}
+
 export function presignOutput(bucketName: string, key: string, seconds = 6 * 3600): Promise<string> {
   return presignUrl({ region: region(), bucketName, objectKey: key, expiresInSeconds: seconds });
 }

@@ -1,6 +1,8 @@
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
-import { creativeProjects } from "@/lib/creative-studio/tables";
+import { creativeEdits, creativeProjects } from "@/lib/creative-studio/tables";
+import { presignOutput } from "@/lib/creative-studio/remotion";
+import type { StitchState } from "@/lib/youtube-studio/stitch";
 import { signPaths } from "@/lib/creative-studio/storage";
 import { youtubeVideos } from "@/lib/youtube-studio/tables";
 import { outlineMinutes, type YoutubeOutline } from "@/lib/youtube-studio/shared";
@@ -28,6 +30,8 @@ export interface YoutubeVideoView {
   /** The outline is being written right now (another tab, or this one). */
   planning: boolean;
   chapters: ChapterLite[];
+  /** The joined MP4: its link (6 h), size and chapter starts; `current` = made from every chapter's latest render. */
+  stitch: (StitchState & { url: string | null; current: boolean }) | null;
   error: string | null;
   createdAt: string;
 }
@@ -69,9 +73,28 @@ export async function videoView(video: YoutubeVideo): Promise<YoutubeVideoView> 
     outlineMinutes: outlineMinutes(video.outline),
     planning: Boolean(video.claimedAt && Date.now() - video.claimedAt.getTime() < PLANNING_MS),
     chapters: chapters.map((c) => ({ id: c.id, index: c.youtubeIndex ?? 0, title: c.title, status: c.status })),
+    stitch: await stitchView(video.stitch as StitchState | null, chapters.map((c) => c.id)),
     error: video.error,
     createdAt: video.createdAt.toISOString(),
   };
+}
+
+/** The join as the page shows it: a fresh link, and whether every chapter's latest render is in it. */
+async function stitchView(stitch: StitchState | null, chapterIds: string[]): Promise<YoutubeVideoView["stitch"]> {
+  if (!stitch) return null;
+  const url = stitch.status === "done" && stitch.bucket && stitch.key ? await presignOutput(stitch.bucket, stitch.key, 6 * 3600).catch(() => null) : null;
+  let current = false;
+  if (stitch.chapters?.length && chapterIds.length) {
+    const edits = await db
+      .select({ id: creativeEdits.id, projectId: creativeEdits.projectId })
+      .from(creativeEdits)
+      .where(and(inArray(creativeEdits.projectId, chapterIds), eq(creativeEdits.status, "done")))
+      .orderBy(desc(creativeEdits.version));
+    const latest = new Map<string, string>();
+    for (const e of edits) if (!latest.has(e.projectId)) latest.set(e.projectId, e.id);
+    current = stitch.chapters.length === chapterIds.length && stitch.chapters.every((c) => latest.get(c.projectId) === c.editId);
+  }
+  return { ...stitch, url, current };
 }
 
 /** The owner's videos, newest first, for the home page. */
