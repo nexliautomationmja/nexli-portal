@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeAssets, creativeClips } from "@/lib/creative-studio/tables";
 import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio/access";
-import { renderPiece } from "@/lib/creative-studio/autocut";
+import { probeDuration, renderPiece } from "@/lib/creative-studio/autocut";
 import { claimPiece, clipVideoFile, ensureTranscript, entryFor, findPiece, loadCut, planFor, releasePiece, tempDir } from "@/lib/creative-studio/autocut-service";
 import { writeStorage } from "@/lib/creative-studio/frames";
 
@@ -54,6 +54,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     video = video ?? (await clipVideoFile(current, dir));
     const out = path.join(dir, `piece-${plan.hash}.mp4`);
     await renderPiece(video, out, plan, cut.settings, project.format);
+    // Its true length (an editor timeline places each clip by it).
+    const pieceS = await probeDuration(out).catch(() => 0);
     const storagePath = `${project.id}/cut/${plan.hash}.mp4`;
     await writeStorage(storagePath, await fs.readFile(out), "video/mp4");
     // The claim becomes the piece.
@@ -64,7 +66,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         storagePath,
         mime: "video/mp4",
         durationMs: Math.round((plan.keptS / cut.settings.speed) * 1000),
-        metadata: { clipId: clip.id, hash: plan.hash, version: clip.version },
+        metadata: { clipId: clip.id, hash: plan.hash, version: clip.version, ...(pieceS > 0 ? { durationS: pieceS } : {}) },
       })
       .where(eq(creativeAssets.id, claim));
     claim = null;

@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { getSupabase } from "@/lib/supabase";
 import {
@@ -28,6 +28,10 @@ import { avatarElementFor, avatarOnScreen } from "@/lib/creative-studio/avatar-k
  *   • a clip with a Kling task id is never resubmitted (redo is explicit);
  *   • finished clips are copied into storage immediately — Kling's links
  *     expire in about 24 hours.
+ *
+ * Nov 29 2026: sending claims its clips first (two presses at once never
+ * send — and pay for — the same clip twice), and checking Kling takes a
+ * per-video turn (the page and the background cron never check together).
  */
 
 type Project = typeof creativeProjects.$inferSelect;
@@ -81,10 +85,23 @@ export interface SubmitReport {
 }
 
 /** Submit `clips` to Kling. Caller decides which clips (render all vs redo). */
-export async function submitClips(token: string, project: Project, clips: Clip[]): Promise<SubmitReport> {
+export async function submitClips(token: string, project: Project, asked: Clip[]): Promise<SubmitReport> {
   const started = Date.now();
   const report: SubmitReport = { submitted: 0, queued: 0, failed: 0, creditsNeeded: 0, creditsRemaining: null, message: null };
-  if (clips.length === 0) return report;
+  if (asked.length === 0) return report;
+
+  // Claim them: only clips still unsent (draft, no Kling task) are this request's to send.
+  const claimed = await db
+    .update(creativeClips)
+    .set({ status: "queued", updatedAt: new Date() })
+    .where(and(inArray(creativeClips.id, asked.map((c) => c.id)), eq(creativeClips.status, "draft"), isNull(creativeClips.klingTaskId)))
+    .returning({ id: creativeClips.id });
+  const mine = new Set(claimed.map((r) => r.id));
+  const clips = asked.filter((c) => mine.has(c.id));
+  if (clips.length === 0) {
+    report.message = "Those clips are already on their way to Kling.";
+    return report;
+  }
 
   // Credits: render what fits, say how many more are needed.
   report.creditsNeeded = clips.reduce((s, c) => s + c.durationS * CREDITS_PER_SECOND, 0);
@@ -116,7 +133,10 @@ export async function submitClips(token: string, project: Project, clips: Clip[]
   const pending = [...affordable];
   report.queued = clips.length - affordable.length;
 
-  await db.update(creativeClips).set({ status: "queued", updatedAt: new Date() }).where(inArray(creativeClips.id, affordable.map((c) => c.id)));
+  // What the balance doesn't cover goes straight back (claimed above, so only this request's).
+  const unaffordable = clips.filter((c) => !affordable.includes(c)).map((c) => c.id);
+  if (unaffordable.length) await db.update(creativeClips).set({ status: "draft", updatedAt: new Date() }).where(inArray(creativeClips.id, unaffordable));
+  if (affordable.length === 0) return report;
   await db.update(creativeProjects).set({ status: "rendering", updatedAt: new Date() }).where(eq(creativeProjects.id, project.id));
 
   let stop = false;
@@ -179,13 +199,11 @@ export async function submitClips(token: string, project: Project, clips: Clip[]
     }
   }
 
-  // Whatever wasn't sent goes back to draft so it can be sent later.
-  const [still] = await Promise.all([
-    db
-      .select({ id: creativeClips.id })
-      .from(creativeClips)
-      .where(and(eq(creativeClips.projectId, project.id), eq(creativeClips.status, "queued"))),
-  ]);
+  // Whatever this request claimed but didn't send goes back to draft so it can be sent later.
+  const still = await db
+    .select({ id: creativeClips.id })
+    .from(creativeClips)
+    .where(and(inArray(creativeClips.id, affordable.map((c) => c.id)), eq(creativeClips.status, "queued")));
   if (still.length > 0) {
     await db.update(creativeClips).set({ status: "draft", updatedAt: new Date() }).where(inArray(creativeClips.id, still.map((s) => s.id)));
     report.queued += still.length;
@@ -197,18 +215,56 @@ async function markClip(id: string, status: string, error: string) {
   await db.update(creativeClips).set({ status, error, updatedAt: new Date() }).where(eq(creativeClips.id, id));
 }
 
-/** Check rendering clips; store finished ones. Returns how many are still rendering. */
-export async function pollClips(token: string, project: Project): Promise<{ rendering: number; finished: number }> {
+/** Longer than the poll route's 120 s limit: a turn this old belongs to a request that died. */
+const POLL_CLAIM_STALE_S = 150;
+
+/**
+ * Take this video's turn at checking Kling or saving a render (the page and
+ * the background cron both do it). False while another request has it.
+ */
+export async function claimPoll(projectId: string): Promise<boolean> {
+  const rows = await db
+    .update(creativeProjects)
+    .set({ pollClaimedAt: sql`now()` })
+    .where(
+      and(
+        eq(creativeProjects.id, projectId),
+        sql`(${creativeProjects.pollClaimedAt} IS NULL OR ${creativeProjects.pollClaimedAt} < now() - ${sql.raw(`interval '${POLL_CLAIM_STALE_S} seconds'`)})`
+      )
+    )
+    .returning({ id: creativeProjects.id });
+  return rows.length > 0;
+}
+
+export async function releasePoll(projectId: string): Promise<void> {
+  await db.update(creativeProjects).set({ pollClaimedAt: null }).where(eq(creativeProjects.id, projectId));
+}
+
+/**
+ * Check rendering clips; store finished ones. Returns how many are still
+ * rendering, or `busy` while another request is checking this video.
+ */
+export async function pollClips(token: string, project: Project, budgetMs = POLL_BUDGET_MS): Promise<{ rendering: number; finished: number; busy?: boolean }> {
+  if (!(await claimPoll(project.id))) return { rendering: 0, finished: 0, busy: true };
+  try {
+    return await pollClaimed(token, project, budgetMs);
+  } finally {
+    await releasePoll(project.id).catch(() => {});
+  }
+}
+
+async function pollClaimed(token: string, project: Project, budgetMs: number): Promise<{ rendering: number; finished: number }> {
   const started = Date.now();
   const rendering = await db
     .select()
     .from(creativeClips)
-    .where(and(eq(creativeClips.projectId, project.id), eq(creativeClips.status, "rendering")));
+    .where(and(eq(creativeClips.projectId, project.id), eq(creativeClips.status, "rendering")))
+    .orderBy(asc(creativeClips.idx));
   let finished = 0;
   let left = rendering.length;
 
   for (const clip of rendering) {
-    if (Date.now() - started > POLL_BUDGET_MS) break;
+    if (Date.now() - started > budgetMs) break;
     if (!clip.klingTaskId) continue;
     let state;
     try {

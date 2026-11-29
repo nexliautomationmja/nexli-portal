@@ -1,0 +1,87 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { creativeClips, creativeEdits, creativeProjects, ensureCreativeStudioTables } from "@/lib/creative-studio/tables";
+import { pollClips } from "@/lib/creative-studio/render";
+import { pollEditRender } from "@/lib/creative-studio/edit-poll";
+import { accessToken, KlingNotConnectedError, KlingToolError } from "@/lib/creative-studio/kling-mcp";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+/** Leave time to answer before the 300 s limit. */
+const BUDGET_MS = 240_000;
+/** Of which Kling may use this much (its links expire in ~24 h, so it goes first). */
+const KLING_BUDGET_MS = 160_000;
+
+/**
+ * Every 5 minutes (Nov 29 2026): what the video pages do while they're open,
+ * done with them closed. Checks Kling for every video with clips rendering
+ * and saves the finished ones before Kling's links expire (~24 h), then checks
+ * Lambda renders (starts ones waiting for a slot, saves finished ones). Each
+ * video is claimed for its turn, so a page open at the same time never
+ * checks or saves alongside it.
+ */
+export async function GET(req: NextRequest) {
+  if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const started = Date.now();
+  await ensureCreativeStudioTables();
+  const out = { kling: { videos: 0, finished: 0, busy: 0, skipped: 0 }, renders: { videos: 0, failed: 0 } };
+
+  // Kling: videos with clips rendering, touched in the last 3 days, oldest-checked first.
+  const rendering = await db
+    .selectDistinct({ projectId: creativeClips.projectId })
+    .from(creativeClips)
+    .where(and(eq(creativeClips.status, "rendering"), sql`${creativeClips.updatedAt} > now() - interval '3 days'`));
+  const projects = rendering.length
+    ? await db.select().from(creativeProjects).where(inArray(creativeProjects.id, rendering.map((r) => r.projectId)))
+    : [];
+  const tokens = new Map<string, string | null>();
+  for (const project of projects) {
+    const left = KLING_BUDGET_MS - (Date.now() - started);
+    if (left < 15_000) break;
+    if (!tokens.has(project.ownerId)) {
+      tokens.set(
+        project.ownerId,
+        await accessToken(project.ownerId).catch((err) => {
+          if (!(err instanceof KlingNotConnectedError)) console.error("[cron/creative-studio] Kling token failed:", err instanceof Error ? err.message : err);
+          return null;
+        })
+      );
+    }
+    const token = tokens.get(project.ownerId);
+    if (!token) {
+      out.kling.skipped++;
+      continue;
+    }
+    try {
+      const r = await pollClips(token, project, Math.min(60_000, left - 10_000));
+      out.kling.videos++;
+      out.kling.finished += r.finished;
+      if (r.busy) out.kling.busy++;
+    } catch (err) {
+      if (err instanceof KlingToolError && err.kind === "auth") tokens.set(project.ownerId, null);
+      console.error("[cron/creative-studio] Kling check failed:", err instanceof Error ? err.message : err);
+    }
+  }
+
+  // Lambda renders: rendering (or waiting for a slot) in the last 2 days.
+  const edits = await db
+    .selectDistinct({ projectId: creativeEdits.projectId })
+    .from(creativeEdits)
+    .where(and(eq(creativeEdits.status, "rendering"), sql`${creativeEdits.updatedAt} > now() - interval '2 days'`));
+  const editProjects = edits.length ? await db.select().from(creativeProjects).where(inArray(creativeProjects.id, edits.map((e) => e.projectId))) : [];
+  for (const project of editProjects) {
+    if (BUDGET_MS - (Date.now() - started) < 30_000) break;
+    try {
+      await pollEditRender(project);
+      out.renders.videos++;
+    } catch (err) {
+      out.renders.failed++;
+      console.error("[cron/creative-studio] render check failed:", err instanceof Error ? err.message : err);
+    }
+  }
+  return NextResponse.json({ ...out, ms: Date.now() - started });
+}

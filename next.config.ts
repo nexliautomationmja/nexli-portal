@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
   // binary from @ffmpeg-installer with the cut routes.
   outputFileTracingIncludes: {
     "/api/dashboard/creative-studio/projects/[projectId]/cut/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
+    // Your own video added as a clip: its clean copy (clips/[clipId]/prepare).
+    "/api/dashboard/creative-studio/projects/[projectId]/clips/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     "/api/dashboard/creative-studio/projects/[projectId]/edit/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     // Reaction videos: stills and the light copy of the video she reacts to.
     "/api/dashboard/creative-studio/projects/[projectId]/source/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
@@ -17,6 +19,8 @@ const nextConfig: NextConfig = {
     // Ads grader: watches past ads and new creatives (stills at chosen seconds); the cron carries it on.
     "/api/dashboard/ads/grader/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     "/api/cron/ads": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
+    // Background Kling checks and render saves (reads a finished render's specs).
+    "/api/cron/creative-studio": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
   },
 };
 

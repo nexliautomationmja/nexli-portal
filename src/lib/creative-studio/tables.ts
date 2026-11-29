@@ -440,6 +440,8 @@ export const creativeProjects = pgTable("creative_projects", {
   hookOf: jsonb("hook_of").$type<HookOrigin | null>(),
   /** The script's score out of 100 on the grader's points (Nexli's studio, videos to recreate; script-score-shared.ts). */
   scriptScore: jsonb("script_score").$type<ScriptScore | null>(),
+  /** A request is checking Kling or saving a render for this video (the page and the cron take turns; stale after 150 s). */
+  pollClaimedAt: timestamp("poll_claimed_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -1166,6 +1168,8 @@ export function ensureCreativeStudioTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE "creative_projects" ADD COLUMN IF NOT EXISTS "script_score" jsonb`);
       // Nov 22 2026: your own video added as a clip.
       await db.execute(sql`ALTER TABLE "creative_clips" ADD COLUMN IF NOT EXISTS "upload" jsonb`);
+      // Nov 29 2026: the page and the background cron take turns checking Kling / saving renders.
+      await db.execute(sql`ALTER TABLE "creative_projects" ADD COLUMN IF NOT EXISTS "poll_claimed_at" timestamp`);
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "creative_hook_tests" (
           "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),

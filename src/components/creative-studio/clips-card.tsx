@@ -239,7 +239,8 @@ export function ClipsCard({
                     ? `${unsent.length} clip${unsent.length === 1 ? " hasn't" : "s haven't"} been sent yet.`
                     : "Some clips need a fix — see below."}
             </p>
-            {unsent.length > 0 && !rendering && (
+            {/* Sendable while others render: sending claims each clip, so nothing goes twice. */}
+            {unsent.length > 0 && (
               <button type="button" onClick={sendRemaining} disabled={sending || !kling?.connected} className={`${CTA_CLASSES} !inline-flex`}>
                 {sending ? "Sending to Kling…" : `Send ${unsent.length} to Kling`}
               </button>

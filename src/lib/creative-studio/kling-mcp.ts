@@ -199,6 +199,11 @@ export async function accessToken(ownerId: string): Promise<string> {
     await saveTokens(ownerId, t, refresh);
     return t.access_token!;
   } catch {
+    // The page and the background cron can refresh at the same moment: the loser's refresh
+    // token was just used up, but the winner's new token is already saved — use it.
+    const [again] = await db.select().from(creativeKlingConnections).where(eq(creativeKlingConnections.ownerId, ownerId)).limit(1);
+    const fresh = decrypt(again?.accessTokenEnc ?? null);
+    if (again && fresh && fresh !== access && again.expiresAt && again.expiresAt.getTime() - Date.now() > 60_000) return fresh;
     throw new KlingNotConnectedError("Your Kling sign-in expired. Reconnect Kling in the Creative Studio.");
   }
 }
