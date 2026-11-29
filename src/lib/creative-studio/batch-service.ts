@@ -31,6 +31,8 @@ export interface BatchVideo {
   manus: { status: string; waiting: boolean; error: string | null } | null;
   firstOptionId: string | null;
   clips: { total: number; done: number; working: number; failed: number; credits: number };
+  /** Words in its lines (YouTube Studio checks each chapter's length from them). */
+  words: number;
   cut: { id: string; status: string; version: number } | null;
   finalCut: boolean;
   edit: { status: string; style: string; progress: number; version: number; waiting: boolean } | null;
@@ -76,9 +78,24 @@ export async function batchSummary(batch: typeof creativeBatches.$inferSelect): 
     .from(creativeProjects)
     .where(eq(creativeProjects.batchId, batch.id))
     .orderBy(asc(creativeProjects.batchIndex));
+  const videos = await summarizeProjects(projects, (p) => batch.plan[p.batchIndex ?? -1], (p) => p.batchIndex ?? 0);
+  return { id: batch.id, studio, format: batch.format, count: batch.count, brief: batch.brief, createdAt: batch.createdAt.toISOString(), videos };
+}
+
+type ProjectRow = typeof creativeProjects.$inferSelect;
+
+/**
+ * Where each of these videos is, light enough to poll every few seconds: the
+ * batch board's summary, also used by YouTube Studio's chapter board.
+ * `planOf` gives a video's planned shot (and whether it's one to recreate).
+ */
+export async function summarizeProjects(
+  projects: ProjectRow[],
+  planOf: (p: ProjectRow) => { shot?: string; recreate?: boolean } | undefined,
+  indexOf: (p: ProjectRow) => number
+): Promise<BatchVideo[]> {
   const ids = projects.map((p) => p.id);
-  const none = { videos: [] as BatchVideo[] };
-  if (ids.length === 0) return { id: batch.id, studio, format: batch.format, count: batch.count, brief: batch.brief, createdAt: batch.createdAt.toISOString(), ...none };
+  if (ids.length === 0) return [];
 
   const [assets, clips, cuts, edits] = await Promise.all([
     db
@@ -133,7 +150,7 @@ export async function batchSummary(batch: typeof creativeBatches.$inferSelect): 
     const cut = cuts.find((c) => c.projectId === p.id);
     const edit = edits.find((e) => e.projectId === p.id);
     const framePath = firstFrame.get(p.id);
-    const item = batch.plan[p.batchIndex ?? -1];
+    const item = planOf(p);
     // A video to recreate: its reference (uploaded by the browser right after the batch was made).
     const refId = p.media?.mode === "recreate" ? p.media.ids[0] ?? null : null;
     const ref = refId ? mine.find((a) => a.id === refId && a.kind === "media_video") : undefined;
@@ -143,7 +160,7 @@ export async function batchSummary(batch: typeof creativeBatches.$inferSelect): 
     const eligible = scoreEligible(p);
     return {
       id: p.id,
-      index: p.batchIndex ?? 0,
+      index: indexOf(p),
       title: p.title,
       direction: p.brief?.direction ?? "",
       shot: item?.shot ?? "",
@@ -160,12 +177,13 @@ export async function batchSummary(batch: typeof creativeBatches.$inferSelect): 
         failed: pc.filter((c) => c.status === "failed" || c.status === "blocked").length,
         credits: pc.reduce((t, c) => t + c.durationS * CREDITS_PER_SECOND, 0),
       },
+      words: pc.reduce((t, c) => t + (c.line.trim() ? c.line.trim().split(/\s+/).length : 0), 0),
       cut: cut ? { id: cut.id, status: cut.status, version: cut.version } : null,
       finalCut: mine.some((a) => a.kind === "final_cut"),
       edit: edit ? { status: edit.status, style: edit.style, progress: edit.progress, version: edit.version, waiting: isWaiting(edit) } : null,
       adCopy: mine.some((a) => a.kind === "ad_copy"),
       recreate:
-        p.media?.mode === "recreate" || (batch.plan[p.batchIndex ?? -1]?.recreate ?? false)
+        p.media?.mode === "recreate" || (item?.recreate ?? false)
           ? {
               assetId: ref?.id ?? null,
               filename: refMeta.filename ?? "video",
@@ -185,5 +203,5 @@ export async function batchSummary(batch: typeof creativeBatches.$inferSelect): 
         : null,
     };
   });
-  return { id: batch.id, studio, format: batch.format, count: batch.count, brief: batch.brief, createdAt: batch.createdAt.toISOString(), videos };
+  return videos;
 }

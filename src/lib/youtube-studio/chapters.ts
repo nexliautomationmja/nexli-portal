@@ -1,0 +1,88 @@
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { db } from "@/db";
+import { creativeAssets, creativeProjects } from "@/lib/creative-studio/tables";
+import { EMPTY_BRIEF } from "@/lib/creative-studio/prompts";
+import { readStorage, setOpeningFrame } from "@/lib/creative-studio/frames";
+import { summarizeProjects, type BatchVideo } from "@/lib/creative-studio/batch-service";
+import { chapterDirection } from "@/lib/youtube-studio/focus";
+import { youtubeVideos } from "@/lib/youtube-studio/tables";
+import type { YoutubeVideo } from "@/lib/youtube-studio/access";
+import { chaptersOf } from "@/lib/youtube-studio/view";
+
+/**
+ * Make the chapters: one Creative Studio video per outline chapter (16:9,
+ * Nexli's studio, the video's presenter), each with its brief. A frame pasted
+ * for the video becomes every chapter's opening frame. Returns the new ids.
+ */
+export async function makeChapters(video: YoutubeVideo, actorId: string): Promise<string[]> {
+  const outline = video.outline;
+  if (!outline || outline.chapters.length < 3) throw new Error("Write the outline first (at least 3 chapters).");
+  const rows = await db
+    .insert(creativeProjects)
+    .values(
+      outline.chapters.map((c, i) => ({
+        ownerId: video.ownerId,
+        createdBy: actorId,
+        studioId: null,
+        title: `${i + 1}. ${c.title}`.slice(0, 200),
+        format: "vsl_16x9" as const,
+        rig: "solo_locked" as const,
+        brief: { ...EMPTY_BRIEF, direction: chapterDirection(video, i) },
+        presenter: video.presenter,
+        youtubeVideoId: video.id,
+        youtubeIndex: i,
+      }))
+    )
+    .returning({ id: creativeProjects.id });
+  if (video.frame?.path) {
+    const bytes = await readStorage(video.frame.path);
+    await copyFrameInto(await chaptersOf(video.id), bytes);
+  }
+  return rows.map((r) => r.id);
+}
+
+/** Make `bytes` the opening frame of each of these chapters (one at a time; each is a small PNG). */
+async function copyFrameInto(chapters: (typeof creativeProjects.$inferSelect)[], bytes: Buffer): Promise<void> {
+  for (const ch of chapters) await setOpeningFrame(ch, bytes, "youtube");
+}
+
+/** First frame (storage path) of each of these projects. */
+export async function firstFrames(projectIds: string[]): Promise<Map<string, string>> {
+  if (projectIds.length === 0) return new Map();
+  const frames = await db
+    .select({ projectId: creativeAssets.projectId, storagePath: creativeAssets.storagePath })
+    .from(creativeAssets)
+    .where(and(inArray(creativeAssets.projectId, projectIds), eq(creativeAssets.kind, "frame")))
+    .orderBy(asc(creativeAssets.sort));
+  const out = new Map<string, string>();
+  for (const f of frames) if (f.projectId && f.storagePath && !out.has(f.projectId)) out.set(f.projectId, f.storagePath);
+  return out;
+}
+
+/**
+ * Chapter 1's frame becomes every other chapter's opening frame (the ones
+ * without one), and the video's own frame. Returns how many it set.
+ */
+export async function spreadFirstFrame(video: YoutubeVideo): Promise<number> {
+  const chapters = await chaptersOf(video.id);
+  const first = chapters.find((c) => (c.youtubeIndex ?? 0) === 0);
+  if (!first) throw new Error("Make the chapters first.");
+  const frames = await firstFrames(chapters.map((c) => c.id));
+  const path = frames.get(first.id);
+  if (!path) throw new Error("Chapter 1 doesn't have a frame yet.");
+  const bytes = await readStorage(path);
+  const missing = chapters.filter((c) => c.id !== first.id && !frames.has(c.id));
+  await copyFrameInto(missing, bytes);
+  await db
+    .update(youtubeVideos)
+    .set({ frame: { path, mime: "image/png", width: null, height: null }, updatedAt: new Date() })
+    .where(eq(youtubeVideos.id, video.id));
+  return missing.length;
+}
+
+/** The chapters' progress, as the board polls it (the batch board's summary, plus each chapter's words). */
+export async function chapterSummary(video: YoutubeVideo): Promise<BatchVideo[]> {
+  const chapters = await chaptersOf(video.id);
+  const shot = video.outline?.shot ?? "";
+  return summarizeProjects(chapters, (p) => ((p.youtubeIndex ?? 0) === 0 ? { shot } : undefined), (p) => p.youtubeIndex ?? 0);
+}

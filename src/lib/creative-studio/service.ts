@@ -111,8 +111,13 @@ export async function scriptInputFor(
   const story = storyVideo(project, scenes, mode);
   const studio = await studioById(project.ownerId, project.studioId);
   const reference = await referenceVideoOf(project);
+  // A YouTube Studio chapter: the YouTube rules, the video's outline and this chapter's place (Nov 29 2026).
   // Recreating in Nexli's own studio: written for the current offer and to the grader's points, with his hook results.
-  const addendum = reference && studio.id === null ? recreateFocus(await recreateEvidence(project.ownerId)) : "";
+  const addendum = project.youtubeVideoId
+    ? ((await (await import("@/lib/youtube-studio/focus")).youtubeFocus(project.youtubeVideoId, project.youtubeIndex ?? 0)) ?? "")
+    : reference && studio.id === null
+      ? recreateFocus(await recreateEvidence(project.ownerId))
+      : "";
   const base = {
     title: project.title,
     format: project.format,
@@ -285,6 +290,8 @@ export async function projectDetail(project: Project) {
       })),
       direction: project.brief?.direction ?? "",
       batchId: project.batchId ?? null,
+      /** A chapter of a YouTube Studio video (its page links back to the video); null on every other video. */
+      youtube: project.youtubeVideoId ? { videoId: project.youtubeVideoId, index: project.youtubeIndex ?? 0 } : null,
       /** Which studio this video lives in (Nexli's or a client firm's). */
       studio: studioRef(studio),
       /** The chosen presenter (null = the studio's default: Daniela in Nexli's studio). */

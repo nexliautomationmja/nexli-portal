@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeAssets, creativeClips, creativeProjects } from "@/lib/creative-studio/tables";
 import { EMPTY_BRIEF } from "@/lib/creative-studio/prompts";
@@ -19,7 +19,8 @@ export async function GET(req: NextRequest) {
   const projects = await db
     .select()
     .from(creativeProjects)
-    .where(and(eq(creativeProjects.ownerId, access.ownerId), inStudio(creativeProjects.studioId, studio)))
+    // YouTube Studio's chapters live in YouTube Studio, not in the studio's list.
+    .where(and(eq(creativeProjects.ownerId, access.ownerId), inStudio(creativeProjects.studioId, studio), isNull(creativeProjects.youtubeVideoId)))
     .orderBy(desc(creativeProjects.updatedAt));
   const ids = projects.map((p) => p.id);
 

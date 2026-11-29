@@ -482,7 +482,7 @@ function frameBlocks(urls: string[]): Anthropic.ImageBlockParam[] {
 }
 
 async function callClaude(content: Anthropic.ContentBlockParam[], schema: object, maxTokens: number, firm = "", story = false, reference = false, addendum = ""): Promise<unknown> {
-  // `addendum`: only a video to recreate in Nexli's studio has one (recreate-focus.ts); every other request is unchanged.
+  // `addendum`: a video to recreate in Nexli's studio (recreate-focus.ts) or a YouTube Studio chapter (youtube-studio/focus.ts); every other request is unchanged.
   const base = `${story ? STORY_SYSTEM : SYSTEM}${reference ? `\n${REFERENCE_RULES}` : ""}${addendum && !firm ? addendum : ""}`;
   return askClaude({
     // A client studio: Nexli's own walkthrough and offer facts are cut out, the firm's brief added.

@@ -28,7 +28,7 @@ export async function GET() {
     db
       .select({ id: creativeProjects.id, studioId: creativeProjects.studioId, updatedAt: creativeProjects.updatedAt })
       .from(creativeProjects)
-      .where(eq(creativeProjects.ownerId, access.ownerId))
+      .where(and(eq(creativeProjects.ownerId, access.ownerId), isNull(creativeProjects.youtubeVideoId)))
       .orderBy(desc(creativeProjects.updatedAt)),
   ]);
 

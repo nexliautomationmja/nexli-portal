@@ -1,20 +1,428 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import type { BatchVideo } from "@/lib/creative-studio/batch-service";
 import type { YoutubeVideoView } from "@/lib/youtube-studio/view";
+import { FIT_OFF, chapterSize, fitNote, minutesOfWords, youtubeEditInstruction } from "@/lib/youtube-studio/shared";
+import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
+import { SYNE } from "@/components/launch-pad";
+import { api, send } from "@/components/creative-studio/client";
+import { runCut } from "@/components/creative-studio/pipeline";
+import { AwsLimitNote } from "@/components/creative-studio/aws-limit-note";
+import { Chip } from "@/components/creative-studio/canvas";
+import { YT_CTA_CLASSES, YT_GHOST, ytApi, ytSend } from "@/components/youtube-studio/ui";
+
+type Tone = "neutral" | "blue" | "red" | "amber" | "green";
+type Kind = "manus" | "pick" | "poll" | "script" | "cut" | "edit" | "kling" | "fit";
+
+/** How many of each automatic step run at once across the video's chapters. */
+const LIMIT = { manus: 1, script: 3, cut: 1, edit: 2, fit: 3 };
+
+const chapterHref = (videoId: string, id: string) => `/dashboard/youtube-studio/${videoId}/chapters/${id}`;
+
+/** Where a chapter is, in words. */
+function stageOf(v: BatchVideo, firstScripted: boolean): { label: string; tone: Tone } {
+  if (!v.hasFrame) {
+    if (v.index > 0) return { label: "Waiting for the look", tone: "neutral" };
+    if (v.manus?.waiting) return { label: "Manus has a question", tone: "amber" };
+    if (v.manus?.status === "failed") return { label: "The look failed", tone: "red" };
+    return { label: "Making the look", tone: "blue" };
+  }
+  if (v.clips.total === 0) return { label: v.index > 0 && !firstScripted ? "Waiting for chapter 1" : "Writing the script", tone: "blue" };
+  if (v.status === "scripted") return { label: `Script · ${minutesOfWords(v.words)} min`, tone: "amber" };
+  if (v.status === "approved" || v.status === "rendering") {
+    return { label: `Kling ${v.clips.done}/${v.clips.total}${v.clips.failed ? ` · ${v.clips.failed} failed` : ""}`, tone: v.clips.failed ? "red" : "blue" };
+  }
+  if (!v.finalCut) {
+    if (v.cut?.status === "ready") return { label: "Cut ready", tone: "amber" };
+    if (v.cut?.status === "failed") return { label: "Cut failed", tone: "red" };
+    return { label: "Auto-cutting", tone: "blue" };
+  }
+  if (!v.edit) return { label: "Editing", tone: "blue" };
+  if (v.edit.status === "rendering") return { label: v.edit.waiting ? "Render · in line" : `Render ${v.edit.progress}%`, tone: "blue" };
+  if (v.edit.status === "done") return { label: "Done", tone: "green" };
+  if (v.edit.status === "failed") return { label: "Render failed", tone: "red" };
+  return { label: "Edit ready", tone: "amber" };
+}
 
 /**
- * The chapters of a YouTube video, made and run like a Creative Studio batch.
- * Phase 2 shows what comes next; Phase 3 makes the chapters.
+ * The chapters of a YouTube video, made and moved along like a Creative
+ * Studio batch: the look (chapter 1's frame, then the same frame for every
+ * chapter), the scripts (chapter 1 first, so every chapter shares its
+ * description of the frame), fit to length, one approval for all, then Kling
+ * (kept fed a few clips at a time), auto-cuts, edits and renders. It runs
+ * while the page is open; Kling and renders also carry on with it closed.
  */
-export function ChapterBoard({ video }: { video: YoutubeVideoView; onVideo: (v: YoutubeVideoView) => void; onError: (m: string) => void }) {
-  if (video.chapters.length > 0) return null;
+export function ChapterBoard({ video, onVideo, onError }: { video: YoutubeVideoView; onVideo: (v: YoutubeVideoView) => void; onError: (m: string) => void }) {
+  const [making, setMaking] = useState(false);
+  if (video.chapters.length > 0) return <Board video={video} onVideo={onVideo} />;
+  const n = video.outline?.chapters.length ?? 0;
+
+  async function make() {
+    setMaking(true);
+    const r = await ytSend<YoutubeVideoView>(ytApi(`${video.id}/chapters`), "POST");
+    setMaking(false);
+    if (r.ok) onVideo(r.data);
+    else onError(r.error);
+  }
+
   return (
-    <section className="rounded-3xl border border-dashed border-white/15 bg-white/[0.02] p-4 text-sm text-neutral-400 sm:p-5">
-      <p className="font-bold text-white">Next: the chapters</p>
-      <p className="mt-1 text-xs leading-relaxed">
-        Each of the {video.outline?.chapters.length ?? 0} chapters becomes its own video: Claude writes its script with the YouTube rules, you approve them all at once, Kling makes the clips, and each chapter is
-        cut and edited like your VSLs before they&apos;re joined. Making the chapters arrives in the next update.
+    <section className="rounded-3xl border border-red-500/25 bg-red-500/[0.05] p-4 sm:p-5">
+      <p className="text-[15px] font-bold text-white" style={SYNE}>
+        Make the {n} chapters
       </p>
+      <p className="mt-1 text-xs leading-relaxed text-neutral-300">
+        Each chapter becomes its own video: {video.frameUrl ? "every one starts from your frame" : "Manus makes the look on chapter 1 and you pick it for all of them"}, Claude writes its script with the YouTube rules (chapter 1 first), and you
+        approve them all at once before anything goes to Kling. Save any outline changes first: the chapters are made from it as it is.
+      </p>
+      <button type="button" onClick={() => void make()} disabled={making || n < 3} className={`${YT_CTA_CLASSES} mt-3 !inline-flex`}>
+        {making ? "Making the chapters…" : `Make the ${n} chapters`}
+      </button>
     </section>
+  );
+}
+
+function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: YoutubeVideoView) => void }) {
+  const [chapters, setChapters] = useState<BatchVideo[] | null>(null);
+  const [working, setWorking] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [bulk, setBulk] = useState<string | null>(null);
+  const [feedNote, setFeedNote] = useState<string | null>(null);
+  const [credits, setCredits] = useState<number | null>(null);
+  const chaptersRef = useRef<BatchVideo[] | null>(null);
+  const errorsRef = useRef<Record<string, string>>({});
+  const inflight = useRef(new Map<string, Kind>());
+  const lastPoll = useRef(new Map<string, number>());
+  const outline = video.outline;
+
+  const refresh = useCallback(async () => {
+    const r = await ytSend<{ chapters: BatchVideo[] }>(ytApi(`${video.id}/board`), "GET");
+    if (r.ok) {
+      chaptersRef.current = r.data.chapters;
+      setChapters(r.data.chapters);
+    }
+  }, [video.id]);
+
+  useEffect(() => {
+    let off = false;
+    fetch("/api/dashboard/creative-studio/kling/status")
+      .then((r) => r.json())
+      .then((b) => !off && setCredits(typeof b?.credits === "number" ? b.credits : null))
+      .catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, []);
+
+  const fail = useCallback((id: string, msg: string) => {
+    errorsRef.current = { ...errorsRef.current, [id]: msg };
+    setErrors(errorsRef.current);
+  }, []);
+  const clearError = (id: string) => {
+    const next = { ...errorsRef.current };
+    delete next[id];
+    errorsRef.current = next;
+    setErrors(next);
+  };
+
+  /** One step for one chapter (one at a time per chapter), then refresh. */
+  const run = useCallback(
+    (id: string, kind: Kind, label: string, fn: () => Promise<{ ok: boolean; error?: string } | unknown>) => {
+      if (inflight.current.has(id)) return;
+      inflight.current.set(id, kind);
+      setWorking((w) => ({ ...w, [id]: label }));
+      void (async () => {
+        try {
+          const r = (await fn()) as { ok?: boolean; error?: string } | undefined;
+          if (r && r.ok === false) fail(id, r.error || "That step failed");
+        } catch (err) {
+          fail(id, err instanceof Error ? err.message : "That step failed");
+        } finally {
+          inflight.current.delete(id);
+          setWorking((w) => {
+            const next = { ...w };
+            delete next[id];
+            return next;
+          });
+          void refresh();
+        }
+      })();
+    },
+    [fail, refresh]
+  );
+
+  // The driver: every few seconds, refresh and move each chapter along.
+  useEffect(() => {
+    let stopped = false;
+    const count = (k: Kind) => [...inflight.current.values()].filter((x) => x === k).length;
+    const due = (id: string, every: number) => {
+      const last = lastPoll.current.get(id) ?? 0;
+      if (Date.now() - last < every) return false;
+      lastPoll.current.set(id, Date.now());
+      return true;
+    };
+    const tick = async () => {
+      await refresh();
+      const list = chaptersRef.current;
+      if (!list || stopped || !outline) return;
+      const first = list.find((v) => v.index === 0);
+      const allFrames = list.every((v) => v.hasFrame);
+      const firstScripted = Boolean(first && first.clips.total > 0);
+
+      // Kling for the whole video: check, save finished clips, send the next drafts.
+      if (list.some((v) => v.status === "approved" || v.status === "rendering") && !inflight.current.has("video") && due("video", 25_000)) {
+        run("video", "kling", "Checking Kling…", async () => {
+          const r = await ytSend<{ feed?: { note: string | null } }>(ytApi(`${video.id}/kling`), "POST");
+          if (r.ok) setFeedNote(r.data.feed?.note ?? null);
+          return r.ok ? { ok: true } : r;
+        });
+      }
+
+      for (const v of list) {
+        if (inflight.current.has(v.id) || errorsRef.current[v.id]) continue;
+        const p = v.id;
+        // The look: Manus makes chapter 1's frame from the outline's shot (the others wait for "use it for all").
+        if (!v.hasFrame) {
+          if (v.index !== 0) continue;
+          if (v.firstOptionId) run(p, "pick", "Using Manus's frame…", () => send(api(`${p}/frame/pick`), "POST", { assetId: v.firstOptionId }));
+          else if (v.manus && (v.manus.status === "running" || v.manus.status === "waiting")) {
+            if (due(p, 8000)) run(p, "poll", "Manus is working…", () => send(api(`${p}/frame/poll`), "POST"));
+          } else if (!v.manus && outline.shot && count("manus") < LIMIT.manus) {
+            run(p, "manus", "Starting Manus…", () => send(api(`${p}/frame/generate`), "POST", { shot: outline.shot, count: 1 }));
+          }
+          continue;
+        }
+        // Scripts once every chapter has the look: chapter 1 first (it pins the frame's description), then three at a time.
+        if (v.clips.total === 0) {
+          if (allFrames && (v.index === 0 || firstScripted) && count("script") < LIMIT.script) {
+            run(p, "script", "Claude is writing the script…", () => send(api(`${p}/script`), "POST", {}));
+          }
+          continue;
+        }
+        if (v.status === "clips_ready" && !v.finalCut && (!v.cut || v.cut.status === "cutting") && count("cut") < LIMIT.cut) {
+          run(p, "cut", "Auto-cutting…", () => runCut(p));
+          continue;
+        }
+        if (v.finalCut && !v.edit && count("edit") < LIMIT.edit) {
+          const title = outline.chapters[v.index]?.title ?? "";
+          run(p, "edit", "Claude is laying out the edit…", () =>
+            send(api(`${p}/edit/start`), "POST", { style: "custom", instruction: youtubeEditInstruction(v.index, list.length, title) })
+          );
+          continue;
+        }
+        if (v.edit?.status === "rendering" && due(p, 10_000)) run(p, "poll", "Checking the render…", () => send(api(`${p}/edit/poll`), "POST"));
+      }
+    };
+    void tick();
+    const t = setInterval(() => void tick(), 6000);
+    return () => {
+      stopped = true;
+      clearInterval(t);
+    };
+  }, [refresh, run, outline, video.id]);
+
+  if (!chapters || !outline) return <div className="h-32 animate-pulse rounded-3xl bg-white/5" />;
+
+  const first = chapters.find((v) => v.index === 0);
+  const firstScripted = Boolean(first && first.clips.total > 0);
+  const lookPending = Boolean(first?.hasFrame && chapters.some((v) => !v.hasFrame));
+  const target = (v: BatchVideo) => outline.chapters[v.index]?.minutes ?? 0;
+  const scripted = chapters.filter((v) => v.status === "scripted" && v.clips.total > 0);
+  const allScripted = scripted.length === chapters.length;
+  const offLength = scripted.filter((v) => Math.abs(v.words - chapterSize(target(v)).words) > FIT_OFF * chapterSize(target(v)).words);
+  const onKling = chapters.filter((v) => v.status === "approved" || v.status === "rendering");
+  const cutsReady = chapters.filter((v) => !v.finalCut && v.cut?.status === "ready");
+  const toRender = chapters.filter((v) => v.edit && (v.edit.status === "draft" || v.edit.status === "failed"));
+  const done = chapters.filter((v) => v.edit?.status === "done").length;
+  const scriptedMinutes = Math.round(chapters.reduce((t, v) => t + minutesOfWords(v.words), 0) * 10) / 10;
+  const clipsTotal = chapters.reduce((t, v) => t + v.clips.total, 0);
+  const clipsDone = chapters.reduce((t, v) => t + v.clips.done, 0);
+
+  /** A bulk action over chapters, `limit` at a time. */
+  async function each(list: BatchVideo[], label: string, limit: number, fn: (v: BatchVideo) => Promise<unknown>) {
+    const queue = [...list];
+    let n = 0;
+    setBulk(`${label} · 0 of ${list.length}`);
+    const worker = async () => {
+      while (queue.length) {
+        const v = queue.shift()!;
+        try {
+          const r = (await fn(v)) as { ok?: boolean; error?: string } | undefined;
+          if (r && r.ok === false) fail(v.id, r.error || "That step failed");
+        } catch (err) {
+          fail(v.id, err instanceof Error ? err.message : "That step failed");
+        }
+        n++;
+        setBulk(`${label} · ${n} of ${list.length}`);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
+    setBulk(null);
+    void refresh();
+  }
+
+  async function spread() {
+    setBulk("Copying the look to every chapter…");
+    const r = await ytSend<YoutubeVideoView>(ytApi(`${video.id}/spread`), "POST");
+    setBulk(null);
+    if (r.ok) onVideo(r.data);
+    else if (first) fail(first.id, r.error);
+    void refresh();
+  }
+
+  function approveAll() {
+    const credits$ = scripted.reduce((t, v) => t + v.clips.credits, 0);
+    const clips = scripted.reduce((t, v) => t + v.clips.total, 0);
+    const short = credits !== null && credits < credits$ ? ` Your balance (${credits.toLocaleString("en-US")}) covers part of it: the rest waits for a top-up.` : "";
+    if (!confirm(`Approve all ${scripted.length} chapters and send ${clips} clips to Kling? About ${credits$.toLocaleString("en-US")} credits from your kling.ai plan.${short} Clips go a few at a time while this page (or the background job) runs.`)) return;
+    void each(scripted, "Approving", 1, (v) => send(api(`${v.id}/approve`), "POST"));
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur-sm sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-[15px] font-bold text-white" style={SYNE}>
+            Chapters
+          </h2>
+          <div className="flex flex-wrap gap-1.5">
+            {bulk && <Chip tone="blue">{bulk}</Chip>}
+            {clipsTotal > 0 && <Chip tone="neutral">{scriptedMinutes} min scripted</Chip>}
+            {onKling.length > 0 && (
+              <Chip tone="blue">
+                Kling {clipsDone}/{clipsTotal}
+              </Chip>
+            )}
+            <Chip tone={done === chapters.length ? "green" : "neutral"}>
+              {done}/{chapters.length} done
+            </Chip>
+          </div>
+        </div>
+        <p className="mt-1 text-xs leading-relaxed text-neutral-400">
+          The look, scripts, Kling, auto-cuts and edits move along by themselves while this page is open; Kling and renders also carry on when it&apos;s closed. Open a chapter to fix anything by hand.
+        </p>
+
+        <div className="mt-3 space-y-2.5">
+          {lookPending && first && (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-red-500/25 bg-red-500/[0.06] p-3">
+              {first.frameUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={first.frameUrl} alt="Chapter 1's frame" className="h-20 w-36 rounded-xl border border-white/10 object-cover" />
+              )}
+              <div className="min-w-0 flex-1 text-sm text-neutral-200">
+                <b className="text-white">The look.</b> Use chapter 1&apos;s frame for every chapter, so the whole video looks like one shoot. To change it first, open{" "}
+                <Link href={chapterHref(video.id, first.id)} className="font-semibold text-red-200 underline underline-offset-2">
+                  chapter 1
+                </Link>
+                .
+              </div>
+              <button type="button" onClick={() => void spread()} disabled={Boolean(bulk)} className={`${YT_CTA_CLASSES} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
+                Use it for all {chapters.length}
+              </button>
+            </div>
+          )}
+          {offLength.length > 0 && (
+            <Action
+              text={`${offLength.length} chapter${offLength.length > 1 ? "s are" : " is"} more than ${Math.round(FIT_OFF * 100)}% off ${offLength.length > 1 ? "their" : "its"} length. Claude can fit ${offLength.length > 1 ? "them" : "it"} (every beat kept).`}
+              button={`Fit ${offLength.length} to length`}
+              onClick={() => void each(offLength, "Fitting", LIMIT.fit, (v) => send(api(`${v.id}/script/revise`), "POST", { note: fitNote(target(v), v.words) }))}
+              disabled={Boolean(bulk)}
+            />
+          )}
+          {allScripted && (
+            <Action
+              text={`All ${chapters.length} scripts are written (${scriptedMinutes} of ${video.targetMinutes} min). Read any of them on its chapter page, then send them all to Kling.`}
+              button={`Approve all ${chapters.length} chapters`}
+              sub={`≈ ${scripted.reduce((t, v) => t + v.clips.credits, 0).toLocaleString("en-US")} credits${credits !== null ? ` · you have ${credits.toLocaleString("en-US")}` : ""}`}
+              onClick={approveAll}
+              disabled={Boolean(bulk)}
+            />
+          )}
+          {feedNote && onKling.length > 0 && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">Kling: {feedNote}</p>}
+          {cutsReady.length > 0 && (
+            <Action
+              text={`${cutsReady.length} auto-cut${cutsReady.length > 1 ? "s" : ""} ready to watch (open a chapter to fix a cut in plain words).`}
+              button={`Approve ${cutsReady.length} cut${cutsReady.length > 1 ? "s" : ""}`}
+              onClick={() => void each(cutsReady, "Approving cuts", 3, (v) => send(api(`${v.id}/cut/approve`), "POST"))}
+              disabled={Boolean(bulk)}
+            />
+          )}
+          {toRender.length > 0 && (
+            <>
+              <Action
+                text={`${toRender.length} chapter edit${toRender.length > 1 ? "s" : ""} ready. Watch them on their pages, then render.`}
+                button={`Render ${toRender.length} chapter${toRender.length > 1 ? "s" : ""}`}
+                onClick={() => void each(toRender, "Starting renders", 2, (v) => send(api(`${v.id}/edit/render`), "POST"))}
+                disabled={Boolean(bulk)}
+              />
+              <AwsLimitNote />
+            </>
+          )}
+        </div>
+      </div>
+
+      <ol className="space-y-2">
+        {chapters.map((v) => {
+          const st = stageOf(v, firstScripted);
+          const goal = target(v);
+          const size = chapterSize(goal);
+          const off = v.clips.total > 0 && Math.abs(v.words - size.words) > FIT_OFF * size.words;
+          return (
+            <li key={v.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-500/15 text-xs font-bold text-red-200" style={NUM_FONT}>
+                {v.index + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <Link href={chapterHref(video.id, v.id)} className="block truncate text-sm font-bold text-white hover:text-red-100">
+                  {outline.chapters[v.index]?.title ?? v.title}
+                </Link>
+                <p className="text-[11px] text-neutral-400" style={NUM_FONT}>
+                  {v.clips.total > 0 ? `${minutesOfWords(v.words)} of ${goal} min · ${v.clips.total} clips` : `${goal} min · ${size.clips[0]}–${size.clips[1]} clips planned`}
+                  {off ? " · off length" : ""}
+                </p>
+                {errors[v.id] && (
+                  <p className="mt-1 text-[11px] text-rose-300">
+                    {errors[v.id]}{" "}
+                    <button type="button" onClick={() => clearError(v.id)} className="font-bold text-white underline underline-offset-2">
+                      Retry
+                    </button>
+                  </p>
+                )}
+              </div>
+              <span className="flex shrink-0 flex-col items-end gap-1">
+                <Chip tone={st.tone}>{working[v.id] ?? st.label}</Chip>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {errors.video && (
+        <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          {errors.video}{" "}
+          <button type="button" onClick={() => clearError("video")} className="font-bold text-white underline underline-offset-2">
+            Retry
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Action({ text, button, sub, onClick, disabled }: { text: string; button: string; sub?: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-black/20 p-3">
+      <p className="min-w-0 flex-1 text-sm text-neutral-200">{text}</p>
+      <div className="flex flex-col items-end gap-0.5">
+        <button type="button" onClick={onClick} disabled={disabled} className={`${YT_GHOST} !border-red-500/40 !bg-red-600 !text-white hover:!bg-red-500`}>
+          {button}
+        </button>
+        {sub && (
+          <span className="text-[10px] text-neutral-500" style={NUM_FONT}>
+            {sub}
+          </span>
+        )}
+      </div>
+    </div>
   );
 }

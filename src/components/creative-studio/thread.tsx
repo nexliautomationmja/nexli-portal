@@ -588,7 +588,11 @@ export function StudioThread({ projectId }: { projectId: string }) {
         {/* Header */}
         {/* Sticks under the fixed phone top bar (md+: to the top of the window). */}
         <header className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-3 flex items-center gap-2 border-b border-white/5 bg-[#020617]/85 px-3 py-2.5 backdrop-blur-xl sm:-mx-6 sm:gap-3 sm:px-6 sm:py-3 md:top-0">
-          <Link href={studioHref(p.studio.key)} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 text-neutral-400 hover:bg-white/5 hover:text-white" aria-label={`Back to ${p.studio.name} studio`}>
+          <Link
+            href={p.youtube ? `/dashboard/youtube-studio/${p.youtube.videoId}` : studioHref(p.studio.key)}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 text-neutral-400 hover:bg-white/5 hover:text-white"
+            aria-label={p.youtube ? "Back to the YouTube video" : `Back to ${p.studio.name} studio`}
+          >
             <SvgIcon d={SP.chevronLeft} />
           </Link>
           <div className="min-w-0 flex-1">
@@ -611,13 +615,18 @@ export function StudioThread({ projectId }: { projectId: string }) {
                   ← Back to batch
                 </Link>
               )}
+              {p.youtube && (
+                <Link href={`/dashboard/youtube-studio/${p.youtube.videoId}`} className="inline-flex min-h-6 items-center text-[11px] font-semibold text-red-300 hover:text-white">
+                  ← YouTube video · Chapter {p.youtube.index + 1}
+                </Link>
+              )}
               {p.hookOf && (
                 <Link href={hookTestHref(p.studio.key, p.hookOf.testId)} className="inline-flex min-h-6 items-center text-[11px] font-semibold text-cyan-300 hover:text-white">
                   ← Hook test
                 </Link>
               )}
               {/* Every clip is made: a new hook can be swapped in (as a new video). */}
-              {p.status === "clips_ready" && detail.clips.length > 1 && (
+              {p.status === "clips_ready" && detail.clips.length > 1 && !p.youtube && (
                 <button
                   type="button"
                   disabled={startingHooks}

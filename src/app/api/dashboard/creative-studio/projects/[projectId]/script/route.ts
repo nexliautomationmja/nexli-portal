@@ -10,6 +10,7 @@ import { presenterForStudio } from "@/lib/creative-studio/presenters";
 import { generateReactionScript, markReactionWritten, reactionInputFor, readySource } from "@/lib/creative-studio/reaction";
 import { markMediaWritten, readyMedia } from "@/lib/creative-studio/media";
 import { generateOnscreenScript, onscreenInputFor } from "@/lib/creative-studio/onscreen";
+import { pinFrameSpec, pinnedFrameSpec } from "@/lib/youtube-studio/pins";
 
 // A full VSL script (30–50 clips) can take a couple of minutes.
 export const maxDuration = 300;
@@ -88,11 +89,15 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       await markMediaWritten(project);
     } else {
       const result = await generateScript(await scriptInputFor(project, "write"));
+      // A YouTube chapter keeps its chapter title and shares one description of the frame with its video's other chapters.
+      const chapterOf = project.youtubeVideoId;
+      const pinned = chapterOf ? await pinnedFrameSpec(chapterOf) : null;
       await replaceScript(
         project,
-        { frameSpec: result.frame, notes: result.notes, clips: result.clips, rig: result.rig, title: result.title },
+        { frameSpec: pinned ?? result.frame, notes: result.notes, clips: result.clips, rig: result.rig, ...(chapterOf ? {} : { title: result.title }) },
         "Replaced by a new script"
       );
+      if (chapterOf && !pinned) await pinFrameSpec(chapterOf, result.frame);
       if (media) await markMediaWritten(project);
     }
   } catch (err) {

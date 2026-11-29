@@ -84,6 +84,8 @@ export async function DELETE(_req: NextRequest, { params }: Ctx) {
   if (!access.ok) return access.response;
   const project = await loadProject(access.ownerId, (await params).projectId);
   if (!project) return notFound();
+  // A YouTube chapter goes with its video (deleting one alone would leave a hole in it).
+  if (project.youtubeVideoId) return NextResponse.json({ error: "This is a chapter of a YouTube video. Delete the video in YouTube Studio instead." }, { status: 409 });
   const assets = await db
     .select({ kind: creativeAssets.kind, storagePath: creativeAssets.storagePath, metadata: creativeAssets.metadata })
     .from(creativeAssets)

@@ -128,14 +128,29 @@ export function YoutubeVideo({ videoId }: { videoId: string }) {
               <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-red-400/30 border-t-red-400" aria-hidden="true" />
               {writing ?? "Claude is planning the chapters…"} This takes a minute or two.
             </div>
+          ) : video.outline && made ? (
+            <>
+              {/* Made: the chapters lead; the outline they came from folds away. */}
+              <ChapterBoard video={video} onVideo={setVideo} onError={setError} />
+              <details className="group rounded-3xl border border-white/10 bg-white/[0.02]">
+                <summary className="cursor-pointer list-none px-4 py-3 text-sm font-bold text-neutral-300 hover:text-white">
+                  The outline <span className="font-normal text-neutral-500">· {video.outline.chapters.length} chapters · {video.outlineMinutes} min</span>
+                </summary>
+                <div className="px-2 pb-2">
+                  <OutlineCard key={JSON.stringify(video.outline)} video={video} outline={video.outline} locked onChange={setVideo} onError={setError} onRevise={() => {}} />
+                </div>
+              </details>
+            </>
           ) : video.outline ? (
-            <OutlineCard key={JSON.stringify(video.outline)} video={video} outline={video.outline} locked={made} onChange={setVideo} onError={setError} onRevise={(n) => void writeOutline(n)} />
+            <>
+              <OutlineCard key={JSON.stringify(video.outline)} video={video} outline={video.outline} locked={false} onChange={setVideo} onError={setError} onRevise={(n) => void writeOutline(n)} />
+              <ChapterBoard video={video} onVideo={setVideo} onError={setError} />
+            </>
           ) : (
             <button type="button" onClick={() => void writeOutline()} className={`${YT_CTA_CLASSES} !inline-flex`}>
               Write the outline
             </button>
           )}
-          {video.outline && <ChapterBoard video={video} onVideo={setVideo} onError={setError} />}
         </div>
       </div>
     </RainmakerCanvas>

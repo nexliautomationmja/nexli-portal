@@ -6,6 +6,7 @@ import { reviseScript } from "@/lib/creative-studio/script";
 import { markReactionWritten, reactionInputFor, readySource, reviseReactionScript } from "@/lib/creative-studio/reaction";
 import { markMediaWritten, readyMedia } from "@/lib/creative-studio/media";
 import { onscreenInputFor, reviseOnscreenScript } from "@/lib/creative-studio/onscreen";
+import { pinnedFrameSpec } from "@/lib/youtube-studio/pins";
 
 export const maxDuration = 300;
 
@@ -63,9 +64,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         clips: clips.map(clipFieldsOf),
         note,
       });
+      // A YouTube chapter keeps its video's one description of the frame.
+      const pinned = project.youtubeVideoId ? await pinnedFrameSpec(project.youtubeVideoId) : null;
       await replaceScript(
         project,
-        { frameSpec: result.frame, notes: result.notes, clips: result.clips, rig: result.rig },
+        { frameSpec: pinned ?? result.frame, notes: result.notes, clips: result.clips, rig: result.rig },
         `Before: "${note.slice(0, 80)}"`
       );
       // A revision reads the video to recreate as it is now.

@@ -5,6 +5,8 @@ import { creativeClips, creativeEdits, creativeProjects, ensureCreativeStudioTab
 import { pollClips } from "@/lib/creative-studio/render";
 import { pollEditRender } from "@/lib/creative-studio/edit-poll";
 import { accessToken, KlingNotConnectedError, KlingToolError } from "@/lib/creative-studio/kling-mcp";
+import { ensureYoutubeTables, youtubeVideos } from "@/lib/youtube-studio/tables";
+import { feedVideo } from "@/lib/youtube-studio/kling-feed";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -28,7 +30,8 @@ export async function GET(req: NextRequest) {
   }
   const started = Date.now();
   await ensureCreativeStudioTables();
-  const out = { kling: { videos: 0, finished: 0, busy: 0, skipped: 0 }, renders: { videos: 0, failed: 0 } };
+  await ensureYoutubeTables();
+  const out = { kling: { videos: 0, finished: 0, busy: 0, skipped: 0 }, youtube: { videos: 0, sent: 0 }, renders: { videos: 0, failed: 0 } };
 
   // Kling: videos with clips rendering, touched in the last 3 days, oldest-checked first.
   const rendering = await db
@@ -64,6 +67,28 @@ export async function GET(req: NextRequest) {
     } catch (err) {
       if (err instanceof KlingToolError && err.kind === "auth") tokens.set(project.ownerId, null);
       console.error("[cron/creative-studio] Kling check failed:", err instanceof Error ? err.message : err);
+    }
+  }
+
+  // YouTube Studio: keep each video's approved chapters fed to Kling (the next drafts as others finish).
+  const feeding = await db
+    .selectDistinct({ videoId: creativeProjects.youtubeVideoId })
+    .from(creativeProjects)
+    .where(and(inArray(creativeProjects.status, ["approved", "rendering"]), sql`${creativeProjects.youtubeVideoId} IS NOT NULL`));
+  const ytIds = feeding.map((f) => f.videoId).filter((v): v is string => Boolean(v));
+  const ytVideos = ytIds.length ? await db.select().from(youtubeVideos).where(inArray(youtubeVideos.id, ytIds)) : [];
+  for (const video of ytVideos) {
+    const left = KLING_BUDGET_MS + 40_000 - (Date.now() - started);
+    if (left < 20_000) break;
+    if (!tokens.has(video.ownerId)) tokens.set(video.ownerId, await accessToken(video.ownerId).catch(() => null));
+    const token = tokens.get(video.ownerId);
+    if (!token) continue;
+    try {
+      const r = await feedVideo(token, video, Math.min(60_000, left - 10_000));
+      out.youtube.videos++;
+      out.youtube.sent += r.sent;
+    } catch (err) {
+      console.error("[cron/creative-studio] YouTube feed failed:", err instanceof Error ? err.message : err);
     }
   }
 

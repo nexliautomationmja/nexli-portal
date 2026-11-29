@@ -27,6 +27,29 @@ export const RAW_PER_CUT = 1.5;
 /** One Lambda copy renders about this many seconds safely (1,200 frames at 60 fps; remotion.ts MAX_FRAMES_PER_COPY). */
 export const SECONDS_PER_COPY = 20;
 
+/** The words and clips a chapter of `minutes` should come to after editing. */
+export function chapterSize(minutes: number): { words: number; clips: [number, number] } {
+  const words = Math.round(minutes * WPM_CUT);
+  const clips = words / WORDS_PER_CLIP;
+  return { words, clips: [Math.max(6, Math.round(clips * 0.9)), Math.max(8, Math.round(clips * 1.1))] };
+}
+
+/** Minutes after editing that `words` come to. */
+export const minutesOfWords = (words: number) => Math.round((words / WPM_CUT) * 10) / 10;
+
+/** A chapter this far off its target length (either way) is worth fitting. */
+export const FIT_OFF = 0.15;
+
+/** The note that fits a chapter's script to its length (sent through the script's own revise). */
+export function fitNote(minutes: number, words: number): string {
+  const size = chapterSize(minutes);
+  const diff = size.words - words;
+  const clips = Math.max(1, Math.round(Math.abs(diff) / 17));
+  return `Fit this chapter to its length: about ${minutes} minutes after editing, about ${size.words} words in ${size.clips[0]}–${size.clips[1]} clips. It has about ${words} words now, so ${
+    diff < 0 ? `cut about ${-diff} words (about ${clips} clips): tighten repeated points and filler, keep every beat, the bridge in and the tease out` : `add about ${diff} words (about ${clips} clips): deepen the beats with a worked number or a concrete example, no filler`
+  }. Keep the same frame, presenter and lines that already work.`;
+}
+
 /** The longest chapter the account's Lambda limit can render safely, in seconds (2–6 minutes). */
 export function chapterMaxSeconds(renderers: number): number {
   return Math.round(Math.min(360, Math.max(120, renderers * SECONDS_PER_COPY * 0.85)));
@@ -144,6 +167,23 @@ export function fitMinutes(chapters: YoutubeChapter[], targetMinutes: number, ma
 
 /** Total minutes of an outline. */
 export const outlineMinutes = (o: YoutubeOutline | null) => Math.round((o?.chapters ?? []).reduce((t, c) => t + c.minutes, 0) * 10) / 10;
+
+/**
+ * How a chapter is edited (Remotion's "custom" style): no captions (the
+ * captions file goes to YouTube instead), a chapter title for the first
+ * seconds, sparse cards and gentle zooms, nothing over full-screen B-roll.
+ */
+export function youtubeEditInstruction(index: number, count: number, chapterTitle: string): string {
+  const first = index === 0;
+  const last = index === count - 1;
+  return [
+    "A chapter of a long-form YouTube video, 16:9. Captions off: no captions at all (the captions file goes to YouTube).",
+    first ? "No title banner: this chapter opens on the hook." : `Title banner "${chapterTitle.replace(/"/g, "'")}" for the first 4 seconds only.`,
+    "Cards only for key numbers and named ideas, about one every 45–60 seconds, short, never while a full-screen clip is on screen.",
+    "Gentle zooms (1.06–1.12) on the strongest lines, at most one every 20 seconds.",
+    last ? "No qualifier band. At the very end, one card: “Book a call: link in the description”." : "No qualifier band and no call-to-action banner.",
+  ].join(" ");
+}
 
 /** "0:00", "4:12", "1:02:03": a YouTube chapter timestamp. */
 export function fmtTimestamp(seconds: number): string {
