@@ -183,8 +183,8 @@ export function EditCard({
 
   // A reaction video: the corner video plays the light copy of the video she reacts to.
   const sourceUrl = detail.reaction?.source?.proxyUrl ?? null;
-  // Clips on screen: each plays its light copy.
-  const mediaItems = detail.media?.items;
+  // Clips on screen: each plays its light copy (a YouTube chapter's stock B-roll the same way).
+  const mediaItems = useMemo(() => [...(detail.media?.items ?? []), ...(detail.broll ?? [])], [detail.media?.items, detail.broll]);
   const props: EditProps | null = useMemo(() => {
     if (!latest?.props) return null;
     const cut = finalCuts.find((f) => f.id === latest.finalCutId);

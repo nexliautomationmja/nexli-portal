@@ -219,6 +219,47 @@ export async function extractAt(file: string, outDir: string, times: number[], d
 }
 
 /**
+ * A stock B-roll shot for a YouTube chapter (youtube-studio/broll.ts): just
+ * the seconds it shows (plus half a second), cropped to fill 1920×1080, 60 fps
+ * like the cut, no sound (the presenter is heard over it).
+ */
+export async function makeBrollCopy(input: string, output: string, opts: { seconds: number; timeoutMs: number }) {
+  await run(
+    [
+      "-hide_banner",
+      "-y",
+      "-filter_threads",
+      "1",
+      "-threads",
+      "2",
+      "-i",
+      input,
+      "-t",
+      String(Math.max(1, opts.seconds + 0.5)),
+      "-vf",
+      "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,fps=60,format=yuv420p",
+      "-an",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "20",
+      "-maxrate",
+      "8M",
+      "-bufsize",
+      "16M",
+      "-threads",
+      "2",
+      "-movflags",
+      "+faststart",
+      output,
+    ],
+    opts.timeoutMs
+  );
+}
+
+/**
  * The clean copy of a video the user adds as a clip (upload-clip.ts): upright
  * (ffmpeg applies a phone's rotation), long edge at most 1920 px, H.264
  * 4:2:0 and AAC stereo, always with a sound track (a silent one when the file

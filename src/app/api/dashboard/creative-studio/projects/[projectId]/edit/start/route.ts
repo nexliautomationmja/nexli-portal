@@ -55,7 +55,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     // A reaction video: the video she reacts to, in the corner (its size and captions carry over on the same cut).
     const reaction = await reactionTrack(project, built.lines, keep ? keep.pip : undefined);
     // Clips on screen: shown over their lines (how a cue shows, and a window's spot and size, carry over on the same cut).
-    const onscreen = await mediaTrack(project, built.lines);
+    // A YouTube chapter: its stock B-roll shots, full screen over her voice (youtube-studio/broll.ts).
+    const onscreen = project.youtubeVideoId
+      ? await (await import("@/lib/youtube-studio/broll")).brollTrack(project.id, finalCut.id)
+      : await mediaTrack(project, built.lines);
     if (onscreen.media && keep && keep.media) {
       const before = keep.media;
       onscreen.media.cues = onscreen.media.cues.map((c) => {

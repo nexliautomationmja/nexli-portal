@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import type { BatchVideo } from "@/lib/creative-studio/batch-service";
+import type { ChapterVideo } from "@/lib/youtube-studio/chapters";
 import type { YoutubeVideoView } from "@/lib/youtube-studio/view";
 import { FIT_OFF, chapterSize, fitNote, minutesOfWords, youtubeEditInstruction } from "@/lib/youtube-studio/shared";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
@@ -14,15 +14,16 @@ import { Chip } from "@/components/creative-studio/canvas";
 import { YT_CTA_CLASSES, YT_GHOST, ytApi, ytSend } from "@/components/youtube-studio/ui";
 
 type Tone = "neutral" | "blue" | "red" | "amber" | "green";
-type Kind = "manus" | "pick" | "poll" | "script" | "cut" | "edit" | "kling" | "fit";
+type Kind = "manus" | "pick" | "poll" | "script" | "cut" | "edit" | "kling" | "fit" | "broll";
 
 /** How many of each automatic step run at once across the video's chapters. */
-const LIMIT = { manus: 1, script: 3, cut: 1, edit: 2, fit: 3 };
+const LIMIT = { manus: 1, script: 3, cut: 1, edit: 2, fit: 3, broll: 1 };
 
 const chapterHref = (videoId: string, id: string) => `/dashboard/youtube-studio/${videoId}/chapters/${id}`;
+const brollApi = (id: string) => `/api/dashboard/youtube-studio/chapters/${id}/broll`;
 
 /** Where a chapter is, in words. */
-function stageOf(v: BatchVideo, firstScripted: boolean): { label: string; tone: Tone } {
+function stageOf(v: ChapterVideo, firstScripted: boolean): { label: string; tone: Tone } {
   if (!v.hasFrame) {
     if (v.index > 0) return { label: "Waiting for the look", tone: "neutral" };
     if (v.manus?.waiting) return { label: "Manus has a question", tone: "amber" };
@@ -39,6 +40,8 @@ function stageOf(v: BatchVideo, firstScripted: boolean): { label: string; tone: 
     if (v.cut?.status === "failed") return { label: "Cut failed", tone: "red" };
     return { label: "Auto-cutting", tone: "blue" };
   }
+  if (!v.edit && v.broll && !v.broll.planned) return { label: "Picking B-roll", tone: "blue" };
+  if (!v.edit && v.broll && v.broll.pending > 0) return { label: `Cutting B-roll ${v.broll.ready}/${v.broll.ready + v.broll.pending}`, tone: "blue" };
   if (!v.edit) return { label: "Editing", tone: "blue" };
   if (v.edit.status === "rendering") return { label: v.edit.waiting ? "Render · in line" : `Render ${v.edit.progress}%`, tone: "blue" };
   if (v.edit.status === "done") return { label: "Done", tone: "green" };
@@ -84,20 +87,20 @@ export function ChapterBoard({ video, onVideo, onError }: { video: YoutubeVideoV
 }
 
 function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: YoutubeVideoView) => void }) {
-  const [chapters, setChapters] = useState<BatchVideo[] | null>(null);
+  const [chapters, setChapters] = useState<ChapterVideo[] | null>(null);
   const [working, setWorking] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [bulk, setBulk] = useState<string | null>(null);
   const [feedNote, setFeedNote] = useState<string | null>(null);
   const [credits, setCredits] = useState<number | null>(null);
-  const chaptersRef = useRef<BatchVideo[] | null>(null);
+  const chaptersRef = useRef<ChapterVideo[] | null>(null);
   const errorsRef = useRef<Record<string, string>>({});
   const inflight = useRef(new Map<string, Kind>());
   const lastPoll = useRef(new Map<string, number>());
   const outline = video.outline;
 
   const refresh = useCallback(async () => {
-    const r = await ytSend<{ chapters: BatchVideo[] }>(ytApi(`${video.id}/board`), "GET");
+    const r = await ytSend<{ chapters: ChapterVideo[] }>(ytApi(`${video.id}/board`), "GET");
     if (r.ok) {
       chaptersRef.current = r.data.chapters;
       setChapters(r.data.chapters);
@@ -204,6 +207,15 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
           run(p, "cut", "Auto-cutting…", () => runCut(p));
           continue;
         }
+        // Stock B-roll (when it's on): planned on the approved cut, then each shot cut, before the edit lays out around it.
+        if (v.finalCut && !v.edit && v.broll && !v.broll.planned) {
+          if (count("broll") < LIMIT.broll) run(p, "broll", "Claude is picking B-roll…", () => ytSend(brollApi(p), "POST", { action: "plan" }));
+          continue;
+        }
+        if (v.finalCut && !v.edit && v.broll && v.broll.pending > 0) {
+          if (count("broll") < LIMIT.broll) run(p, "broll", "Cutting the B-roll shots…", () => ytSend(brollApi(p), "POST", { action: "fetch" }));
+          continue;
+        }
         if (v.finalCut && !v.edit && count("edit") < LIMIT.edit) {
           const title = outline.chapters[v.index]?.title ?? "";
           run(p, "edit", "Claude is laying out the edit…", () =>
@@ -227,7 +239,7 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
   const first = chapters.find((v) => v.index === 0);
   const firstScripted = Boolean(first && first.clips.total > 0);
   const lookPending = Boolean(first?.hasFrame && chapters.some((v) => !v.hasFrame));
-  const target = (v: BatchVideo) => outline.chapters[v.index]?.minutes ?? 0;
+  const target = (v: ChapterVideo) => outline.chapters[v.index]?.minutes ?? 0;
   const scripted = chapters.filter((v) => v.status === "scripted" && v.clips.total > 0);
   const allScripted = scripted.length === chapters.length;
   const offLength = scripted.filter((v) => Math.abs(v.words - chapterSize(target(v)).words) > FIT_OFF * chapterSize(target(v)).words);
@@ -240,7 +252,7 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
   const clipsDone = chapters.reduce((t, v) => t + v.clips.done, 0);
 
   /** A bulk action over chapters, `limit` at a time. */
-  async function each(list: BatchVideo[], label: string, limit: number, fn: (v: BatchVideo) => Promise<unknown>) {
+  async function each(list: ChapterVideo[], label: string, limit: number, fn: (v: ChapterVideo) => Promise<unknown>) {
     const queue = [...list];
     let n = 0;
     setBulk(`${label} · 0 of ${list.length}`);
@@ -260,6 +272,18 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
     await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
     setBulk(null);
     void refresh();
+  }
+
+  /** Swap, remove or skip a chapter's B-roll; a chapter already edited gets a new edit version with the shots as they are now. */
+  async function brollAction(v: ChapterVideo, action: "swap" | "remove" | "skip", assetId?: string) {
+    if (action === "remove" && !confirm("Drop this B-roll shot? Her face stays on screen there instead.")) return;
+    clearError(v.id);
+    run(v.id, "broll", action === "swap" ? "Swapping the shot…" : action === "remove" ? "Dropping the shot…" : "Skipping B-roll…", async () => {
+      const r = await ytSend(brollApi(v.id), "POST", { action, assetId });
+      if (!r.ok) return r;
+      if (v.edit && action !== "skip") return ytSend(brollApi(v.id), "POST", { action: "apply" });
+      return r;
+    });
   }
 
   async function spread() {
@@ -387,12 +411,21 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
                     <button type="button" onClick={() => clearError(v.id)} className="font-bold text-white underline underline-offset-2">
                       Retry
                     </button>
+                    {v.broll && !v.broll.planned && v.finalCut && (
+                      <>
+                        {" · "}
+                        <button type="button" onClick={() => void brollAction(v, "skip")} className="font-bold text-white underline underline-offset-2">
+                          No B-roll on this chapter
+                        </button>
+                      </>
+                    )}
                   </p>
                 )}
               </div>
               <span className="flex shrink-0 flex-col items-end gap-1">
                 <Chip tone={st.tone}>{working[v.id] ?? st.label}</Chip>
               </span>
+              {v.broll && v.broll.shots.length > 0 && <BrollStrip v={v} busy={Boolean(working[v.id])} onAction={(action, id) => void brollAction(v, action, id)} />}
             </li>
           );
         })}
@@ -406,6 +439,54 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
         </p>
       )}
     </section>
+  );
+}
+
+/** A chapter's stock B-roll shots: each with its time, what was searched, the credit, Swap and Remove. */
+function BrollStrip({ v, busy, onAction }: { v: ChapterVideo; busy: boolean; onAction: (action: "swap" | "remove", id: string) => void }) {
+  const shots = v.broll?.shots ?? [];
+  return (
+    <div className="w-full">
+      <div className="cs-scroll -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {shots.map((sh) => (
+          <div key={sh.id} className="w-40 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/30">
+            <div className="relative aspect-video bg-black">
+              {sh.url ? (
+                <video src={sh.url} muted playsInline preload="metadata" controls className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full items-center justify-center text-[10px] text-neutral-500">{sh.status === "failed" ? "Failed" : "Cutting…"}</span>
+              )}
+              <span className="absolute left-1 top-1 rounded bg-black/75 px-1 text-[10px] font-bold text-white" style={NUM_FONT}>
+                {sh.start.toFixed(1)}–{sh.end.toFixed(1)}s
+              </span>
+            </div>
+            <div className="space-y-1 p-1.5">
+              <p className="truncate text-[10px] text-neutral-300" title={sh.query}>
+                {sh.query}
+              </p>
+              {sh.error && <p className="line-clamp-2 text-[10px] text-rose-300">{sh.error}</p>}
+              <div className="flex gap-1">
+                {sh.options > 1 && (
+                  <button type="button" disabled={busy} onClick={() => onAction("swap", sh.id)} className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-neutral-300 hover:text-white disabled:opacity-40">
+                    Swap
+                  </button>
+                )}
+                <button type="button" disabled={busy} onClick={() => onAction("remove", sh.id)} className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-neutral-400 hover:text-rose-200 disabled:opacity-40">
+                  Remove
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="mt-1 text-[10px] text-neutral-500">
+        Stock footage from{" "}
+        <a href="https://www.pexels.com" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-white">
+          Pexels
+        </a>
+        , credited in the description. It plays full screen while she keeps talking.
+      </p>
+    </div>
   );
 }
 

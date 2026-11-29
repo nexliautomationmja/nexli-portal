@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
     // Ads grader: watches past ads and new creatives (stills at chosen seconds); the cron carries it on.
     "/api/dashboard/ads/grader/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     "/api/cron/ads": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
+    // YouTube Studio: stock B-roll shots are cut to length (and the join reads the chapters).
+    "/api/dashboard/youtube-studio/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     // Background Kling checks and render saves (reads a finished render's specs).
     "/api/cron/creative-studio": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
   },

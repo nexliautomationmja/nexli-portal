@@ -204,7 +204,7 @@ export async function projectDetail(project: Project) {
     db
       .select()
       .from(creativeAssets)
-      .where(and(eq(creativeAssets.projectId, project.id), inArray(creativeAssets.kind, ["frame_option", "manus_task", "final_cut", "render", "ad_copy", "source_video", "media_video"])))
+      .where(and(eq(creativeAssets.projectId, project.id), inArray(creativeAssets.kind, ["frame_option", "manus_task", "final_cut", "render", "ad_copy", "source_video", "media_video", "broll"])))
       .orderBy(asc(creativeAssets.createdAt)),
     db.select().from(creativeCuts).where(eq(creativeCuts.projectId, project.id)).orderBy(asc(creativeCuts.version)),
     db.select().from(creativeEdits).where(eq(creativeEdits.projectId, project.id)).orderBy(asc(creativeEdits.version)),
@@ -232,9 +232,12 @@ export async function projectDetail(project: Project) {
     const m = (a.metadata ?? {}) as SourceMeta;
     return [a.storagePath, m.proxyPath, ...(m.stills ?? []).map((st) => st.path)];
   });
+  // A YouTube chapter's stock B-roll shots (youtube-studio/broll.ts), for the edit's preview.
+  const broll = extras.filter((a) => a.kind === "broll" && a.status === "ready" && a.storagePath);
   const signed = await signPaths(
     [
       ...mediaFiles,
+      ...broll.map((a) => a.storagePath),
       ...[...frames, ...videos, ...options, ...finalCuts, ...cutAssets, ...extras.filter((a) => a.kind === "render")].map((a) => a.storagePath),
       ...(source ? [source.storagePath, sourceMeta.proxyPath, ...(sourceMeta.stills ?? []).map((st) => st.path)] : []),
     ],
@@ -414,6 +417,11 @@ export async function projectDetail(project: Project) {
           items: media.map((a) => sourceDetail(a, (a.metadata ?? {}) as SourceMeta, url)),
         }
       : null,
+    /** A YouTube chapter's ready B-roll shots (played by the edit's preview like clips on screen). */
+    broll: broll.map((a) => {
+      const m = (a.metadata ?? {}) as { start?: number; end?: number; query?: string; credit?: string };
+      return { id: a.id, proxyUrl: url(a.storagePath), start: m.start ?? 0, end: m.end ?? 0, query: m.query ?? "", credit: m.credit ?? "" };
+    }),
     adCopies: extras
       .filter((a) => a.kind === "ad_copy")
       .map((a) => ({ id: a.id, ...normalizeCopy(a.metadata), createdAt: a.createdAt.toISOString() })),

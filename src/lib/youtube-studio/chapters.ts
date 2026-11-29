@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeAssets, creativeProjects } from "@/lib/creative-studio/tables";
 import { EMPTY_BRIEF } from "@/lib/creative-studio/prompts";
@@ -8,6 +8,7 @@ import { chapterDirection } from "@/lib/youtube-studio/focus";
 import { youtubeVideos } from "@/lib/youtube-studio/tables";
 import type { YoutubeVideo } from "@/lib/youtube-studio/access";
 import { chaptersOf } from "@/lib/youtube-studio/view";
+import { signPaths } from "@/lib/creative-studio/storage";
 
 /**
  * Make the chapters: one Creative Studio video per outline chapter (16:9,
@@ -80,9 +81,65 @@ export async function spreadFirstFrame(video: YoutubeVideo): Promise<number> {
   return missing.length;
 }
 
-/** The chapters' progress, as the board polls it (the batch board's summary, plus each chapter's words). */
-export async function chapterSummary(video: YoutubeVideo): Promise<BatchVideo[]> {
+/** A chapter's stock B-roll on its current cut. */
+export interface ChapterBroll {
+  /** Planned (or skipped) for the chapter's latest final cut. */
+  planned: boolean;
+  skipped: boolean;
+  pending: number;
+  ready: number;
+  failed: number;
+  shots: { id: string; status: string; start: number; end: number; query: string; credit: string; options: number; url: string | null; error: string | null }[];
+}
+
+export type ChapterVideo = BatchVideo & { broll: ChapterBroll | null };
+
+/** The chapters' progress, as the board polls it (the batch board's summary, plus words and B-roll). */
+export async function chapterSummary(video: YoutubeVideo): Promise<ChapterVideo[]> {
   const chapters = await chaptersOf(video.id);
   const shot = video.outline?.shot ?? "";
-  return summarizeProjects(chapters, (p) => ((p.youtubeIndex ?? 0) === 0 ? { shot } : undefined), (p) => p.youtubeIndex ?? 0);
+  const base = await summarizeProjects(chapters, (p) => ((p.youtubeIndex ?? 0) === 0 ? { shot } : undefined), (p) => p.youtubeIndex ?? 0);
+  if (!video.broll || chapters.length === 0) return base.map((v) => ({ ...v, broll: null }));
+  const ids = chapters.map((c) => c.id);
+  const rows = await db
+    .select()
+    .from(creativeAssets)
+    .where(and(inArray(creativeAssets.projectId, ids), inArray(creativeAssets.kind, ["final_cut", "broll", "broll_plan"])))
+    .orderBy(desc(creativeAssets.createdAt));
+  const ready = rows.filter((r) => r.kind === "broll" && r.status === "ready" && r.storagePath);
+  const urls = await signPaths(ready.map((r) => r.storagePath), 6 * 3600);
+  return base.map((v) => {
+    const mine = rows.filter((r) => r.projectId === v.id);
+    const cut = mine.find((r) => r.kind === "final_cut");
+    const plan = mine.find((r) => r.kind === "broll_plan");
+    const planMeta = (plan?.metadata ?? {}) as { finalCutId?: string; skipped?: boolean };
+    const shots = mine
+      .filter((r) => r.kind === "broll")
+      .map((r) => {
+        const m = (r.metadata ?? {}) as { start?: number; end?: number; query?: string; credit?: string; candidates?: unknown[] };
+        return {
+          id: r.id,
+          status: r.status,
+          start: m.start ?? 0,
+          end: m.end ?? 0,
+          query: m.query ?? "",
+          credit: m.credit ?? "",
+          options: Array.isArray(m.candidates) ? m.candidates.length : 0,
+          url: r.storagePath ? urls.get(r.storagePath) ?? null : null,
+          error: r.error,
+        };
+      })
+      .sort((a, b) => a.start - b.start);
+    return {
+      ...v,
+      broll: {
+        planned: Boolean(cut && planMeta.finalCutId === cut.id),
+        skipped: Boolean(planMeta.skipped),
+        pending: shots.filter((x) => x.status === "pending").length,
+        ready: shots.filter((x) => x.status === "ready").length,
+        failed: shots.filter((x) => x.status === "failed").length,
+        shots,
+      },
+    };
+  });
 }
