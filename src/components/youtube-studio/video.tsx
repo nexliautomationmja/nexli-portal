@@ -13,6 +13,7 @@ import { YouTubeLogo } from "@/components/youtube-studio/youtube-logo";
 import { YT_CTA_CLASSES, YT_GHOST, ytApi, ytHref, ytSend } from "@/components/youtube-studio/ui";
 import { uploadVideoFrame } from "@/components/youtube-studio/upload";
 import { ChapterBoard } from "@/components/youtube-studio/board";
+import { ThumbnailCard } from "@/components/youtube-studio/thumbnail-card";
 
 /**
  * One YouTube video (Nov 29 2026): the outline Claude writes (title options,
@@ -132,6 +133,7 @@ export function YoutubeVideo({ videoId }: { videoId: string }) {
             <>
               {/* Made: the chapters lead; the outline they came from folds away. */}
               <ChapterBoard video={video} onVideo={setVideo} onError={setError} />
+              <ThumbnailCard videoId={video.id} />
               <details className="group rounded-3xl border border-white/10 bg-white/[0.02]">
                 <summary className="cursor-pointer list-none px-4 py-3 text-sm font-bold text-neutral-300 hover:text-white">
                   The outline <span className="font-normal text-neutral-500">· {video.outline.chapters.length} chapters · {video.outlineMinutes} min</span>
