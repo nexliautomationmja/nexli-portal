@@ -1,6 +1,12 @@
 import { askClaude } from "@/lib/creative-studio/script";
 import { AUDIENCE, OFFER_FACTS } from "@/lib/creative-studio/offer-facts";
 import type { VslAudience } from "@/lib/creative-studio/vsl-shared";
+
+const SCORE_AUDIENCE: Record<VslAudience, string> = {
+  running_ads: "owners of established CPA firms already running Meta ads",
+  better_clients: `owners of CPA firms doing ${AUDIENCE.written} that don't run ads yet and want better clients (tax-planning clients)`,
+  better_systems: `owners of CPA firms doing ${AUDIENCE.written} who want a client-acquisition system that runs without them and buys back their time`,
+};
 import { CLAUDE_CHECKS, buildScore, type RawScriptScore, type ScriptScore } from "@/lib/creative-studio/script-score-shared";
 import type { CreativeFormat } from "@/lib/creative-studio/tables";
 
@@ -64,7 +70,7 @@ export async function scoreScript(args: {
   const content = [
     `Format: ${args.format === "vsl_16x9" ? "VSL, 16:9 (a landing-page video that ends by booking a call)" : "ad, 9:16 vertical (Meta feed / Reels), pointing to a VSL"}`,
     `Title: ${args.title || "(untitled)"}`,
-    ...(audience ? [`Who this VSL is for: ${audience === "running_ads" ? "owners of established CPA firms already running Meta ads" : `owners of CPA firms doing ${AUDIENCE.written} that don't run ads yet and want better clients (tax-planning clients)`}`] : []),
+    ...(audience ? [`Who this VSL is for: ${SCORE_AUDIENCE[audience]}`] : []),
     "",
     `The script:\n${lines.join("\n")}`,
     "",

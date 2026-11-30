@@ -1,4 +1,5 @@
 import type { CreativeBrief, CreativeFormat, CreativeRig } from "@/lib/creative-studio/tables";
+import { isVslAudience } from "@/lib/creative-studio/vsl-shared";
 
 const FORMATS: CreativeFormat[] = ["ad_9x16", "vsl_16x9"];
 const RIGS: CreativeRig[] = ["solo_locked", "solo_selfie", "duo", "trio"];
@@ -14,7 +15,7 @@ export function cleanBrief(input: unknown): CreativeBrief {
     cta: s(b.cta),
     requiredLines: s(b.requiredLines),
     notes: s(b.notes),
-    ...(b.vslAudience === "running_ads" || b.vslAudience === "better_clients" ? { vslAudience: b.vslAudience } : {}),
+    ...(isVslAudience(b.vslAudience) ? { vslAudience: b.vslAudience } : {}),
   };
 }
 

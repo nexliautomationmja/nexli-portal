@@ -18,33 +18,45 @@ export const VSL_CLIPS: [number, number] = [58, 88];
 /**
  * Who a Nexli VSL speaks to (Nov 30 2026, Marcel: "there will be two
  * audiences. One will be v3 … individuals that are already running ads. The
- * other … individuals that aren't running ads who want … better clients").
- * Kept on the brief (`brief.vslAudience`); absent = the v3 audience.
+ * other … individuals that aren't running ads who want … better clients";
+ * then "The 3rd is someone who wants better systems … Frame it as do you want
+ * to pay with time or money"). Kept on the brief (`brief.vslAudience`);
+ * absent = the v3 audience.
  */
-export type VslAudience = "running_ads" | "better_clients";
+export type VslAudience = "running_ads" | "better_clients" | "better_systems";
 
 export const VSL_AUDIENCES: { id: VslAudience; label: string; hint: string }[] = [
-  { id: "running_ads", label: "Already running ads", hint: "Firms spending $10K+/mo on Meta · the v3 Agency VSL" },
-  { id: "better_clients", label: "Wants better clients", hint: "Not running ads yet · $1M–$5M+ firms wanting tax-planning clients" },
+  { id: "running_ads", label: "Already running ads", hint: "Spending $10K+/mo on Meta · the v3 Agency VSL" },
+  { id: "better_clients", label: "Wants better clients", hint: "Not running ads · $1M–$5M+ firms wanting tax-planning clients" },
+  { id: "better_systems", label: "Wants better systems", hint: "A client channel that runs without them · time or money" },
 ];
 
+export const isVslAudience = (x: unknown): x is VslAudience => VSL_AUDIENCES.some((a) => a.id === x);
+
 export const vslAudienceOf = (brief: { vslAudience?: string } | null | undefined): VslAudience =>
-  brief?.vslAudience === "better_clients" ? "better_clients" : "running_ads";
+  isVslAudience(brief?.vslAudience) ? brief.vslAudience : "running_ads";
+
+/** The audience after this one (the video page's switch). */
+export const nextVslAudience = (a: VslAudience): VslAudience =>
+  VSL_AUDIENCES[(VSL_AUDIENCES.findIndex((x) => x.id === a) + 1) % VSL_AUDIENCES.length].id;
 
 export const vslAudienceLabel = (a: VslAudience) => VSL_AUDIENCES.find((x) => x.id === a)?.label ?? a;
 
 /** The line under vsl-rules.md that tells the writer which of "The two audiences" this VSL is. */
 export const VSL_AUDIENCE_LINE: Record<VslAudience, string> = {
   running_ads:
-    'AUDIENCE FOR THIS VSL: A · Already running ads (the Agency VSL). Follow "The two audiences" for A: J1, J4, J6 and J8 as v3 writes them. Don\'t use the 1 million to 5 million range.',
+    'AUDIENCE FOR THIS VSL: A · Already running ads (the Agency VSL). Follow "The three audiences" for A: J1, J4, J6 and J8 as v3 writes them. Don\'t use the 1 million to 5 million range.',
   better_clients:
-    'AUDIENCE FOR THIS VSL: B · Not running ads yet, wants better clients (the Better Clients VSL). Follow "The two audiences" for B everywhere: J1, the pillars, the ad budget in J3, J4, J6 and J8. Use v3 as the model for the structure, the rhythm and the offer only. Never say or imply they already run ads or already spend money on ads.',
+    'AUDIENCE FOR THIS VSL: B · Not running ads yet, wants better clients (the Better Clients VSL). Follow "The three audiences" for B everywhere: J1, the pillars, the ad budget in J3, J4, J6 and J8. Use v3 as the model for the structure, the rhythm and the offer only. Never say or imply they already run ads or already spend money on ads.',
+  better_systems:
+    'AUDIENCE FOR THIS VSL: C · Wants better systems (the Better Systems VSL). Follow "The three audiences" for C everywhere: J1, the pillars as one system, the ad budget in J3, J4, the time-or-money choice in J6 and J8. Keep time versus money out of the hook. Use v3 as the model for the structure, the rhythm and the offer only. Never assume they run ads or that they don\'t.',
 };
 
 /** Who-it's-for, as J8 says it, per audience (the score's fix and the rewrite note). */
 export const VSL_QUALIFIER: Record<VslAudience, string> = {
   running_ads: "We only work with established C-P-A firms that are already running ads and ready for more advisory work.",
   better_clients: "We work with established C-P-A firms doing 1 million to 5 million plus a year that want better clients.",
+  better_systems: "We work with established C-P-A firms doing 1 million to 5 million plus a year that want a system bringing in clients without them.",
 };
 
 /** The framework's edit specification (§8), for Claude's layout of a Nexli VSL's edit. */

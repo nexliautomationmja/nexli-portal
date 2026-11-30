@@ -9,7 +9,7 @@ import { requireStudioAdmin } from "@/lib/creative-studio/access";
 import { inStudio, studioFromRequest, studioNotFound } from "@/lib/creative-studio/studios";
 import { BATCH_MAX } from "@/lib/creative-studio/batch-shared";
 import { RECREATE_BATCH_MAX } from "@/lib/creative-studio/reaction-shared";
-import type { VslAudience } from "@/lib/creative-studio/vsl-shared";
+import { isVslAudience, type VslAudience } from "@/lib/creative-studio/vsl-shared";
 
 /** Batches for one studio's home (`?studio=`), with how far their videos have got. */
 export async function GET(req: NextRequest) {
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
   const { format, rig } = cleanFormatRig(body?.format, null);
   const brief = typeof body?.brief === "string" ? body.brief.trim().slice(0, 6000) : "";
   // A Nexli VSL's audience (vsl-shared.ts), the same for every video in the batch.
-  const vslAudience: VslAudience | null = body?.vslAudience === "running_ads" || body?.vslAudience === "better_clients" ? body.vslAudience : null;
+  const vslAudience: VslAudience | null = isVslAudience(body?.vslAudience) ? body.vslAudience : null;
   const raw = Array.isArray(body?.items) ? (body.items as Record<string, unknown>[]) : [];
   const items: BatchPlanItem[] = raw
     .map((i) => ({

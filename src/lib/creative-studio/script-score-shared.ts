@@ -31,8 +31,8 @@ import { VSL_CLIPS } from "@/lib/creative-studio/vsl-shared";
 /**
  * 4 (Nov 30 2026): "10x their business" (and the like) counts as a promised result.
  * 5 (Nov 30 2026): VSLs are scored to the Nexli VSL framework (v3): 58–88 clips, lines ≤ 25 words, "click below".
- * 6 (Nov 30 2026): a Nexli VSL's qualifier follows its audience: "already running ads" (v3) or the $1M–$5M+ range
- *   for firms that want better clients (which must not talk to them as if they already run ads).
+ * 6 (Nov 30 2026): a Nexli VSL's qualifier follows its audience: "already running ads" (v3), or the $1M–$5M+ range
+ *   for firms that want better clients (which must not talk to them as if they already run ads) or better systems.
  */
 export const SCORE_VERSION = 6;
 
@@ -114,6 +114,7 @@ export const CLAUDE_CHECKS = CHECKS.filter((c) => c.source === "claude");
 const QUALIFIER_LABEL: Record<VslAudience, string> = {
   running_ads: "Has the qualifier: CPA firms already running ads",
   better_clients: "Has the qualifier: CPA firms doing 1 million to 5 million plus (not talked to as if already running ads)",
+  better_systems: "Has the qualifier: CPA firms doing 1 million to 5 million plus",
 };
 const DEF = new Map(CHECKS.map((c) => [c.id, c]));
 
@@ -243,7 +244,7 @@ const runningAdsAt = (lines: string[]) => lines.findIndex((l) => RUNNING_ADS.tes
 const talksAsIfRunningAt = (lines: string[]) => lines.findIndex((l) => RUNNING_ADS.test(l) && !ADS_NEGATED.test(l));
 
 // Promised results. "10x their business" was the old qualifier's ending (Marcel, Nov 30 2026: it causes claims issues).
-const RISKY = /\b(?:guarantee(?:d|s)?|promise you|you will make|you'll make|risk[- ]free|(?:10|ten)[ -]?(?:x|times) (?:their|your|the) (?:business|firm|revenue|practice))\b/i;
+const RISKY = /\b(?:guarantee(?:d|s)?|promise you|you will make|you'll make|risk[- ]free|(?:10|ten)[ -]?(?:x|times) (?:their|your|the) (?:business|firm|revenue|practice)|fast[- ]?track(?:s|ed|ing)? (?:your |the )?results|faster results|results (?:faster|sooner))\b/i;
 const NEGATED = /\b(?:no|not|never|don't|doesn't|won't|without)\b[^.]{0,20}$/i;
 // The Nexli VSL framework's "never" list (Nov 30 2026): no testimonials or client claims, no scarcity, the AI presenter never a CPA or employee.
 const VSL_NEVER = /\b(?:our clients|my clients|clients (?:we|I)(?:'ve| have) (?:helped|worked with|served)|case stud(?:y|ies)|testimonials?|only taking on|spots? (?:left|remaining)|limited spots|I'?m an? (?:C-P-A|CPA|certified public accountant)|I work (?:at|for) Nexli)\b/i;
@@ -557,7 +558,9 @@ export function pathNote(s: ScriptScore, path: ScorePath, audience?: VslAudience
       ? `Who it's for: established C-P-A firms already running Meta ads (audience A in the VSL rules). Keep who-it's-for as: “${want}” Never the old 750K to 1 million.`
       : audience === "better_clients"
         ? `Who it's for: C-P-A firms doing ${AUDIENCE.spoken} that don't run ads yet and want better clients (audience B in the VSL rules). Keep who-it's-for as: “${want}” Never talk to them as if they already run ads, and never the old 750K to 1 million.`
-        : `Who it's for: C-P-A firms doing ${AUDIENCE.spoken}. Keep the qualifier line as it is: “${AUDIENCE.qualifier}” Never the old 750K to 1 million.`,
+        : audience === "better_systems"
+          ? `Who it's for: C-P-A firms doing ${AUDIENCE.spoken} that want a system bringing in clients without them (audience C in the VSL rules). Keep who-it's-for as: “${want}” Keep the time-or-money choice in J6 and out of the hook. Never the old 750K to 1 million.`
+          : `Who it's for: C-P-A firms doing ${AUDIENCE.spoken}. Keep the qualifier line as it is: “${AUDIENCE.qualifier}” Never the old 750K to 1 million.`,
     "",
     "Keep everything that already passes and the shape copied from the reference. Return the whole script.",
   ].join("\n");
