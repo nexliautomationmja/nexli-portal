@@ -1,5 +1,6 @@
 import { askClaude } from "@/lib/creative-studio/script";
 import { AUDIENCE, OFFER_FACTS } from "@/lib/creative-studio/offer-facts";
+import type { VslAudience } from "@/lib/creative-studio/vsl-shared";
 import { CLAUDE_CHECKS, buildScore, type RawScriptScore, type ScriptScore } from "@/lib/creative-studio/script-score-shared";
 import type { CreativeFormat } from "@/lib/creative-studio/tables";
 
@@ -54,12 +55,16 @@ export async function scoreScript(args: {
   /** The reference video's words (for the "copied from the reference" check), when there's one. */
   referenceText: string | null;
   prev: ScriptScore | null;
+  /** A Nexli VSL's audience (vsl-shared.ts). */
+  audience?: VslAudience;
 }): Promise<ScriptScore> {
+  const audience = args.format === "vsl_16x9" ? args.audience : undefined;
   const lines = args.clips.map((c, i) => `Clip ${i + 1} [${c.section}]: ${c.line}`);
   const questions = CLAUDE_CHECKS.map((c) => `- ${c.id}: ${c.question}`).join("\n");
   const content = [
     `Format: ${args.format === "vsl_16x9" ? "VSL, 16:9 (a landing-page video that ends by booking a call)" : "ad, 9:16 vertical (Meta feed / Reels), pointing to a VSL"}`,
     `Title: ${args.title || "(untitled)"}`,
+    ...(audience ? [`Who this VSL is for: ${audience === "running_ads" ? "owners of established CPA firms already running Meta ads" : `owners of CPA firms doing ${AUDIENCE.written} that don't run ads yet and want better clients (tax-planning clients)`}`] : []),
     "",
     `The script:\n${lines.join("\n")}`,
     "",
@@ -75,5 +80,5 @@ export async function scoreScript(args: {
     tooLong: "The check came back too long. Try again.",
     unreadable: "The check came back unreadable. Try again.",
   })) as RawScriptScore;
-  return buildScore({ key: args.key, clips: args.clips, format: args.format, referenceText: args.referenceText, raw, prev: args.prev });
+  return buildScore({ key: args.key, clips: args.clips, format: args.format, referenceText: args.referenceText, raw, prev: args.prev, ...(audience ? { audience } : {}) });
 }

@@ -14,6 +14,7 @@ export function cleanBrief(input: unknown): CreativeBrief {
     cta: s(b.cta),
     requiredLines: s(b.requiredLines),
     notes: s(b.notes),
+    ...(b.vslAudience === "running_ads" || b.vslAudience === "better_clients" ? { vslAudience: b.vslAudience } : {}),
   };
 }
 

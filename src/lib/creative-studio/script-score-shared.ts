@@ -1,5 +1,6 @@
 import { CAPS, RUBRIC, bandOf, type Band, type RubricKey } from "@/lib/ads/grader-shared";
 import { AUDIENCE, OFFER_FACTS } from "@/lib/creative-studio/offer-facts";
+import { VSL_QUALIFIER, type VslAudience } from "@/lib/creative-studio/vsl-shared";
 import { VSL_CLIPS } from "@/lib/creative-studio/vsl-shared";
 
 /**
@@ -30,8 +31,10 @@ import { VSL_CLIPS } from "@/lib/creative-studio/vsl-shared";
 /**
  * 4 (Nov 30 2026): "10x their business" (and the like) counts as a promised result.
  * 5 (Nov 30 2026): VSLs are scored to the Nexli VSL framework (v3): 58–88 clips, lines ≤ 25 words, "click below".
+ * 6 (Nov 30 2026): a Nexli VSL's qualifier follows its audience: "already running ads" (v3) or the $1M–$5M+ range
+ *   for firms that want better clients (which must not talk to them as if they already run ads).
  */
-export const SCORE_VERSION = 5;
+export const SCORE_VERSION = 6;
 
 /** A point below this (of 10) triggers the automatic rewrite. */
 export const WEAK_BELOW = 7;
@@ -106,6 +109,12 @@ export const CHECKS: readonly CheckDef[] = [
 ];
 
 export const CLAUDE_CHECKS = CHECKS.filter((c) => c.source === "claude");
+
+/** The qualifier's label on a Nexli VSL, per audience. */
+const QUALIFIER_LABEL: Record<VslAudience, string> = {
+  running_ads: "Has the qualifier: CPA firms already running ads",
+  better_clients: "Has the qualifier: CPA firms doing 1 million to 5 million plus (not talked to as if already running ads)",
+};
 const DEF = new Map(CHECKS.map((c) => [c.id, c]));
 
 // ── Types ───────────────────────────────────────────────
@@ -227,6 +236,12 @@ export function oldAudienceAt(lines: string[]): number {
 const ASK_VSL = /\b(?:book|pick a (?:time|spot)|grab a (?:time|spot)|schedule|choose a time|calendar|click below|see if your firm qualifies)\b/i;
 const ASK_AD = /\b(?:watch|tap|click|link|video|below|book)\b/i;
 const FEE = /\$\s?10,?000\b|\bten thousand\b|\b10k\b/i;
+// A running-ads callout ("already spends ten thousand dollars a month or more on Meta ads", "already running ads").
+const RUNNING_ADS = /\b(?:already|currently)\s+(?:spends?|spending|running|runs?|run)\b.{0,80}?\b(?:ads?|meta|facebook)\b/i;
+const ADS_NEGATED = /\b(?:not|never|no|aren't|isn't|don't|doesn't|haven't|hasn't)\b/i;
+const runningAdsAt = (lines: string[]) => lines.findIndex((l) => RUNNING_ADS.test(l));
+const talksAsIfRunningAt = (lines: string[]) => lines.findIndex((l) => RUNNING_ADS.test(l) && !ADS_NEGATED.test(l));
+
 // Promised results. "10x their business" was the old qualifier's ending (Marcel, Nov 30 2026: it causes claims issues).
 const RISKY = /\b(?:guarantee(?:d|s)?|promise you|you will make|you'll make|risk[- ]free|(?:10|ten)[ -]?(?:x|times) (?:their|your|the) (?:business|firm|revenue|practice))\b/i;
 const NEGATED = /\b(?:no|not|never|don't|doesn't|won't|without)\b[^.]{0,20}$/i;
@@ -255,7 +270,7 @@ export function copiedRun(lines: string[], referenceText: string | null): string
 type Measured = Omit<ScoreCheck, "point" | "label" | "points" | "source">;
 
 /** Every measured check, from the words alone. Deterministic. */
-export function measureScript(clips: { line: string }[], format: "vsl_16x9" | "ad_9x16", referenceText: string | null): Measured[] {
+export function measureScript(clips: { line: string }[], format: "vsl_16x9" | "ad_9x16", referenceText: string | null, audience?: VslAudience): Measured[] {
   const lines = clips.map((c) => c.line.trim());
   const vsl = format === "vsl_16x9";
   const first = lines[0] ?? "";
@@ -307,16 +322,30 @@ export function measureScript(clips: { line: string }[], format: "vsl_16x9" | "a
   const copied = copiedRun(lines, referenceText);
   add("not_copied", !copied, copied ? `Copies “${copied}” from the reference.` : referenceText ? "No 6-word run copied from the reference." : "No reference words to compare.", null, `Reword “${copied ?? ""}”: it's the reference's own words.`);
 
-  const qAt = lines.findIndex((l) => QUALIFIER_LOW.test(l) && QUALIFIER_HIGH.test(l));
+  const rangeAt = lines.findIndex((l) => QUALIFIER_LOW.test(l) && QUALIFIER_HIGH.test(l));
   const oldAt = oldAudienceAt(lines);
+  const aud = vsl ? audience : undefined;
+  // A Nexli VSL for firms already running ads (v3): the running-ads callout is its qualifier.
+  const qAt = aud === "running_ads" ? (runningAdsAt(lines) >= 0 ? runningAdsAt(lines) : rangeAt) : rangeAt;
+  // A Better Clients VSL talking to them as if they already run ads is the wrong audience.
+  const wrongAt = aud === "better_clients" ? talksAsIfRunningAt(lines) : -1;
+  const want = aud ? VSL_QUALIFIER[aud] : AUDIENCE.qualifier;
   add(
     "qualifier",
-    qAt >= 0,
-    qAt >= 0 ? `Clip ${qAt + 1} has the qualifier.` : oldAt >= 0 ? `Clip ${oldAt + 1} still says the old range (750K to 1 million).` : "No qualifier line.",
-    qAt >= 0 ? qAt + 1 : oldAt >= 0 ? oldAt + 1 : null,
-    oldAt >= 0
-      ? `Change clip ${oldAt + 1} to the current range: “${AUDIENCE.qualifier}”`
-      : `Add the qualifier before the close: “${AUDIENCE.qualifier}”`
+    qAt >= 0 && wrongAt < 0,
+    wrongAt >= 0
+      ? `Clip ${wrongAt + 1} talks to firms already running ads; this VSL is for firms that aren't yet.`
+      : qAt >= 0
+        ? `Clip ${qAt + 1} has the qualifier.`
+        : oldAt >= 0
+          ? `Clip ${oldAt + 1} still says the old range (750K to 1 million).`
+          : "No qualifier line.",
+    wrongAt >= 0 ? wrongAt + 1 : qAt >= 0 ? qAt + 1 : oldAt >= 0 ? oldAt + 1 : null,
+    wrongAt >= 0
+      ? `Rewrite clip ${wrongAt + 1} for firms that don't run ads yet, and say who it's for: “${want}”`
+      : oldAt >= 0
+        ? `Change clip ${oldAt + 1} to the current audience: “${want}”`
+        : `Add who it's for before the close: “${want}”`
   );
   return out;
 }
@@ -401,13 +430,17 @@ export function buildScore(args: {
   raw: RawScriptScore;
   prev: ScriptScore | null;
   now?: Date;
+  /** A Nexli VSL's audience (vsl-shared.ts). */
+  audience?: VslAudience;
 }): ScriptScore {
   const lines = args.clips.map((c) => c.line.trim());
   const oldAudience = oldAudienceAt(lines) >= 0;
-  const results = [...measureScript(args.clips, args.format, args.referenceText), ...verifyAnswers(args.raw.checks ?? [], lines)];
+  const results = [...measureScript(args.clips, args.format, args.referenceText, args.audience), ...verifyAnswers(args.raw.checks ?? [], lines)];
+  const vslAud = args.format === "vsl_16x9" ? args.audience : undefined;
   const checks: ScoreCheck[] = CHECKS.map((def) => {
     const r = results.find((x) => x.id === def.id) as Measured;
-    return { ...r, point: def.point, label: def.label, points: def.points, source: def.source };
+    const label = def.id === "qualifier" && vslAud ? QUALIFIER_LABEL[vslAud] : def.label;
+    return { ...r, point: def.point, label, points: def.points, source: def.source };
   });
   const subs: ScriptScoreSub[] = RUBRIC.map((r) => {
     const mine = checks.filter((c) => c.point === r.key);
@@ -508,25 +541,30 @@ export function improvementPath(s: ScriptScore): ScorePath {
  * recommendations and make sure it still aligns with my offer"): the chosen
  * changes, the risky claim if any, and the current offer spelled out.
  */
-export function pathNote(s: ScriptScore, path: ScorePath): string {
+export function pathNote(s: ScriptScore, path: ScorePath, audience?: VslAudience): string {
+  const want = audience ? VSL_QUALIFIER[audience] : AUDIENCE.qualifier;
   return [
     `This script scored ${s.score}/100 on a fixed checklist. Rewrite it to reach ${path.target} or more by making these changes:`,
     ...path.steps.map((st) => `- ${st.label} (+${st.gain}): ${st.fix}`),
     ...s.caps.map((c) => `- Remove the risky claim (${c.why}): no guarantees or promised results, no testimonials or client claims, no scarcity, and the presenter is never a real CPA or a Nexli employee.`),
     ...(s.oldOffer.length ? [`- Remove the old offer (${s.oldOffer.join(", ")}): it must not appear anywhere.`] : []),
-    ...(s.oldAudience && !path.steps.some((st) => st.id === "qualifier") ? [`- Replace the old firm size (750K to 1 million) with the current one: “${AUDIENCE.qualifier}”`] : []),
+    ...(s.oldAudience && !path.steps.some((st) => st.id === "qualifier") ? [`- Replace the old firm size (750K to 1 million) with the current audience: “${want}”`] : []),
     "",
     "Every line must match Nexli's offer as it is today, and nothing else about the offer may appear:",
     OFFER_FACTS,
     "",
-    `Who it's for: C-P-A firms doing ${AUDIENCE.spoken}. Keep the qualifier line as it is: “${AUDIENCE.qualifier}” Never the old 750K to 1 million.`,
+    audience === "running_ads"
+      ? `Who it's for: established C-P-A firms already running Meta ads (audience A in the VSL rules). Keep who-it's-for as: “${want}” Never the old 750K to 1 million.`
+      : audience === "better_clients"
+        ? `Who it's for: C-P-A firms doing ${AUDIENCE.spoken} that don't run ads yet and want better clients (audience B in the VSL rules). Keep who-it's-for as: “${want}” Never talk to them as if they already run ads, and never the old 750K to 1 million.`
+        : `Who it's for: C-P-A firms doing ${AUDIENCE.spoken}. Keep the qualifier line as it is: “${AUDIENCE.qualifier}” Never the old 750K to 1 million.`,
     "",
     "Keep everything that already passes and the shape copied from the reference. Return the whole script.",
   ].join("\n");
 }
 
-export function improvementNote(s: ScriptScore): string {
-  return pathNote(s, improvementPath(s));
+export function improvementNote(s: ScriptScore, audience?: VslAudience): string {
+  return pathNote(s, improvementPath(s), audience);
 }
 
 /** The offer check shown with the score. */

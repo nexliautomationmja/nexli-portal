@@ -8,6 +8,7 @@ import { claudeError, reviseScript } from "@/lib/creative-studio/script";
 import { markMediaWritten, readyMedia } from "@/lib/creative-studio/media";
 import { scoreScript } from "@/lib/creative-studio/script-score";
 import { SCORE_VERSION, TARGETS, improvementNote, nextScoreStep, pathNote, pathTo, pendingLive, scoreIsCurrent, scriptKey, type ScriptScore } from "@/lib/creative-studio/script-score-shared";
+import { isNexliVsl, vslAudienceOf } from "@/lib/creative-studio/vsl-shared";
 
 // Improving a VSL rewrites the whole script (a couple of minutes); a score is under one.
 // A Nexli VSL (the VSL framework, about 73 clips) can take Claude several minutes.
@@ -36,6 +37,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const body = (await req.json().catch(() => null)) as { action?: string; target?: unknown } | null;
   const action = body?.action === "improve" ? "improve" : body?.action === "apply" ? "apply" : "score";
 
+  // A Nexli VSL is scored for its audience (firms already running ads, or firms that want better clients).
+  const audience = isNexliVsl(project) ? vslAudienceOf(project.brief) : undefined;
   const clips = await clipsOf(project.id);
   const key = scriptKey(clips.map((c) => ({ section: c.section, line: c.line })));
   const prev = project.scriptScore ?? null;
@@ -49,7 +52,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (pendingLive(prev)) return NextResponse.json({ error: "It's already being scored.", detail: await projectDetail(project) }, { status: 409 });
     const path = pathTo(prev, target);
     if (!path.steps.length) return NextResponse.json({ error: `It's already at ${prev.score}: nothing on the path to ${target}.` }, { status: 409 });
-    note = pathNote(prev, path);
+    note = pathNote(prev, path, audience);
   } else {
     const step = nextScoreStep({ eligible: true, status: project.status, clips: clips.length, score: prev ? { ...prev, stale: !scoreIsCurrent(prev, key) } : null });
     if (step !== action) {
@@ -87,6 +90,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         clips: clips.map((c) => ({ section: c.section, line: c.line })),
         referenceText: await referenceTextOf(project),
         prev,
+        ...(audience ? { audience } : {}),
       });
       await release(score);
     } else {
@@ -99,7 +103,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         input: await scriptInputFor(project, "change"),
         frame: project.frameSpec,
         clips: clips.map(clipFieldsOf),
-        note: action === "apply" ? note : improvementNote(prev as ScriptScore),
+        note: action === "apply" ? note : improvementNote(prev as ScriptScore, audience),
       });
       // Approved (or changed) while the rewrite ran: the script on the page wins, the rewrite is dropped.
       const now = await loadProject(access.ownerId, project.id);

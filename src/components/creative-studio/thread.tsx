@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ProjectDetail } from "@/lib/creative-studio/service";
 import type { CreativeFormat } from "@/lib/creative-studio/tables";
 import { MAX_SCENES, scriptPresenterMismatch } from "@/lib/creative-studio/prompts";
+import { vslAudienceLabel, vslAudienceOf, type VslAudience } from "@/lib/creative-studio/vsl-shared";
 import { defaultPresenterName } from "@/components/creative-studio/presenter-picker";
 import { SYNE } from "@/components/launch-pad";
 import { studioHref, api, send, hookTestHref, inStudioQs } from "@/components/creative-studio/client";
@@ -312,6 +313,13 @@ export function StudioThread({ projectId }: { projectId: string }) {
     if (r.ok) apply(r.data);
   }
 
+  async function switchAudience(a: VslAudience) {
+    if (!detail) return;
+    const r = await send(api(p.id), "PATCH", { brief: { ...detail.project.brief, vslAudience: a } });
+    if (r.ok) apply(r.data);
+    else setError(r.error);
+  }
+
   async function onSubmit({ text, images, video, videos, videoMode, format: fmt, recreate }: ComposerSubmit): Promise<boolean> {
     if (!detail) return false;
     setError(null);
@@ -581,6 +589,9 @@ export function StudioThread({ projectId }: { projectId: string }) {
         : placeholder,
   };
   const showFormat = stage === "direction" || stage === "frame" || stage === "source" || stage === "write";
+  // One of Nexli's own VSLs: who it speaks to, switchable until the script is written.
+  const nexliVsl = p.format === "vsl_16x9" && p.studio.kind !== "client" && !p.youtube;
+  const audience = vslAudienceOf(p.brief);
 
   return (
     <StudioCanvas>
@@ -610,6 +621,18 @@ export function StudioThread({ projectId }: { projectId: string }) {
               >
                 {p.studio.name} studio
               </Link>
+              {nexliVsl && (
+                <button
+                  type="button"
+                  disabled={!showFormat || Boolean(working)}
+                  onClick={() => void switchAudience(audience === "running_ads" ? "better_clients" : "running_ads")}
+                  className="inline-flex min-h-6 items-center gap-1 text-[11px] font-semibold text-amber-200 hover:text-white disabled:cursor-default disabled:hover:text-amber-200"
+                  title={showFormat ? "Switch who this VSL is for" : "Who this VSL was written for"}
+                >
+                  VSL for: {vslAudienceLabel(audience)}
+                  {showFormat && <span className="text-neutral-500">· switch</span>}
+                </button>
+              )}
               {p.batchId && (
                 <Link href={`/dashboard/creative-studio/batch/${p.batchId}`} className="inline-flex min-h-6 items-center text-[11px] font-semibold text-cyan-300 hover:text-white">
                   ← Back to batch

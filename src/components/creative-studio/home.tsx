@@ -13,6 +13,7 @@ import { BatchPlanCard, type BatchPlan, type ManusMode } from "@/components/crea
 import { META_LIME, MetaChip, MetaLogo } from "@/components/creative-studio/meta";
 import { assignFrames, BATCH_MAX } from "@/lib/creative-studio/batch-shared";
 import { MAX_SCENES } from "@/lib/creative-studio/prompts";
+import { VSL_AUDIENCES, type VslAudience } from "@/lib/creative-studio/vsl-shared";
 import { useIsTouch } from "@/lib/use-media";
 import { inStudioQs, studioHref } from "@/components/creative-studio/client";
 import type { StudioView } from "@/lib/creative-studio/studios";
@@ -76,6 +77,8 @@ export function StudioHome({ studio }: { studio: StudioView }) {
   const [seed, setSeed] = useState(0);
   const [prefill, setPrefill] = useState<string | null>(null);
   const [count, setCount] = useState(1);
+  // Who a Nexli VSL speaks to: firms already running ads (v3) or firms that want better clients.
+  const [audience, setAudience] = useState<VslAudience>("running_ads");
   // Who presents the next video (null = the studio's default: Daniela in Nexli's; a firm's AI avatar when it has one).
   const [presenter, setPresenter] = useState<{ id: string; name: string } | null>(studio.avatar ?? null);
   const [batches, setBatches] = useState<BatchRow[]>([]);
@@ -107,6 +110,8 @@ export function StudioHome({ studio }: { studio: StudioView }) {
       cancelled = true;
     };
   }, [qs, client, studio.avatar]);
+
+  const nexliVsl = (f: CreativeFormat) => f === "vsl_16x9" && !client;
 
   function changeFormat(f: CreativeFormat) {
     setFormat(f);
@@ -170,7 +175,7 @@ export function StudioHome({ studio }: { studio: StudioView }) {
       const r = await fetch(`/api/dashboard/creative-studio/batches${qs}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format: plan.format, brief: plan.brief, items: plan.items }),
+        body: JSON.stringify({ format: plan.format, brief: plan.brief, items: plan.items, ...(nexliVsl(plan.format) ? { vslAudience: audience } : {}) }),
       });
       const b = await r.json().catch(() => null);
       if (!r.ok || !b?.id) throw new Error(b?.error || "Couldn't create the batch");
@@ -205,6 +210,7 @@ export function StudioHome({ studio }: { studio: StudioView }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           format: fmt,
+          ...(nexliVsl(fmt) ? { vslAudience: audience } : {}),
           brief: text || `Recreate ${files.length} ${fmt === "vsl_16x9" ? "VSLs" : "videos"} for the current offer`,
           recreate: true,
           items: files.map((f) => ({ title: `Recreate · ${name(f)}`, direction: text })),
@@ -256,7 +262,7 @@ export function StudioHome({ studio }: { studio: StudioView }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Recreating a photo: the text is what Manus changes, not the video's direction (Claude asks for that once a frame is picked).
-        body: JSON.stringify({ brief: { direction: recreate ? "" : text }, format: fmt, ...(presenter ? { presenterId: presenter.id } : studio.avatar ? { presenterId: null } : {}) }),
+        body: JSON.stringify({ brief: { direction: recreate ? "" : text, ...(nexliVsl(fmt) ? { vslAudience: audience } : {}) }, format: fmt, ...(presenter ? { presenterId: presenter.id } : studio.avatar ? { presenterId: null } : {}) }),
       });
       const b = await r.json().catch(() => null);
       if (!r.ok || !b?.id) throw new Error(b?.error || "Couldn't start the video");
@@ -314,8 +320,29 @@ export function StudioHome({ studio }: { studio: StudioView }) {
           </p>
         )}
 
+        {nexliVsl(format) && (
+          <div className="lp-card mt-6 flex flex-col items-center gap-2" style={{ animationDelay: "0.12s" }}>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">Who the VSL is for</p>
+            <div className="flex w-full max-w-xl flex-col gap-1 rounded-2xl border border-white/10 bg-white/[0.04] p-1 sm:flex-row" role="group" aria-label="Who the VSL is for">
+              {VSL_AUDIENCES.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  onClick={() => setAudience(a.id)}
+                  aria-pressed={audience === a.id}
+                  className={`min-h-11 flex-1 rounded-xl px-3 py-2 text-left transition-colors ${
+                    audience === a.id ? "bg-blue-600 text-white shadow shadow-blue-600/30" : "text-neutral-300 hover:bg-white/5 hover:text-white"
+                  }`}
+                >
+                  <span className="block text-sm font-bold">{a.label}</span>
+                  <span className={`block text-[11px] leading-snug ${audience === a.id ? "text-blue-100" : "text-neutral-400"}`}>{a.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {count === 1 && (
-          <div className="lp-card mt-6 flex justify-center" style={{ animationDelay: "0.13s" }}>
+          <div className={`lp-card ${nexliVsl(format) ? "mt-4" : "mt-6"} flex justify-center`} style={{ animationDelay: "0.13s" }}>
             <PresenterPicker
               studio={studio}
               value={presenter}
@@ -324,7 +351,7 @@ export function StudioHome({ studio }: { studio: StudioView }) {
             />
           </div>
         )}
-        <div className={`lp-card ${count === 1 ? "mt-4" : "mt-8"}`} style={{ animationDelay: "0.15s" }}>
+        <div className={`lp-card ${count === 1 || nexliVsl(format) ? "mt-4" : "mt-8"}`} style={{ animationDelay: "0.15s" }}>
           <Composer
             key={seed}
             large

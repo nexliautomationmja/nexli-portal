@@ -15,6 +15,38 @@ export const VSL_CUT = { speed: 1, gap: 0.45 };
 /** About 73 clips, ±20%. */
 export const VSL_CLIPS: [number, number] = [58, 88];
 
+/**
+ * Who a Nexli VSL speaks to (Nov 30 2026, Marcel: "there will be two
+ * audiences. One will be v3 … individuals that are already running ads. The
+ * other … individuals that aren't running ads who want … better clients").
+ * Kept on the brief (`brief.vslAudience`); absent = the v3 audience.
+ */
+export type VslAudience = "running_ads" | "better_clients";
+
+export const VSL_AUDIENCES: { id: VslAudience; label: string; hint: string }[] = [
+  { id: "running_ads", label: "Already running ads", hint: "Firms spending $10K+/mo on Meta · the v3 Agency VSL" },
+  { id: "better_clients", label: "Wants better clients", hint: "Not running ads yet · $1M–$5M+ firms wanting tax-planning clients" },
+];
+
+export const vslAudienceOf = (brief: { vslAudience?: string } | null | undefined): VslAudience =>
+  brief?.vslAudience === "better_clients" ? "better_clients" : "running_ads";
+
+export const vslAudienceLabel = (a: VslAudience) => VSL_AUDIENCES.find((x) => x.id === a)?.label ?? a;
+
+/** The line under vsl-rules.md that tells the writer which of "The two audiences" this VSL is. */
+export const VSL_AUDIENCE_LINE: Record<VslAudience, string> = {
+  running_ads:
+    'AUDIENCE FOR THIS VSL: A · Already running ads (the Agency VSL). Follow "The two audiences" for A: J1, J4, J6 and J8 as v3 writes them. Don\'t use the 1 million to 5 million range.',
+  better_clients:
+    'AUDIENCE FOR THIS VSL: B · Not running ads yet, wants better clients (the Better Clients VSL). Follow "The two audiences" for B everywhere: J1, the pillars, the ad budget in J3, J4, J6 and J8. Use v3 as the model for the structure, the rhythm and the offer only. Never say or imply they already run ads or already spend money on ads.',
+};
+
+/** Who-it's-for, as J8 says it, per audience (the score's fix and the rewrite note). */
+export const VSL_QUALIFIER: Record<VslAudience, string> = {
+  running_ads: "We only work with established C-P-A firms that are already running ads and ready for more advisory work.",
+  better_clients: "We work with established C-P-A firms doing 1 million to 5 million plus a year that want better clients.",
+};
+
 /** The framework's edit specification (§8), for Claude's layout of a Nexli VSL's edit. */
 export const VSL_EDIT_SPEC = `This is one of Nexli's own VSLs, edited to the Nexli VSL framework (v3):
 - Captions on: word-level captions all the way through. No music.

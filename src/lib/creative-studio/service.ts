@@ -22,7 +22,7 @@ import { firmBrief, studioById, studioRef } from "@/lib/creative-studio/studios"
 import type { ReferenceVideo, ScriptInput } from "@/lib/creative-studio/script";
 import { recreateEvidence, recreateFocus } from "@/lib/creative-studio/recreate-focus";
 import { VSL_RULES } from "@/lib/creative-studio/rules.generated";
-import { isNexliVsl } from "@/lib/creative-studio/vsl-shared";
+import { isNexliVsl, VSL_AUDIENCE_LINE, vslAudienceOf } from "@/lib/creative-studio/vsl-shared";
 import { scoreEligible, scoreIsCurrent, scriptKey } from "@/lib/creative-studio/script-score-shared";
 export { scoreEligible };
 
@@ -121,7 +121,7 @@ export async function scriptInputFor(
   const addendum = project.youtubeVideoId
     ? ((await (await import("@/lib/youtube-studio/focus")).youtubeFocus(project.youtubeVideoId, project.youtubeIndex ?? 0)) ?? "")
     : nexliVsl
-      ? `${VSL_RULES}${recreate}`
+      ? `${VSL_RULES}\n\n${VSL_AUDIENCE_LINE[vslAudienceOf(project.brief)]}${recreate}`
       : recreate;
   const base = {
     title: project.title,

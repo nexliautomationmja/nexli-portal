@@ -5,6 +5,7 @@ import { users } from "@/db/schema";
 import type { CaptionWord, EditOverlays, EditStyle, PipTrack } from "@/remotion/types";
 import type { HookBasis, HookIdea, HookOrigin, HookRead } from "@/lib/creative-studio/hook-shared";
 import type { ScriptScore } from "@/lib/creative-studio/script-score-shared";
+import type { VslAudience } from "@/lib/creative-studio/vsl-shared";
 
 /**
  * Creative Studio tables (admin-only tab: frame → script → Kling clips →
@@ -156,6 +157,8 @@ export interface AvatarRead {
 export interface CreativeBrief {
   /** What Marcel says the video is about, in his own words (the simple flow). */
   direction?: string;
+  /** A Nexli VSL's audience (vsl-shared.ts); absent = "running_ads". */
+  vslAudience?: VslAudience;
   /**
    * Frames came in with no direction: what Claude sees in each one and the
    * one question it asks (for the frames listed in `frames`).

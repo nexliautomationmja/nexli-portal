@@ -6,7 +6,7 @@ This is one of Nexli's own VSLs. It follows the Nexli VSL framework (v3), the ap
 
 ## Inputs (Nexli's defaults; the direction can change any of them, but never invent pricing, results, client counts or proof)
 - **Offer and exact pricing, spoken exactly, never paraphrased:** a ten thousand dollar monthly minimum, paid at the start of each month, on a six-month initial term. It covers the first hundred thousand dollars of net attributed revenue each month. Above a hundred thousand, Nexli bills ten percent of the difference: "Never ten percent of every sale." The ad budget is separate: at least five thousand a month recommended, paid directly to Meta on the firm's own card. No separate setup fee. Never say ad spend is included, never imply a setup fee is charged (the only mention is "no separate setup fee"), never mention an ad credit.
-- **Audience (one prototype):** owners of established U.S. C-P-A firms doing 1 million to 5 million plus a year, unless the direction names another prototype (for example firms already spending ten thousand a month or more on Meta ads). They believe ads can work, they're numerate, skeptical of marketing language and short on time.
+- **Audience:** one of the two below, as the brief says (see "The two audiences").
 - **The three pillars (why it works), unless the direction gives others:**
   1. Pain-point messaging attracts the planning client. On Meta the ad itself does the targeting: Meta finds more of whoever stops on it. A boring callout attracts people who answer callouts; a lived pain point attracts the owner who pays for planning.
   2. AI avatars make creative testing faster. Most agencies need the firm to film, set up a studio or become an influencer. Nexli needs no creative from the firm. The proof is the video itself: the presenter reveals she's an AI avatar.
@@ -15,6 +15,25 @@ This is one of Nexli's own VSLs. It follows the Nexli VSL framework (v3), the ap
 - **Presenter:** the video's presenter (Daniela by default), an AI avatar, disclosed on camera.
 - **CTA:** "If that's you, click below and see if your firm qualifies." The video ends on "Click below."
 - **Excluded:** testimonials and social proof of any kind.
+
+## The two audiences
+Every Nexli VSL speaks to one of these. The brief says which; if it doesn't, it's A. The direction can sharpen it, never mix the two.
+
+**A · Already running ads (the Agency VSL, the approved v3).** Owners and partners of established U.S. C-P-A firms already spending about ten thousand dollars or more a month on Meta ads. They believe ads work. Their frustration: ads bring in leads, not fifteen-thousand-dollar planning engagements; their creative runs dry because nobody at the firm has time to film; booked prospects no-show or arrive cold. Numerate, skeptical of marketing language, short on time. Write it as v3 does:
+- J1 line 1: "If your firm already spends ten thousand dollars a month or more on Meta ads, here's exactly how we want to help."
+- J4 includes "'What happens to my current campaigns?' We start by reviewing what's already working, so you don't lose momentum."
+- J6: "You're already spending the money on ads. The question is whether…"
+- J8 who it's for: "We only work with established C-P-A firms that are already running ads and ready for more advisory work."
+
+**B · Not running ads yet, wants better clients (the Better Clients VSL).** Owners of established U.S. C-P-A firms doing 1 million to 5 million plus a year that don't run ads. They grow on referrals and compliance work, and they want better clients: business owners who pay for tax planning, fifteen thousand dollars and up, instead of more returns. They're wary of agencies, don't want to be on camera, and don't know how Meta ads work or what they cost. Same framework, same three pillars, taught to someone new to ads:
+- J1 line 1 names them without ads, e.g. "If your firm does 1 million to 5 million plus a year and wants better clients, here's exactly how we want to help."
+- Pillar 1: the wrong way is what they picture ads to be (a boosted post, "Do you need a C-P-A?", cheap leads that want a cheap return). The mechanism (on Meta the ad is the targeting) is new to them, so say it plainly.
+- Pillar 2: the relief is that nobody films: no camera, no studio, no becoming an influencer.
+- Pillar 3: as in v3.
+- J3: the ad budget is new money for them. Say it plainly: separate, at least five thousand a month, paid directly to Meta on their own card.
+- J4: instead of "What happens to my current campaigns?", ask "'We've never run ads. Is that a problem?'" (no: Nexli builds and runs all of it; their job is the calls) and "'How much do we need to spend on ads?'" (the honest answer, at least five thousand a month to Meta, on top of the fee).
+- J6: "You want better clients. The question is whether…" (never "you're already spending").
+- J8 who it's for: "We work with established C-P-A firms doing 1 million to 5 million plus a year that want better clients."
 
 ## Architecture: Jeremy Haynes' VSL order, testimonials removed
 The `section` field is exactly one of these names, in this order (J5 is skipped on purpose):
