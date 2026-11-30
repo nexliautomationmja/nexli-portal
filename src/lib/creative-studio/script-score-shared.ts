@@ -26,7 +26,8 @@ import { AUDIENCE, OFFER_FACTS } from "@/lib/creative-studio/offer-facts";
  */
 
 /** 3 (Nov 19 2026): the qualifier is the $1M–$5M+ range; the old 750K–1M range is flagged like the old offer. */
-export const SCORE_VERSION = 3;
+/** 4 (Nov 30 2026): "10x their business" (and the like) counts as a promised result. */
+export const SCORE_VERSION = 4;
 
 /** A point below this (of 10) triggers the automatic rewrite. */
 export const WEAK_BELOW = 7;
@@ -221,8 +222,11 @@ export function oldAudienceAt(lines: string[]): number {
 const ASK_VSL = /\b(?:book|pick a (?:time|spot)|grab a (?:time|spot)|schedule|choose a time|calendar)\b/i;
 const ASK_AD = /\b(?:watch|tap|click|link|video|below|book)\b/i;
 const FEE = /\$\s?10,?000\b|\bten thousand\b|\b10k\b/i;
-const RISKY = /\b(?:guarantee(?:d|s)?|promise you|you will make|you'll make|risk[- ]free)\b/i;
+// Promised results. "10x their business" was the old qualifier's ending (Marcel, Nov 30 2026: it causes claims issues).
+const RISKY = /\b(?:guarantee(?:d|s)?|promise you|you will make|you'll make|risk[- ]free|(?:10|ten)[ -]?(?:x|times) (?:their|your|the) (?:business|firm|revenue|practice))\b/i;
 const NEGATED = /\b(?:no|not|never|don't|doesn't|won't|without)\b[^.]{0,20}$/i;
+// The Nexli VSL framework's "never" list (Nov 30 2026): no testimonials or client claims, no scarcity, the AI presenter never a CPA or employee.
+const VSL_NEVER = /\b(?:our clients|my clients|clients (?:we|I)(?:'ve| have) (?:helped|worked with|served)|case stud(?:y|ies)|testimonials?|only taking on|spots? (?:left|remaining)|limited spots|I'?m an? (?:C-P-A|CPA|certified public accountant)|I work (?:at|for) Nexli)\b/i;
 
 const norm = (s: string) => s.toLowerCase().replace(/[“”"’'`]/g, "").replace(/[^a-z0-9$%\s]/g, " ").replace(/\s+/g, " ").trim();
 
@@ -268,7 +272,7 @@ export function measureScript(clips: { line: string }[], format: "vsl_16x9" | "a
     !vsl || feeAt >= 0,
     !vsl ? "Ads leave the price to the VSL." : feeAt >= 0 ? `Clip ${feeAt + 1} states the fee.` : "The $10,000 monthly fee isn't stated.",
     vsl && feeAt >= 0 ? feeAt + 1 : null,
-    "State the fee plainly in the investment section: $10,000 a month, no setup fee."
+    "State the fee exactly in the offer (J3), and again in J7: $10,000 a month, with no setup fee."
   );
 
   const long = lines.map((l, i) => ({ i, n: words(l).length })).filter((x) => x.n > 30);
@@ -310,10 +314,12 @@ export function measureScript(clips: { line: string }[], format: "vsl_16x9" | "a
 }
 
 /** Results, guarantees or tax outcomes promised (not negated): caps the score at 45. */
-export function riskyClaim(lines: string[]): { clip: number; text: string } | null {
+export function riskyClaim(lines: string[], vsl = false): { clip: number; text: string } | null {
   for (let i = 0; i < lines.length; i++) {
-    const m = RISKY.exec(lines[i]);
-    if (m && !NEGATED.test(lines[i].slice(0, m.index))) return { clip: i + 1, text: m[0] };
+    for (const re of vsl ? [RISKY, VSL_NEVER] : [RISKY]) {
+      const m = re.exec(lines[i]);
+      if (m && !NEGATED.test(lines[i].slice(0, m.index))) return { clip: i + 1, text: m[0] };
+    }
   }
   return null;
 }
@@ -408,7 +414,7 @@ export function buildScore(args: {
     };
   });
   const rawScore = subs.reduce((t, s) => t + s.points, 0);
-  const risky = riskyClaim(lines);
+  const risky = riskyClaim(lines, args.format === "vsl_16x9");
   const caps = risky ? [{ key: "policy_risk" as const, label: CAPS.policy_risk.label, max: CAPS.policy_risk.max, why: `Clip ${risky.clip}: “${risky.text}”` }] : [];
   const score = caps.length ? Math.min(rawScore, CAPS.policy_risk.max) : rawScore;
   const prev = args.prev;
@@ -425,7 +431,7 @@ export function buildScore(args: {
     oldAudience,
     verdict: text(args.raw.verdict, 300),
     // The once-only automatic rewrite, except that a script scored before v3 that still says the old range gets one more.
-    improved: Boolean(prev?.improved) && !(prev?.v !== SCORE_VERSION && oldAudience),
+    improved: Boolean(prev?.improved) && !(prev?.v !== SCORE_VERSION && (oldAudience || Boolean(risky))),
     before: prev?.justImproved ? prev.score : null,
     justImproved: false,
     pending: null,
@@ -496,7 +502,7 @@ export function pathNote(s: ScriptScore, path: ScorePath): string {
   return [
     `This script scored ${s.score}/100 on a fixed checklist. Rewrite it to reach ${path.target} or more by making these changes:`,
     ...path.steps.map((st) => `- ${st.label} (+${st.gain}): ${st.fix}`),
-    ...s.caps.map((c) => `- Remove the risky claim (${c.why}): no guarantees or promised results.`),
+    ...s.caps.map((c) => `- Remove the risky claim (${c.why}): no guarantees or promised results, no testimonials or client claims, no scarcity, and the presenter is never a real CPA or a Nexli employee.`),
     ...(s.oldOffer.length ? [`- Remove the old offer (${s.oldOffer.join(", ")}): it must not appear anywhere.`] : []),
     ...(s.oldAudience && !path.steps.some((st) => st.id === "qualifier") ? [`- Replace the old firm size (750K to 1 million) with the current one: “${AUDIENCE.qualifier}”`] : []),
     "",

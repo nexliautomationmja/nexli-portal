@@ -14,8 +14,11 @@ export const OFFER_FACTS = `- $10,000 a month, with no setup fee.
 export const AUDIENCE = {
   /** Spoken by Daniela: plain digits and "million", the way §6 found Kling reads amounts best. */
   spoken: "1 million to 5 million plus a year",
-  /** The framework's qualifier line, word for word. */
-  qualifier: "This is for C-P-A firms doing 1 million to 5 million plus a year, who know they can 10x their business.",
+  /**
+   * The framework's qualifier line, word for word. Nov 30 2026 (Marcel): no "who know they can 10x their
+   * business" — it reads as a claim about results.
+   */
+  qualifier: "This is for C-P-A firms doing 1 million to 5 million plus a year.",
   /** Written copy (ad text, on-screen text, prompts). */
   written: "$1M–$5M+ a year",
   /** Tight spaces (a 30-character description, an on-screen band). */

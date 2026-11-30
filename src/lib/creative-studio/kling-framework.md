@@ -44,7 +44,7 @@ Ask only what you can't infer:
   - **New belief:** what replaces it.
   - **Proof or math:** numbers must add up. Recompute every equation, e.g. 300 × $800 = $240,000 vs 50 × $15,000 = $750,000.
 - **CTA destination.** Ads point to an angle-specific VSL ("I made a video that shows…"), or to a lead magnet. VSLs end with booking a call.
-- **Required lines:** qualifier, scarcity, investment, anything the user dictated verbatim.
+- **Required lines:** qualifier, investment, anything the user dictated verbatim; scarcity in ads only (never in a VSL, §3b).
 - **Frames:** which image belongs to which video when several are sent. Default to the order sent and say so.
 
 ---
@@ -58,7 +58,7 @@ Ask only what you can't infer:
 | 1 | Hook | Call out the audience plus the old belief or pain. "If you think your C-P-A firm needs more clients to grow…" |
 | 2–4 | Shatter | Why the old belief caps them. Concrete mechanism, short punchy lines. |
 | 5–6 | New belief | The reframe, with math or an analogy. |
-| Q | Qualifier | "This is for C-P-A firms doing 1 million to 5 million plus a year, who know they can 10x their business." Goes right before the CTA. |
+| Q | Qualifier | "This is for C-P-A firms doing 1 million to 5 million plus a year." Goes right before the CTA. Never add "who can 10x their business" or any other promise of growth: it reads as a claim about results. |
 | n-1 | CTA bridge | "I made a video that shows exactly how…" (angle-specific VSL) |
 | n | Close | "Tap below and watch it. …" Point one finger down toward the lower edge of the frame. |
 
@@ -69,22 +69,30 @@ Variants per angle:
 
 In multi-person ads the **new-belief speaker (RIGHT)** delivers the qualifier and CTA.
 
-### 3b. VSL (30–50 clips, 16:9, single presenter)
+Scarcity wording (ads only, never in a VSL): "we're only taking on three more firms. That way, our full focus goes into one thing: scaling their business." Never word it as "we want to get those firms results first", because it makes them doubt you can perform.
+
+### 3b. VSL (30–50 clips, 16:9, single presenter): the Nexli VSL framework
+
+Every VSL follows the Nexli VSL framework (v3), Jeremy Haynes' order. The `section` field names the part. Lines are one idea each, **25 words or fewer** (10 seconds or less at 150 words a minute).
 
 | Section | Job |
 |---|---|
-| 1 · Hook | Headline as a fact, then "give me three minutes" or "no fluff, everything up front". |
-| 2 · Shatter the old belief | 6–12 clips. Mechanism, an analogy (rain vs irrigation; "would you guarantee a client their refund before seeing their books?"), and the bigger hidden cost. |
-| 3 · The new belief | 3–6 clips. The new rule, short and punchy, fair to what they have now. |
-| 4 · What you get | Walk the system front to back (see §8). |
-| 5 · Who this is for | Qualifier line, plus one angle-specific "owners who…" line. |
-| 6 · Who this isn't for | Not a rescue. We don't babysit. "If you won't show up for your own firm, we can't show up for you." Shopping for a guarantee or the cheapest option → plenty of agencies for that. |
-| 7 · The investment | Transparent monthly fee with no setup fee, ad budget paid straight to Meta, performance pay and contract walked through on the call, real scarcity. |
-| 8 · Book the call | Pick a time below. The next page shows the entire system. "Pick a spot below, and I'll see you on the next page." |
+| J1 · Help | Open on the help: what a firm owner gets from watching, stated as a fact in clip 1 (a concrete number or the thing they want, never a promise). "No fluff, everything up front." |
+| J2 · Pillar 1, 2, 3 | The why: three pillars, each its own run of clips, each passing the **novelty rule** in order: (1) the mechanism, what it is and how it works; (2) the common way vs our way, what most firms or agencies do and what Nexli does instead; (3) proof without testimonials, the math, the logic or a hypothetical labeled as one, never a client or a result; (4) the outcome, what changes for the firm, never a guaranteed number. |
+| J3 · Offer | What they get, front to back (the §8 walkthrough), then the price exactly as §9 writes it. |
+| J4 · Objections | The real ones, answered straight: the cost, "I've tried agencies", their time, the ad budget, the agreement. Who this isn't for: not a rescue, we don't babysit, "if you won't show up for your own firm, we can't show up for you." |
+| J5 · Testimonials | Removed. Never. |
+| J6 · Summary | The three pillars and the offer in a few lines. |
+| J7 · Offer again | The offer and the price again, exactly as written. |
+| J8 · Offer + CTA | The qualifier, the "your job" line ("Your only job? Show up to the calls."), then book the call: "Pick a time below. The next page shows the entire system." |
 
-Sections 5–8 are a **shared tail** reused across every VSL. Only the angle-specific "who it's for" line changes.
+**Pillars:** use the three pillars the brief gives. When it gives none, use the three parts of the system (§8) the angle leans on, for example the ads that find the owners, the funnel that qualifies them, and the portal and follow-up that close them, described by what they do, never by results.
 
-Scarcity wording: "we're only taking on three more firms. That way, our full focus goes into one thing: scaling their business." Never word it as "we want to get those firms results first", because it makes them doubt you can perform.
+**Never in a VSL:**
+- testimonials, client counts, "our clients", results, logos, reviews or case studies;
+- guarantees, scarcity or fake urgency (no "only three spots", no deadlines);
+- presenting the AI presenter as a real person, a Nexli employee or a C-P-A: she can be named, but she never says she's a C-P-A, that she works at Nexli, or "my clients";
+- paraphrasing prices: they're spoken exactly as §9 writes them.
 
 ---
 
@@ -195,12 +203,12 @@ Positioning lines that recur:
 
 ## 9. Current Nexli offer facts (verify before reuse)
 
-- **Qualifier:** C-P-A firms doing 1 million to 5 million plus a year, who know they can 10x their business. In written copy and on screen: "$1M–$5M+ a year" (never the old "750K to 1 million").
+- **Qualifier:** C-P-A firms doing 1 million to 5 million plus a year. Nothing about how much they'll grow (never "who can 10x their business": that's a results claim). In written copy and on screen: "$1M–$5M+ a year" (never the old "750K to 1 million").
 - **Investment:** $10,000 a month. No setup fee.
 - **Ad budget:** separate from Nexli's fee, at least $5,000 a month. The firm pays Meta directly on its own card; it never passes through Nexli.
 - **Performance pay:** 10%, on top of the monthly fee. Name it and never explain it: it's walked through on the call. Never call it a share of the firm's revenue, and never give the calculation or an example.
 - **Terms:** a signed six-month agreement, counted from signing, that renews six months at a time. There is no annual plan. Never say "no contract", "cancel anytime" or "month to month".
-- **Scarcity:** only taking on three more firms right now.
+- **Scarcity (ads only, never in a VSL):** only taking on three more firms right now.
 - **Tax planning fees** prospects pay the firm: $15,000–$55,000.
 
 ---
