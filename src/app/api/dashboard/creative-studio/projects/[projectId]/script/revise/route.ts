@@ -8,7 +8,8 @@ import { markMediaWritten, readyMedia } from "@/lib/creative-studio/media";
 import { onscreenInputFor, reviseOnscreenScript } from "@/lib/creative-studio/onscreen";
 import { pinnedFrameSpec } from "@/lib/youtube-studio/pins";
 
-export const maxDuration = 300;
+// A Nexli VSL (the VSL framework, about 73 clips) can take Claude several minutes.
+export const maxDuration = 800;
 
 type Ctx = { params: Promise<{ projectId: string }> };
 

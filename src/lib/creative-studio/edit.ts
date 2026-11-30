@@ -145,7 +145,7 @@ export interface EditContext {
   direction: string;
   positions: FramePosition[];
   /** Script lines, with their window on the cut when known (auto-cut). */
-  lines: { number: number; section: string; speaker: string | null; line: string; start: number | null; end: number | null }[];
+  lines: { number: number; section: string; speaker: string | null; line: string; start: number | null; end: number | null; note?: string }[];
   words: CaptionWord[];
   /** "Your way": how the user wants it edited, in their words. */
   instruction?: string;
@@ -155,6 +155,8 @@ export interface EditContext {
   reaction?: { windows: { start: number; end: number }[]; summary: string };
   /** Clips on screen: when each shows and how. Absent on every other edit. */
   onscreen?: { start: number; end: number; layout: "window" | "full" | "split" | "corner"; clip: number; x?: number }[];
+  /** A Nexli VSL: the Nexli VSL framework's edit specification (vsl-shared.ts). Absent on every other edit. */
+  house?: string;
 }
 
 const t2 = (n: number) => n.toFixed(2);
@@ -166,7 +168,7 @@ function contextText(c: EditContext): string {
   const lines = c.lines
     .map((l) => {
       const when = l.start !== null && l.end !== null ? ` ${t2(l.start)}–${t2(l.end)}s` : "";
-      return `${l.number}. [${l.section}${l.speaker ? ` · ${l.speaker}` : ""}]${when} ${l.line}`;
+      return `${l.number}. [${l.section}${l.speaker ? ` · ${l.speaker}` : ""}]${when} ${l.line}${l.note ? ` (script note: ${l.note})` : ""}`;
     })
     .join("\n");
   const words = c.words.map((w) => `[${t2(w.start)}]${w.word}`).join(" ");
@@ -178,6 +180,7 @@ function contextText(c: EditContext): string {
     `People in the frame:\n${people}`,
     `Script${c.lines.some((l) => l.start !== null) ? " (with each clip's window on the cut)" : " (the cut was uploaded, so windows are unknown — use the words)"}:\n${lines || "(no script)"}`,
     `Caption words (start time, ALL CAPS):\n${words}`,
+    c.house ?? "",
     c.instruction ? `How the user wants it edited, in their words:\n${c.instruction}` : "",
     c.reaction ? reactionText(c.reaction) : "",
     c.onscreen ? onscreenText(c.onscreen) : "",

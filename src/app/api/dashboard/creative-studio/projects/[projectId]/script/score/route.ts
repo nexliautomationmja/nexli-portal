@@ -10,7 +10,8 @@ import { scoreScript } from "@/lib/creative-studio/script-score";
 import { SCORE_VERSION, TARGETS, improvementNote, nextScoreStep, pathNote, pathTo, pendingLive, scoreIsCurrent, scriptKey, type ScriptScore } from "@/lib/creative-studio/script-score-shared";
 
 // Improving a VSL rewrites the whole script (a couple of minutes); a score is under one.
-export const maxDuration = 300;
+// A Nexli VSL (the VSL framework, about 73 clips) can take Claude several minutes.
+export const maxDuration = 800;
 
 type Ctx = { params: Promise<{ projectId: string }> };
 

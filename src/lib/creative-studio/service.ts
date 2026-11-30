@@ -21,6 +21,8 @@ import { normalizeCopy } from "@/lib/creative-studio/ad-copy";
 import { firmBrief, studioById, studioRef } from "@/lib/creative-studio/studios";
 import type { ReferenceVideo, ScriptInput } from "@/lib/creative-studio/script";
 import { recreateEvidence, recreateFocus } from "@/lib/creative-studio/recreate-focus";
+import { VSL_RULES } from "@/lib/creative-studio/rules.generated";
+import { isNexliVsl } from "@/lib/creative-studio/vsl-shared";
 import { scoreEligible, scoreIsCurrent, scriptKey } from "@/lib/creative-studio/script-score-shared";
 export { scoreEligible };
 
@@ -113,11 +115,14 @@ export async function scriptInputFor(
   const reference = await referenceVideoOf(project);
   // A YouTube Studio chapter: the YouTube rules, the video's outline and this chapter's place (Nov 29 2026).
   // Recreating in Nexli's own studio: written for the current offer and to the grader's points, with his hook results.
+  // One of Nexli's own VSLs: the Nexli VSL framework (v3), with the approved script as the model (Nov 30 2026).
+  const nexliVsl = isNexliVsl(project);
+  const recreate = reference && studio.id === null ? recreateFocus(await recreateEvidence(project.ownerId)) : "";
   const addendum = project.youtubeVideoId
     ? ((await (await import("@/lib/youtube-studio/focus")).youtubeFocus(project.youtubeVideoId, project.youtubeIndex ?? 0)) ?? "")
-    : reference && studio.id === null
-      ? recreateFocus(await recreateEvidence(project.ownerId))
-      : "";
+    : nexliVsl
+      ? `${VSL_RULES}${recreate}`
+      : recreate;
   const base = {
     title: project.title,
     format: project.format,
@@ -126,6 +131,7 @@ export async function scriptInputFor(
     firm: firmBrief(studio),
     ...(reference ? { reference } : {}),
     ...(addendum ? { addendum } : {}),
+    ...(nexliVsl ? { longForm: true } : {}),
   };
   if (!story) {
     const pick = classicFrames === "all" ? frames : frames.slice(0, 1);

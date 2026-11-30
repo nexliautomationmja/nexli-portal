@@ -427,6 +427,8 @@ export interface ScriptInput {
   reference?: ReferenceVideo;
   /** Nexli's studio, a video to recreate: the current offer, the grader's points and his hook results (recreate-focus.ts). */
   addendum?: string;
+  /** One of Nexli's own VSLs (the VSL framework v3, about 73 clips): a bigger output budget and a longer wait. */
+  longForm?: boolean;
 }
 
 /** A reference video as Claude reads it: length, timed phrases, stills. */
@@ -481,7 +483,7 @@ function frameBlocks(urls: string[]): Anthropic.ImageBlockParam[] {
   return urls.slice(0, 4).map((url) => ({ type: "image", source: { type: "url", url } }));
 }
 
-async function callClaude(content: Anthropic.ContentBlockParam[], schema: object, maxTokens: number, firm = "", story = false, reference = false, addendum = ""): Promise<unknown> {
+async function callClaude(content: Anthropic.ContentBlockParam[], schema: object, maxTokens: number, firm = "", story = false, reference = false, addendum = "", long = false): Promise<unknown> {
   // `addendum`: a video to recreate in Nexli's studio (recreate-focus.ts) or a YouTube Studio chapter (youtube-studio/focus.ts); every other request is unchanged.
   const base = `${story ? STORY_SYSTEM : SYSTEM}${reference ? `\n${REFERENCE_RULES}` : ""}${addendum && !firm ? addendum : ""}`;
   return askClaude({
@@ -489,7 +491,9 @@ async function callClaude(content: Anthropic.ContentBlockParam[], schema: object
     system: firm ? `${withoutNexliSections(base)}${firm}` : base,
     content,
     schema,
-    maxTokens,
+    // A Nexli VSL (about 73 clips) needs more room and more time than one ad or a short VSL.
+    maxTokens: long ? Math.max(maxTokens, 64_000) : maxTokens,
+    ...(long ? { timeoutMs: 760_000 } : {}),
     effort: "high",
     refusal: "Claude declined to write this script. Try rewording the angle.",
     tooLong: "The script was too long for one pass. Try a shorter brief or split the VSL.",
@@ -507,8 +511,10 @@ export async function askClaude(args: {
   refusal: string;
   tooLong: string;
   unreadable: string;
+  /** How long to wait for Claude (default 280 s, inside a 300 s route). */
+  timeoutMs?: number;
 }): Promise<unknown> {
-  const client = new Anthropic({ timeout: 280_000, maxRetries: 1 });
+  const client = new Anthropic({ timeout: args.timeoutMs ?? 280_000, maxRetries: 1 });
   // Server-side refusal fallback ("default" routes by refusal category).
   const params = {
     model: MODEL,
@@ -600,7 +606,8 @@ export async function reviseScript(args: {
       input.firm,
       true,
       Boolean(input.reference),
-      input.addendum
+      input.addendum,
+      input.longForm
     )) as RawStory;
     return toStoryResult(raw, input);
   }
@@ -625,7 +632,8 @@ export async function reviseScript(args: {
     input.firm,
     false,
     Boolean(input.reference),
-    input.addendum
+    input.addendum,
+    input.longForm
   )) as RawScript;
   return toResult(raw, input.format);
 }
@@ -639,7 +647,8 @@ export async function generateScript(input: ScriptInput): Promise<ScriptResult> 
       input.firm,
       true,
       Boolean(input.reference),
-      input.addendum
+      input.addendum,
+      input.longForm
     )) as RawStory;
     return toStoryResult(raw, input);
   }
@@ -656,7 +665,8 @@ export async function generateScript(input: ScriptInput): Promise<ScriptResult> 
     input.firm,
     false,
     Boolean(input.reference),
-    input.addendum
+    input.addendum,
+    input.longForm
   )) as RawScript;
   return toResult(raw, input.format);
 }

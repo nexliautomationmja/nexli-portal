@@ -44,7 +44,7 @@ ${points}
 The most points sit in the hook: put your best line first.
 
 ## Length
-A VSL keeps the framework's VSL size (30–50 clips) even when the reference runs longer, and always follows the Nexli VSL framework's order (§3b, J1 Help → J2 three pillars → J3 Offer → J4 Objections → J6 Summary → J7 Offer again → J8 Offer + CTA): take the reference's hook style, angle, numbers and pacing, and place them in that order. Nothing from the §3b "never" list survives from the reference (testimonials, client counts, results, scarcity, guarantees).
+A VSL follows the Nexli VSL framework (v3) above, whatever the reference's length or order: about 73 clips in the J1–J8 order with its skeleton, registers and beats. Take the reference's hook style, angle, examples and pacing, and place them in that order. Nothing from the §3b "never" list survives from the reference (testimonials, client counts, results, scarcity, guarantees).
 
 ## Notes
 In \`notes\`, after the sentence on the shape you copied, add one short line per point above saying how the script earns it.

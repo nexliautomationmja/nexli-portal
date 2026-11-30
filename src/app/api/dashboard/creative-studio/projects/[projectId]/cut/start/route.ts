@@ -5,6 +5,7 @@ import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio
 import { clipsOf, projectDetail } from "@/lib/creative-studio/service";
 import { DEFAULT_CUT } from "@/lib/creative-studio/autocut";
 import { entryFor, latestCut } from "@/lib/creative-studio/autocut-service";
+import { isNexliVsl, VSL_CUT } from "@/lib/creative-studio/vsl-shared";
 
 type Ctx = { params: Promise<{ projectId: string }> };
 
@@ -35,7 +36,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     .values({
       projectId: project.id,
       version: (base?.version ?? 0) + 1,
-      settings: base?.settings ?? seed?.settings ?? DEFAULT_CUT,
+      // A Nexli VSL starts at 1× (the VSL framework: "never speed up the voice"), with its 0.45 s beat.
+      settings: base?.settings ?? seed?.settings ?? (isNexliVsl(project) ? VSL_CUT : DEFAULT_CUT),
       plan: clips.map((c) => {
         const carried = seed?.entries[c.id];
         const prev = carried && carried.version === c.version ? carried : entryFor(base, c);

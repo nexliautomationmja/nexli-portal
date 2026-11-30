@@ -13,7 +13,8 @@ import { generateOnscreenScript, onscreenInputFor } from "@/lib/creative-studio/
 import { pinFrameSpec, pinnedFrameSpec } from "@/lib/youtube-studio/pins";
 
 // A full VSL script (30–50 clips) can take a couple of minutes.
-export const maxDuration = 300;
+// A Nexli VSL (the VSL framework, about 73 clips) can take Claude several minutes.
+export const maxDuration = 800;
 
 type Ctx = { params: Promise<{ projectId: string }> };
 

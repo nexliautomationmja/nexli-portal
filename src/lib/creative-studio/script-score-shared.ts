@@ -1,5 +1,6 @@
 import { CAPS, RUBRIC, bandOf, type Band, type RubricKey } from "@/lib/ads/grader-shared";
 import { AUDIENCE, OFFER_FACTS } from "@/lib/creative-studio/offer-facts";
+import { VSL_CLIPS } from "@/lib/creative-studio/vsl-shared";
 
 /**
  * A script's score out of 100 (Nov 19 2026), on the Ad Grader's seven points
@@ -26,8 +27,11 @@ import { AUDIENCE, OFFER_FACTS } from "@/lib/creative-studio/offer-facts";
  */
 
 /** 3 (Nov 19 2026): the qualifier is the $1M–$5M+ range; the old 750K–1M range is flagged like the old offer. */
-/** 4 (Nov 30 2026): "10x their business" (and the like) counts as a promised result. */
-export const SCORE_VERSION = 4;
+/**
+ * 4 (Nov 30 2026): "10x their business" (and the like) counts as a promised result.
+ * 5 (Nov 30 2026): VSLs are scored to the Nexli VSL framework (v3): 58–88 clips, lines ≤ 25 words, "click below".
+ */
+export const SCORE_VERSION = 5;
 
 /** A point below this (of 10) triggers the automatic rewrite. */
 export const WEAK_BELOW = 7;
@@ -74,7 +78,7 @@ export interface CheckDef {
 
 export const CHECKS: readonly CheckDef[] = [
   // Hook — first 3 seconds (25)
-  { id: "hook_short", point: "hook", points: 5, source: "measured", label: "Clip 1 is 14 words or fewer, so it lands in the first seconds" },
+  { id: "hook_short", point: "hook", points: 5, source: "measured", label: "Clip 1 lands fast: 14 words or fewer in an ad, 25 in a VSL" },
   { id: "hook_no_warmup", point: "hook", points: 5, source: "measured", label: "Clip 1 starts on the point, not a greeting or warm-up" },
   { id: "hook_number", point: "hook", points: 5, source: "measured", label: "A concrete number or dollar figure in clip 1 or 2" },
   { id: "hook_specific", point: "hook", points: 5, source: "claude", proof: "presence", label: "Clip 1 makes one specific claim, callout or pain", question: "Does clip 1 make one specific claim, callout, number or pain (not a greeting, an intro or a vague setup)? Quote the words in clip 1 that do it." },
@@ -84,8 +88,8 @@ export const CHECKS: readonly CheckDef[] = [
   { id: "offer_stated", point: "message", points: 4, source: "measured", label: "States the $10,000 monthly fee (VSL; ads leave the price to the VSL)" },
   { id: "belief_shift", point: "message", points: 8, source: "claude", proof: "presence", label: "One clear new belief replaces an old one", question: "Does the script state one clear new belief that replaces an old one the viewer holds? Quote the clip where the new belief is stated." },
   // Built for Meta / the page (15)
-  { id: "lines_short", point: "meta_fit", points: 5, source: "measured", label: "Every line is 30 words or fewer (one clip, under 12 seconds)" },
-  { id: "clip_count", point: "meta_fit", points: 5, source: "measured", label: "The framework's length: 7–11 clips for an ad, 30–50 for a VSL" },
+  { id: "lines_short", point: "meta_fit", points: 5, source: "measured", label: "Every line fits one clip: 30 words or fewer in an ad, 25 in a VSL (10 s at 150 wpm)" },
+  { id: "clip_count", point: "meta_fit", points: 5, source: "measured", label: "The framework's length: 7–11 clips for an ad, 58–88 for a VSL (about 73)" },
   { id: "pace", point: "meta_fit", points: 5, source: "claude", proof: "absence", label: "No run of 5+ clips stuck on the same point", question: "Is there a run of 5 or more clips in a row that keeps repeating the same point? Answer pass=false ONLY if so, and quote a clip in that run. Otherwise pass=true." },
   // Proof (10)
   { id: "proof_numbers", point: "proof", points: 4, source: "measured", label: "At least 3 clips carry a concrete number (the math)" },
@@ -199,8 +203,9 @@ export function oldOfferIn(lines: string[]): string[] {
   const setup = /setup fee/gi;
   let m: RegExpExecArray | null;
   while ((m = setup.exec(text))) {
-    const before = text.slice(Math.max(0, m.index - 14), m.index).toLowerCase();
-    if (!/\bno\s+$|\bwithout\s+(?:a\s+)?$|\bzero\s+$|\bnot? a\s+$/.test(before)) found.add("a setup fee");
+    const before = text.slice(Math.max(0, m.index - 24), m.index).toLowerCase();
+    // "No setup fee" and the VSL framework's "no separate setup fee" are the new offer.
+    if (!/\bno\s+(?:separate\s+)?$|\bwithout\s+(?:a\s+)?(?:separate\s+)?$|\bzero\s+$|\bnot? a\s+(?:separate\s+)?$/.test(before)) found.add("a setup fee");
   }
   return [...found];
 }
@@ -219,7 +224,7 @@ const OLD_AUDIENCE = /(?:750\s?k|750,000|seven hundred(?: and)? fifty(?: thousan
 export function oldAudienceAt(lines: string[]): number {
   return lines.findIndex((l) => OLD_AUDIENCE.test(l));
 }
-const ASK_VSL = /\b(?:book|pick a (?:time|spot)|grab a (?:time|spot)|schedule|choose a time|calendar)\b/i;
+const ASK_VSL = /\b(?:book|pick a (?:time|spot)|grab a (?:time|spot)|schedule|choose a time|calendar|click below|see if your firm qualifies)\b/i;
 const ASK_AD = /\b(?:watch|tap|click|link|video|below|book)\b/i;
 const FEE = /\$\s?10,?000\b|\bten thousand\b|\b10k\b/i;
 // Promised results. "10x their business" was the old qualifier's ending (Marcel, Nov 30 2026: it causes claims issues).
@@ -258,7 +263,9 @@ export function measureScript(clips: { line: string }[], format: "vsl_16x9" | "a
   const out: Measured[] = [];
   const add = (id: CheckId, pass: boolean, evidence: string, clip: number | null, fix: string) => out.push({ id, pass, evidence, clip, fix: pass ? "" : fix });
 
-  add("hook_short", n1 > 0 && n1 <= 14, `Clip 1 is ${n1} word${n1 === 1 ? "" : "s"}.`, 1, `Cut clip 1 to 14 words or fewer (it's ${n1}): lead with the claim, move the rest to clip 2.`);
+  // A VSL's first line is the framework's full audience callout ("If your firm …, here's exactly how we want to help."): up to 25 words.
+  const firstMax = vsl ? 25 : 14;
+  add("hook_short", n1 > 0 && n1 <= firstMax, `Clip 1 is ${n1} word${n1 === 1 ? "" : "s"}.`, 1, `Cut clip 1 to ${firstMax} words or fewer (it's ${n1}): lead with the claim, move the rest to clip 2.`);
   const warm = first.match(WARMUP);
   add("hook_no_warmup", !warm, warm ? `Clip 1 opens with “${warm[0]}”.` : "Clip 1 starts on the point.", 1, `Start clip 1 on the claim itself, not “${warm?.[0] ?? ""}”.`);
   const numIn = [0, 1].find((i) => NUMBER.test(lines[i] ?? ""));
@@ -275,9 +282,10 @@ export function measureScript(clips: { line: string }[], format: "vsl_16x9" | "a
     "State the fee exactly in the offer (J3), and again in J7: $10,000 a month, with no setup fee."
   );
 
-  const long = lines.map((l, i) => ({ i, n: words(l).length })).filter((x) => x.n > 30);
-  add("lines_short", long.length === 0, long.length ? `${long.length} line${long.length === 1 ? "" : "s"} over 30 words (clip ${long.map((x) => x.i + 1).slice(0, 6).join(", ")}).` : "Every line is 30 words or fewer.", long[0] ? long[0].i + 1 : null, `Split the long lines into two clips each (clip ${long.map((x) => x.i + 1).slice(0, 6).join(", ")}).`);
-  const [lo, hi] = vsl ? [30, 50] : [7, 11];
+  const lineMax = vsl ? 25 : 30;
+  const long = lines.map((l, i) => ({ i, n: words(l).length })).filter((x) => x.n > lineMax);
+  add("lines_short", long.length === 0, long.length ? `${long.length} line${long.length === 1 ? "" : "s"} over ${lineMax} words (clip ${long.map((x) => x.i + 1).slice(0, 6).join(", ")}).` : `Every line is ${lineMax} words or fewer.`, long[0] ? long[0].i + 1 : null, `Split the long lines into two clips each (clip ${long.map((x) => x.i + 1).slice(0, 6).join(", ")}).`);
+  const [lo, hi] = vsl ? VSL_CLIPS : [7, 11];
   add("clip_count", lines.length >= lo && lines.length <= hi, `${lines.length} clips (the framework: ${lo}–${hi}).`, null, `Bring it to ${lo}–${hi} clips (it has ${lines.length}).`);
 
   const withNumbers = lines.filter((l) => NUMBER.test(l)).length;
@@ -316,9 +324,11 @@ export function measureScript(clips: { line: string }[], format: "vsl_16x9" | "a
 /** Results, guarantees or tax outcomes promised (not negated): caps the score at 45. */
 export function riskyClaim(lines: string[], vsl = false): { clip: number; text: string } | null {
   for (let i = 0; i < lines.length; i++) {
+    // A quoted objection ('Do you guarantee results?' No. Nobody honest can.) asks it; it doesn't claim it (as the VSL framework's build tool reads it).
+    const line = lines[i].replace(/'[^']*\?'/g, "");
     for (const re of vsl ? [RISKY, VSL_NEVER] : [RISKY]) {
-      const m = re.exec(lines[i]);
-      if (m && !NEGATED.test(lines[i].slice(0, m.index))) return { clip: i + 1, text: m[0] };
+      const m = re.exec(line);
+      if (m && !NEGATED.test(line.slice(0, m.index))) return { clip: i + 1, text: m[0] };
     }
   }
   return null;

@@ -73,7 +73,7 @@ Scarcity wording (ads only, never in a VSL): "we're only taking on three more fi
 
 ### 3b. VSL (30–50 clips, 16:9, single presenter): the Nexli VSL framework
 
-Every VSL follows the Nexli VSL framework (v3), Jeremy Haynes' order. The `section` field names the part. Lines are one idea each, **25 words or fewer** (10 seconds or less at 150 words a minute).
+Every VSL follows the Nexli VSL framework (v3), Jeremy Haynes' order. The `section` field names the part. Lines are one idea each, **25 words or fewer** (10 seconds or less at 150 words a minute). Nexli's own VSLs get the full framework after this one (its skeleton, about 73 clips, registers, beats, pricing and the approved v3 script); a client firm's VSL follows this order with the firm's own offer, at the size above.
 
 | Section | Job |
 |---|---|
@@ -206,7 +206,7 @@ Positioning lines that recur:
 - **Qualifier:** C-P-A firms doing 1 million to 5 million plus a year. Nothing about how much they'll grow (never "who can 10x their business": that's a results claim). In written copy and on screen: "$1M–$5M+ a year" (never the old "750K to 1 million").
 - **Investment:** $10,000 a month. No setup fee.
 - **Ad budget:** separate from Nexli's fee, at least $5,000 a month. The firm pays Meta directly on its own card; it never passes through Nexli.
-- **Performance pay:** 10%, on top of the monthly fee. Name it and never explain it: it's walked through on the call. Never call it a share of the firm's revenue, and never give the calculation or an example.
+- **Performance pay:** 10%, on top of the monthly fee. In ads, name it and never explain it: it's walked through on the call. Never call it a share of the firm's revenue, and never give the calculation or an example. In Nexli's own VSLs, the Nexli VSL framework states the terms exactly instead: ten thousand a month covers the first hundred thousand of net attributed revenue, ten percent only above that ("Never ten percent of every sale.").
 - **Terms:** a signed six-month agreement, counted from signing, that renews six months at a time. There is no annual plan. Never say "no contract", "cancel anytime" or "month to month".
 - **Scarcity (ads only, never in a VSL):** only taking on three more firms right now.
 - **Tax planning fees** prospects pay the firm: $15,000–$55,000.

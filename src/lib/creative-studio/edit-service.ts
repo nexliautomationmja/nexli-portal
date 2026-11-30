@@ -17,6 +17,7 @@ import { mediaItems, sourceMeta, sourceOf } from "@/lib/creative-studio/source";
 import { transcribeUrl } from "@/lib/creative-studio/transcribe";
 import { readStorage } from "@/lib/creative-studio/frames";
 import { signPaths } from "@/lib/creative-studio/storage";
+import { isNexliVsl, VSL_EDIT_SPEC } from "@/lib/creative-studio/vsl-shared";
 
 type Project = typeof creativeProjects.$inferSelect;
 type Asset = typeof creativeAssets.$inferSelect;
@@ -84,7 +85,7 @@ export async function captionWords(
       const lines = rows.map(({ c, e }) => {
         const start = t;
         t += e!.keptS / speed;
-        return { number: c.idx + 1, section: c.section, speaker: c.speaker, line: c.line, start, end: t };
+        return { number: c.idx + 1, section: c.section, speaker: c.speaker, line: c.line, start, end: t, ...(c.editNote ? { note: c.editNote } : {}) };
       });
       if (words.length > 0) return { words, lines, unaligned };
       // No words came through the clips' timings (Scribe heard nothing in the takes):
@@ -117,7 +118,7 @@ export async function captionWords(
     if (timedLines && !mustHear) return { words: [], lines: timedLines, unaligned: [] };
     throw new Error("No speech was found in the final cut, so there's nothing to caption.");
   }
-  const lines = timedLines ?? clips.map((c) => ({ number: c.idx + 1, section: c.section, speaker: c.speaker, line: c.line, start: null, end: null }));
+  const lines = timedLines ?? clips.map((c) => ({ number: c.idx + 1, section: c.section, speaker: c.speaker, line: c.line, start: null, end: null, ...(c.editNote ? { note: c.editNote } : {}) }));
   return { words: wholeCutWords(heard), lines, unaligned: [] };
 }
 
@@ -157,6 +158,7 @@ export function editContext(
     words,
     ...(pip ? { reaction: { windows: pip.windows.map((w) => ({ start: w.start, end: w.end })), summary: pip.summary ?? "" } } : {}),
     ...(media?.cues.length ? { onscreen: media.cues.map((c) => ({ start: c.start, end: c.end, layout: c.layout, clip: c.clip + 1, ...(c.layout === "window" ? { x: c.box?.x ?? 0.7 } : {}) })) } : {}),
+    ...(isNexliVsl(project) ? { house: VSL_EDIT_SPEC } : {}),
   };
 }
 
