@@ -6,8 +6,8 @@ import { youtubeVideos } from "@/lib/youtube-studio/tables";
 import { stitchVideo, type StitchState } from "@/lib/youtube-studio/stitch";
 import { videoView } from "@/lib/youtube-studio/view";
 
-// Reading every chapter render from S3 and writing the joined file back: as long as one request allows.
-export const maxDuration = 300;
+// Reading every chapter render from S3 and writing the joined file back: as long as one request allows (800 s with Fluid compute).
+export const maxDuration = 800;
 
 type Ctx = { params: Promise<{ videoId: string }> };
 
