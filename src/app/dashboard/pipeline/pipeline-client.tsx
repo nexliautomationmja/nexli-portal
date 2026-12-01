@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Toast, useToast } from "@/components/rainmaker";
 import { PipelineView } from "./pipeline-view";
+import { LibrarySheet, LibraryTextsSheet } from "./library-sheet";
 import { AddLeadSheet, type ContactsState } from "./add-lead-sheet";
 import {
   EMPTY_KPIS,
@@ -29,6 +30,9 @@ export function PipelineClient() {
   // Add-lead sheet
   const [adding, setAdding] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  // The educational library: one lead's activity sheet, and the alert texts sheet.
+  const [libraryLead, setLibraryLead] = useState<Lead | null>(null);
+  const [textsOpen, setTextsOpen] = useState(false);
   const [form, setForm] = useState<LeadForm>(emptyForm);
   const [addError, setAddError] = useState<string | null>(null);
   const [picked, setPicked] = useState<ContactResult | null>(null);
@@ -171,6 +175,9 @@ export function PipelineClient() {
         leads={data?.leads ?? []}
         kpis={data?.kpis ?? EMPTY_KPIS}
         ghlLocationId={data?.ghlLocationId ?? null}
+        callPrep={data?.callPrep}
+        onLibrary={setLibraryLead}
+        onLibraryTexts={() => setTextsOpen(true)}
         busyId={busyId}
         tab={tab}
         onTab={setTab}
@@ -204,6 +211,8 @@ export function PipelineClient() {
           />
         }
       />
+      <LibrarySheet lead={libraryLead} onClose={() => setLibraryLead(null)} />
+      <LibraryTextsSheet open={textsOpen} onClose={() => setTextsOpen(false)} />
       <Toast toast={toast} />
     </>
   );

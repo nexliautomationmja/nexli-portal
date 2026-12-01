@@ -12,6 +12,8 @@ import {
 import { ensurePipelineTable, MAX_VALUE_CENTS } from "@/lib/pipeline-table";
 import { PIPELINE } from "@/lib/drs-pricing";
 import { hasBookedTag } from "@/lib/ghl-attribution";
+import { callPrepFor } from "@/lib/library/read";
+import type { CallPrep } from "@/lib/library/shared";
 
 /**
  * Internal sales pipeline — owner-scoped. Manual leads plus an automatic
@@ -237,10 +239,25 @@ export async function GET(req: NextRequest) {
     .where(eq(users.id, ownerId))
     .limit(1);
 
+  // The educational library's call prep per lead (Nexli's own pipeline only:
+  // a firm's leads are never matched against Nexli's site leads). Never
+  // breaks the board: a failed read just leaves the chips off.
+  let callPrep: Record<string, CallPrep> | undefined;
+  if (session.user.role === "admin") {
+    try {
+      callPrep = await callPrepFor(
+        leads.map((l) => ({ id: l.id, email: l.email, ghlContactId: l.ghlContactId }))
+      );
+    } catch (err) {
+      console.error("Pipeline library read failed (continuing):", err);
+    }
+  }
+
   return NextResponse.json({
     leads,
     kpis,
     ghlLocationId: owner?.ghlLocationId ?? null,
+    ...(callPrep ? { callPrep } : {}),
   });
 }
 

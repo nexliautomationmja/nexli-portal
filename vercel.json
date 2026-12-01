@@ -43,6 +43,10 @@
     {
       "path": "/api/cron/creative-studio",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/library-alerts",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

@@ -2,6 +2,7 @@
 
 import { AGENCY, PIPELINE } from "@/lib/drs-pricing";
 import type { Tone } from "@/components/rainmaker";
+import type { CallPrep } from "@/lib/library/shared";
 
 export type Stage = "open" | "won" | "lost";
 
@@ -33,6 +34,8 @@ export interface PipelineResponse {
   leads?: Lead[];
   kpis?: Kpis;
   ghlLocationId?: string | null;
+  /** Educational-library call prep per lead id (Nexli's own pipeline only). */
+  callPrep?: Record<string, CallPrep>;
 }
 
 export interface ContactResult {

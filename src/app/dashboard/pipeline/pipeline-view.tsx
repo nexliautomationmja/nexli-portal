@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ExternalLink, Kanban, Pencil, PhoneCall, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, ExternalLink, Kanban, MessageSquareText, Pencil, PhoneCall, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import {
   Button,
   Chip,
@@ -23,6 +23,8 @@ import {
   Surface,
 } from "@/components/rainmaker";
 import { DEFAULT_VALUE_TEXT, STAGES, ghlContactUrl, money, parseDollars, shortDate, type Kpis, type Lead, type Stage } from "./pipeline-types";
+import { CallPrepChip } from "./library-sheet";
+import type { CallPrep } from "@/lib/library/shared";
 
 export interface PipelineViewProps {
   state: "loading" | "ready" | "error";
@@ -41,6 +43,10 @@ export interface PipelineViewProps {
   onRetry: () => void;
   /** The add-lead sheet (its own container). */
   addSheet: React.ReactNode;
+  /** Educational-library call prep per lead id (Nexli's pipeline only; absent elsewhere). */
+  callPrep?: Record<string, CallPrep>;
+  onLibrary?: (lead: Lead) => void;
+  onLibraryTexts?: () => void;
 }
 
 const STAGE_BTN = {
@@ -136,6 +142,12 @@ function LeadCard({ lead, p }: { lead: Lead; p: PipelineViewProps }) {
         )}
       </div>
 
+      {(() => {
+        const prep = p.callPrep?.[lead.id];
+        if (!prep || !p.onLibrary || (lead.source !== "booked_call" && !prep.opened)) return null;
+        return <CallPrepChip prep={prep} onOpen={() => p.onLibrary?.(lead)} />;
+      })()}
+
       {lead.notes && <p className="line-clamp-3 text-xs leading-relaxed text-neutral-400">{lead.notes}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -209,9 +221,16 @@ export function PipelineView(p: PipelineViewProps) {
           }
           sub={`An open lead counts as ${DEFAULT_VALUE_TEXT} until you set its value. Booked calls from GoHighLevel land here on their own.`}
           actions={
-            <Button onClick={p.onAdd}>
-              <Plus className="h-4 w-4" aria-hidden="true" /> Add a lead
-            </Button>
+            <>
+              <Button onClick={p.onAdd}>
+                <Plus className="h-4 w-4" aria-hidden="true" /> Add a lead
+              </Button>
+              {p.callPrep && p.onLibraryTexts && (
+                <Button variant="secondary" onClick={p.onLibraryTexts}>
+                  <MessageSquareText className="h-4 w-4" aria-hidden="true" /> Library texts
+                </Button>
+              )}
+            </>
           }
         />
 

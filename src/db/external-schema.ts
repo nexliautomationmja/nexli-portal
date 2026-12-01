@@ -124,3 +124,55 @@ export const leads = pgTable(
     index("leads_fbclid_idx").on(table.fbclid),
   ]
 );
+
+/**
+ * Educational library activity (Dec 1 2026). OWNED BY THE MARKETING SITE:
+ * nexli.net/educational-library writes these for identified leads and
+ * creates them with its own scripts/*.sql. The portal only reads them (the
+ * Pipeline's call-prep chips and Library sheet, and the library alert texts)
+ * and drizzle.config.ts excludes both. Until the site ships them they don't
+ * exist: every read tolerates the missing table (lib/library/read.ts).
+ */
+export const libraryProgress = pgTable("library_progress", {
+  leadId: uuid("lead_id")
+    .primaryKey()
+    .references(() => leads.id, { onDelete: "cascade" }),
+  /** Call-prep %, 0–100. */
+  progress: integer("progress").notNull(),
+  answered: integer("answered").notNull(),
+  total: integer("total").notNull(),
+  /** Questions still open: [{ id, title }]. */
+  openQuestions: jsonb("open_questions").notNull(),
+  /** Ids of posts counted as watched or read. */
+  seenPosts: jsonb("seen_posts").notNull(),
+  /** 'agency' | 'web' | null */
+  angle: text("angle"),
+  firstOpenedAt: timestamp("first_opened_at", { withTimezone: true }).notNull(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const libraryEvents = pgTable(
+  "library_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    leadId: uuid("lead_id")
+      .notNull()
+      .references(() => leads.id, { onDelete: "cascade" }),
+    /** 'opened' | 'video_seen' | 'question_answered' | 'ready' | 'click' */
+    type: text("type").notNull(),
+    /** The post id, question id or button id. */
+    ref: text("ref"),
+    /** Readable: the question or post title, or the button text. */
+    label: text("label"),
+    /** The post's topic id; the price video is 'price'. */
+    topic: text("topic"),
+    /** Call-prep % at that moment. */
+    value: integer("value"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("library_events_lead_created_idx").on(table.leadId, table.createdAt),
+    index("library_events_created_idx").on(table.createdAt),
+  ]
+);

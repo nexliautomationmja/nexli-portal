@@ -460,3 +460,26 @@ export async function sendMessage(
 
   return res.json();
 }
+
+/**
+ * A text to a CONTACT (not a conversation): the library alerts to Marcel's own
+ * "Nexli Alerts" contact (Dec 1 2026). GHL's "Send a new message" takes
+ * { type, contactId, message, fromNumber? }; without fromNumber GHL picks
+ * the location's number. Never call this with a lead's contact id.
+ */
+export async function sendSmsToContact(contactId: string, message: string, fromNumber?: string | null): Promise<{ conversationId?: string; messageId?: string }> {
+  if (!isGhlId(contactId)) throw new Error("Invalid contact id");
+  const res = await fetch(new URL("/conversations/messages", GHL_BASE_URL).toString(), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${getApiKey()}`,
+      "Content-Type": "application/json",
+      Version: "2021-07-28",
+    },
+    body: JSON.stringify({ type: "SMS", contactId, message, ...(fromNumber ? { fromNumber } : {}) }),
+  });
+  if (!res.ok) {
+    throw new Error(`GHL API error: ${res.status} ${res.statusText} — ${(await res.text().catch(() => "")).slice(0, 500)}`);
+  }
+  return (await res.json().catch(() => ({}))) as { conversationId?: string; messageId?: string };
+}

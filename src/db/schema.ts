@@ -1022,6 +1022,32 @@ export const portalMessages = pgTable(
 );
 
 // ── Pipeline Leads (internal sales pipeline) ──────────────
+// Library alert texts (Dec 1 2026): one row per text the portal decided to
+// send about a lead's educational-library activity, so each goes out once.
+// `key` is "<kind>:<site lead id>" (or "digest:<YYYY-MM-DD>"; "baseline" marks
+// when alerts started, so older activity never texts). Created at runtime by
+// ensureLibraryAlertsTable() in src/lib/library/alerts.ts. Keep the DDL there
+// in sync. lead_id is the marketing site's leads.id (no FK: that table is
+// the site's).
+export const libraryAlerts = pgTable(
+  "library_alerts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    key: text("key").notNull().unique(),
+    leadId: uuid("lead_id"),
+    /** 'first_open' | 'price' | 'ready' | 'no_show' | 'digest' | 'baseline' */
+    kind: text("kind").notNull(),
+    /** 'sending' | 'sent' | 'dry_run' | 'held' | 'folded' | 'failed' | 'skipped' */
+    status: text("status").notNull(),
+    message: text("message"),
+    error: text("error"),
+    attempts: integer("attempts").notNull().default(1),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (table) => [index("library_alerts_status_idx").on(table.status, table.createdAt)]
+);
+
 // Created at runtime by ensurePipelineTable() in src/lib/pipeline-table.ts
 // (this repo has no migration pipeline). Keep the DDL there in sync.
 export const pipelineLeads = pgTable(
