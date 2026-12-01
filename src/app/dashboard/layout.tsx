@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { auth } from "@/auth";
+import { HOME_SCREEN_APP } from "@/lib/home-screen-app";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -18,6 +20,9 @@ import {
   isSubscriptionActive,
   normalizeTier,
 } from "@/lib/tier-access";
+
+/** Add to Home Screen → the Nexli app (lib/home-screen-app.ts). */
+export const metadata: Metadata = { ...HOME_SCREEN_APP };
 
 export default async function DashboardLayout({
   children,

@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { LoginForm } from "@/components/auth/login-form";
 import { NexliLogo } from "@/components/ui/nexli-logo";
+import { HOME_SCREEN_APP } from "@/lib/home-screen-app";
 
 export const metadata = {
   title: "Sign In | Nexli Dashboard",
+  ...HOME_SCREEN_APP,
 };
 
 export default async function LoginPage({
