@@ -195,14 +195,12 @@ export function ClipsCard({
   const cutsExist = detail.cuts.length > 0;
   const aspect = p.format === "vsl_16x9" ? "16 / 9" : "9 / 16";
   const numberClips = detail.clips.filter((c) => !c.upload && /\$|\d/.test(c.line)).map((c) => c.idx + 1);
-  // A story's scenes: a clip made in the wrong one can be re-made in another (reactions and clips on screen are one scene).
+  // The video's scenes: a clip made in the wrong one can be re-made in another. Any video with two or more
+  // (a scene the script doesn't describe yet, or a one-frame script, gets described by Claude first).
   const scripted = new Set((p.frameSpec?.scenes ?? []).map((sc) => sc.frameId));
-  const sceneChoices: SceneChoice[] =
-    detail.story && !detail.reaction && detail.media?.mode !== "onscreen"
-      ? detail.scenes
-          .filter((sc) => sc.frameId)
-          .map((sc) => ({ frameId: sc.frameId as string, number: sc.number, label: sc.label, url: sc.url, scripted: scripted.has(sc.frameId as string) }))
-      : [];
+  const sceneChoices: SceneChoice[] = detail.scenes
+    .filter((sc) => sc.frameId)
+    .map((sc) => ({ frameId: sc.frameId as string, number: sc.number, label: sc.label, url: sc.url, scripted: scripted.has(sc.frameId as string) }));
   const scenes = sceneChoices.length > 1 ? sceneChoices : [];
 
   return (
@@ -320,6 +318,7 @@ export function ClipsCard({
               title={p.title}
               canRedo={Boolean(kling?.connected)}
               scenes={scenes}
+              oneFrameScript={!detail.story}
               onChange={onChange}
               onError={onError}
               onReport={(text) => {
@@ -351,6 +350,7 @@ function ClipTile({
   title,
   canRedo,
   scenes,
+  oneFrameScript,
   onChange,
   onError,
   onReport,
@@ -360,8 +360,10 @@ function ClipTile({
   projectId: string;
   title: string;
   canRedo: boolean;
-  /** A story's scenes (empty = one scene, nothing to pick). */
+  /** The video's scenes (empty = one scene, nothing to pick). */
   scenes: SceneChoice[];
+  /** The script was written for one frame (so every clip was made from scene 1). */
+  oneFrameScript: boolean;
   onChange: (d: ProjectDetail) => void;
   onError: (msg: string) => void;
   onReport: (text: string) => void;
@@ -511,16 +513,11 @@ function ClipTile({
                       <button
                         key={sc.frameId}
                         type="button"
-                        // A scene the script doesn't describe yet can't take clips (its Kling prompt would describe another scene).
-                        disabled={!sc.scripted || busy}
+                        disabled={busy}
                         onClick={() => setSceneTo(now ? null : sc.frameId)}
                         aria-pressed={picked}
-                        aria-label={
-                          sc.scripted
-                            ? `${now ? "Keep clip " + (clip.idx + 1) + " in" : "Re-make clip " + (clip.idx + 1) + " in"} scene ${sc.number}${sc.label ? `, ${sc.label}` : ""}`
-                            : `Scene ${sc.number} isn't in the script yet`
-                        }
-                        title={sc.scripted ? `Scene ${sc.number}${sc.label ? ` · ${sc.label}` : ""}` : `Scene ${sc.number} isn't in the script yet`}
+                        aria-label={`${now ? "Keep clip " + (clip.idx + 1) + " in" : "Re-make clip " + (clip.idx + 1) + " in"} scene ${sc.number}${sc.label ? `, ${sc.label}` : ""}`}
+                        title={`Scene ${sc.number}${sc.label ? ` · ${sc.label}` : ""}`}
                         className={`w-12 shrink-0 overflow-hidden rounded-lg border-2 text-center disabled:opacity-35 ${picked ? "border-blue-400" : "border-white/10 enabled:hover:border-white/30"}`}
                       >
                         {sc.url ? (
@@ -539,6 +536,11 @@ function ClipTile({
                 </div>
                 {target && (
                   <p className="text-[11px] leading-relaxed text-blue-200/90">
+                    {oneFrameScript
+                      ? "The script was written for one frame, so every clip was made from scene 1. Claude first describes your scenes for Kling (about a minute), then "
+                      : !target.scripted
+                        ? `Scene ${target.number} isn't in the script yet, so Claude first describes it for Kling (about half a minute), then `
+                        : ""}
                     Kling makes it from scene {target.number}&apos;s frame. The line stays as written; add a note below if the action should change to fit this scene.
                   </p>
                 )}
@@ -552,7 +554,7 @@ function ClipTile({
               className="lp-input resize-none text-xs"
             />
             <button type="button" onClick={redo} disabled={busy} className="min-h-10 w-full rounded-full bg-blue-600 py-1.5 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-50">
-              {busy ? "Sending…" : target ? `${note.trim() ? "Fix and redo" : "Redo"} in scene ${target.number}` : note.trim() ? "Fix and redo" : "Redo as-is"}
+              {busy ? (target && (oneFrameScript || !target.scripted) ? "Claude is describing the scene…" : "Sending…") : target ?`${note.trim() ? "Fix and redo" : "Redo"} in scene ${target.number}` : note.trim() ? "Fix and redo" : "Redo as-is"}
             </button>
           </div>
         )}

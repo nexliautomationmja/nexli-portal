@@ -6,7 +6,7 @@ import { withoutNexliSections } from "@/lib/creative-studio/framework-sections";
 import { FRAME_SCHEMA, STORY_SCENE_SCHEMA, askClaude, cleanPeople, presenterLine } from "@/lib/creative-studio/script";
 import { RIG_LABEL, isMultiPerson, presenterOf } from "@/lib/creative-studio/prompts";
 import { creativeClips, creativeProjects, type FrameSpec, type SceneCamera, type SceneSpec } from "@/lib/creative-studio/tables";
-import { clipsOf, framesOf, rebuildPrompts } from "@/lib/creative-studio/service";
+import { clipsOf, framesOf, rebuildPrompts, scenesOf } from "@/lib/creative-studio/service";
 import { signPaths } from "@/lib/creative-studio/storage";
 import { firmBrief, studioById } from "@/lib/creative-studio/studios";
 
@@ -226,4 +226,112 @@ export async function redescribeFrames(project: Project, frameIds: string[]): Pr
     .filter(Boolean)
     .join(" ");
   return { project: updated, notes };
+}
+
+// ── Scenes the script doesn't describe yet (Dec 2026) ───────────────────
+
+const NEW_SCENES_ADDENDUM = `
+---
+
+# Describing scenes for a re-made clip (Creative Studio)
+
+This video's script is already written and its clips may already be rendered. The user is moving a clip into a scene the script doesn't describe yet, so Kling needs a description of that scene. Your only job:
+- Describe each listed frame as a story scene, from the image, the way the story rules describe scenes: its camera, setting and people (the presenter marked as the presenter). Use any description in use as a guide to the style and level of detail, not to the facts: describe what each frame shows.
+- The script doesn't change. You don't return clips, lines or actions.
+- notes: one plain sentence for the user about the scene(s) you described, or "" when there's nothing worth saying.
+`;
+
+const NEW_SCENES_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["scenes", "notes"],
+  properties: { scenes: { type: "array", items: STORY_SCENE_SCHEMA }, notes: STR },
+} as const;
+
+/**
+ * Give Kling a description of scenes the script doesn't describe yet, so a
+ * clip can be re-made in one. A story script (a reaction or clips-on-screen
+ * video too) gains just those scenes. A one-frame script on a video that now
+ * has several scenes becomes the story it is: every scene is described, in
+ * story order. Lines, actions and takes stay as they are; prompts are rebuilt.
+ */
+export async function describeNewScenes(project: Project, frameIds: string[]): Promise<{ project: Project; notes: string }> {
+  const [frames, clips, studio] = await Promise.all([framesOf(project.id), clipsOf(project.id), studioById(project.ownerId, project.studioId)]);
+  const slots = scenesOf(project, frames).filter((sc): sc is typeof sc & { frameId: string } => Boolean(sc.frameId));
+  const spec = project.frameSpec;
+  const story = Boolean(spec?.scenes?.length);
+  const known = new Set((spec?.scenes ?? []).map((s) => s.frameId));
+  // A one-frame script: every scene (scene 1 included), so the video reads as the story it now is.
+  const wanted = story ? slots.filter((sc) => frameIds.includes(sc.frameId) && !known.has(sc.frameId)) : slots;
+  if (wanted.length === 0) return { project, notes: "" };
+  const byId = new Map(frames.map((f) => [f.id, f]));
+  if (wanted.some((sc) => !byId.get(sc.frameId)?.storagePath)) throw new Error("A scene's frame is missing. Reload the page and pick again.");
+  const signed = await signPaths(wanted.map((sc) => byId.get(sc.frameId)!.storagePath), 3600);
+  const urlOf = (frameId: string) => signed.get(byId.get(frameId)!.storagePath!) ?? "";
+  if (wanted.some((sc) => !urlOf(sc.frameId))) throw new Error("Couldn't read a scene's frame from storage. Please try again.");
+  const numberOf = (frameId: string) => slots.findIndex((sc) => sc.frameId === frameId) + 1;
+
+  const content: Anthropic.ContentBlockParam[] = [];
+  for (const sc of wanted) {
+    const n = numberOf(sc.frameId);
+    const inIt = clips.filter((c) => c.frameAssetId === sc.frameId);
+    content.push(
+      { type: "text", text: `Scene ${n}${sc.label ? ` (${sc.label})` : ""}:` },
+      { type: "image", source: { type: "url", url: urlOf(sc.frameId) } },
+      { type: "text", text: `Clips in scene ${n} now:\n${inIt.map(clipLine).join("\n") || "(none yet)"}` }
+    );
+  }
+  const guide = story
+    ? `Scene descriptions in use (JSON): ${JSON.stringify(
+        (spec?.scenes ?? []).map((s) => ({
+          scene: numberOf(s.frameId) || null,
+          camera: s.camera,
+          setting: s.setting,
+          people: s.people.map((p) => ({ position: p.position, presenter: p.presenter, who: p.who, look: p.look, shortName: p.shortName, pronoun: p.pronoun })),
+        }))
+      )}`
+    : `The script was written for one frame (scene 1). Its description in use (JSON): ${JSON.stringify({ subject: spec?.subject ?? "", room: spec?.room ?? "", base: spec?.base ?? "", positions: spec?.positions ?? [] })}`;
+  content.push({
+    type: "text",
+    text: [
+      `Format: ${project.format === "vsl_16x9" ? "VSL, 16:9 horizontal" : "ad creative, 9:16 vertical"}`,
+      presenterLine(presenterOf(project)),
+      guide,
+      `Describe each scene above (scene numbers as given).`,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  });
+
+  const firm = firmBrief(studio);
+  const base = `${KLING_FRAMEWORK}\n${STORY_RULES}${project.reaction ? `\n${REACTION_RULES}` : ""}\n${NEW_SCENES_ADDENDUM}`;
+  const res = (await askClaude({
+    system: firm ? `${withoutNexliSections(base)}${firm}` : base,
+    content,
+    schema: NEW_SCENES_SCHEMA,
+    maxTokens: 8000,
+    effort: "medium",
+    refusal: "Claude declined to describe the scene. Try another scene.",
+    tooLong: "The description came back too long. Please try again.",
+    unreadable: "Claude returned an unreadable description. Please try again.",
+  })) as { scenes?: RawScene[]; notes?: string };
+
+  const added: SceneSpec[] = [];
+  for (const sc of wanted) {
+    const n = numberOf(sc.frameId);
+    const r = (res.scenes ?? []).find((x) => Math.round(Number(x?.scene)) === n) ?? (wanted.length === 1 ? res.scenes?.[0] : undefined);
+    if (!r) continue;
+    added.push({ frameId: sc.frameId, label: sc.label, camera: CAMERAS.includes(r.camera) ? r.camera : "locked", setting: (r.setting ?? "").trim(), people: cleanPeople(r.people) });
+  }
+  // A one-frame script needs every scene, or its clips would fall back to another scene's description.
+  if (added.length === 0 || (!story && added.length < wanted.length)) throw new Error("Claude didn't describe the scene. Please try again.");
+
+  const current: FrameSpec = spec ?? { subject: "", room: "", base: "", positions: [] };
+  const next: FrameSpec = story
+    ? { ...current, scenes: [...(current.scenes ?? []), ...added] }
+    : // Scene 1 also stands in for the one-frame fields (they stay as written); the presenter is the one it was written for.
+      { ...current, scenes: added, presenterId: project.presenter?.id || null };
+  const [updated] = await db.update(creativeProjects).set({ frameSpec: next, updatedAt: new Date() }).where(eq(creativeProjects.id, project.id)).returning();
+  await rebuildPrompts(updated);
+  return { project: updated, notes: (res.notes ?? "").trim() };
 }

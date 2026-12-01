@@ -4,7 +4,7 @@ import { creativeClips, creativeProjects, type ClipFields } from "@/lib/creative
 import { clipColumns, clipFieldsOf, clipsOf, derivedClip, framesOf, scenesOf, scriptInputFor } from "@/lib/creative-studio/service";
 import { rewriteClip } from "@/lib/creative-studio/script";
 import { reactionInputFor, readySource, rewriteReactionClip } from "@/lib/creative-studio/reaction";
-import { redescribeFrames } from "@/lib/creative-studio/redescribe";
+import { describeNewScenes, redescribeFrames } from "@/lib/creative-studio/redescribe";
 import { describedFor, framesToRedescribe } from "@/lib/creative-studio/remake-shared";
 import { submitClips, type SubmitReport } from "@/lib/creative-studio/render";
 
@@ -15,8 +15,9 @@ import { submitClips, type SubmitReport } from "@/lib/creative-studio/render";
  * history, and the clips go to Kling again from the frame they use now.
  * The single-clip "Fix this clip" redo goes through here too.
  *
- * `frameId` (Dec 2026): a story clip made in the wrong scene is re-made in
- * another of the video's scenes, from that scene's frame and description.
+ * `frameId` (Dec 2026): a clip made in the wrong scene is re-made in another
+ * of the video's scenes, from that scene's frame and description (Claude
+ * describes the scene first when the script doesn't yet).
  */
 
 type Project = typeof creativeProjects.$inferSelect;
@@ -82,24 +83,26 @@ export async function remakeClips(
     const at = slots.findIndex((sc) => sc.frameId === moveTo);
     if (at < 0) throw new RemakeError("That scene isn't in this video any more. Reload the page and pick again.");
     sceneNumber = at + 1;
-    if (!project.frameSpec?.scenes?.length) throw new RemakeError("This video's script was written for one scene, so its clips can't move to another.");
-    if (!project.frameSpec.scenes.some((sc) => sc.frameId === moveTo)) {
-      throw new RemakeError(`Scene ${sceneNumber} isn't in the script yet, so there's no description of it for Kling. Pick a scene the script uses.`);
-    }
   }
-  // A new frame: Claude describes it before anything goes to Kling (lines kept).
   let current = project;
   let notes = "";
-  // Moving to another scene: only that scene matters (described first when its frame was swapped since).
-  const stale = moveTo
-    ? describedFor(project.frameSpec, moveTo)
-      ? []
-      : [moveTo]
-    : framesToRedescribe(project.frameSpec, chosen);
-  if (stale.length) {
-    const d = await redescribeFrames(project, stale);
+  // A scene the script doesn't describe yet (added after it was written, or a one-frame script): Claude describes it for Kling first.
+  if (moveTo && !project.frameSpec?.scenes?.some((sc) => sc.frameId === moveTo)) {
+    const d = await describeNewScenes(project, [moveTo]);
     current = d.project;
     notes = d.notes;
+  }
+  // A new frame: Claude describes it before anything goes to Kling (lines kept).
+  // Moving to another scene: only that scene matters (re-described first when its frame was swapped since).
+  const stale = moveTo
+    ? describedFor(current.frameSpec, moveTo)
+      ? []
+      : [moveTo]
+    : framesToRedescribe(current.frameSpec, chosen);
+  if (stale.length) {
+    const d = await redescribeFrames(current, stale);
+    current = d.project;
+    notes = [notes, d.notes].filter(Boolean).join(" ");
   }
   const ids = chosen.map((c) => c.id);
   const all = await clipsOf(project.id);
