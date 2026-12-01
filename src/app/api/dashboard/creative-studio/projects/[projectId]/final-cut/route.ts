@@ -13,7 +13,7 @@ const VIDEO_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/quickti
 /**
  * Upload your edited cut of the whole video (for the Remotion edit).
  * POST { action: "sign", mime } → one-time upload target (browser → storage).
- * POST { action: "register", path, mime, filename, note, width?, height?, durationS? } → saved on the project
+ * POST { action: "register", path, mime, filename, note, width?, height?, durationS?, sizeBytes? } → saved on the project
  * (its shape and length as the browser read them, when it could).
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -35,6 +35,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const width = px(body.width);
     const height = px(body.height);
     const durationS = typeof body.durationS === "number" && Number.isFinite(body.durationS) && body.durationS > 0.5 && body.durationS < 3600 ? body.durationS : null;
+    const sizeBytes = typeof body.sizeBytes === "number" && Number.isFinite(body.sizeBytes) && body.sizeBytes > 0 ? Math.round(body.sizeBytes) : null;
     await db.insert(creativeAssets).values({
       projectId: project.id,
       kind: "final_cut",
@@ -46,6 +47,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       metadata: {
         filename: typeof body.filename === "string" ? body.filename.slice(0, 200) : "final cut",
         note: typeof body.note === "string" ? body.note.slice(0, 3000) : "",
+        // How big it is (your own video): a very big one is never read whole by the server.
+        ...(sizeBytes ? { sizeBytes } : {}),
       },
     });
     return NextResponse.json(await projectDetail(project));

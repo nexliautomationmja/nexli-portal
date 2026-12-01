@@ -8,13 +8,15 @@ import { AssistantCard, Chip, SP, SvgIcon } from "@/components/creative-studio/c
 
 /**
  * Upload a final cut (MP4/MOV) with an optional note. Shared by the card and the chat box.
- * `shape` = its size and length as the browser read them (your own video in the Remotion tab).
+ * `shape` = its size and length as the browser read them, `onProgress` = how far the upload
+ * is (0–1) (both: your own video in the Remotion tab).
  */
 export async function uploadFinalCut(
   projectId: string,
   file: File,
   note: string,
-  shape?: { width: number; height: number; durationS: number | null } | null
+  shape?: { width: number; height: number; durationS: number | null } | null,
+  onProgress?: (done: number) => void
 ): Promise<ProjectDetail> {
   const mime = file.type === "video/quicktime" ? "video/quicktime" : file.type === "video/mp4" ? "video/mp4" : "";
   if (!mime) throw new Error("Upload an MP4 or MOV file");
@@ -25,7 +27,7 @@ export async function uploadFinalCut(
   });
   const target = await sign.json().catch(() => null);
   if (!sign.ok || !target?.token) throw new Error(target?.error || "Couldn't start the upload");
-  await uploadToTarget(target, file, mime);
+  await uploadToTarget(target, file, mime, onProgress);
   const r = await send(api(`${projectId}/final-cut`), "POST", {
     action: "register",
     path: target.path,
@@ -33,6 +35,7 @@ export async function uploadFinalCut(
     filename: file.name,
     note,
     ...(shape ? { width: shape.width, height: shape.height, durationS: shape.durationS } : {}),
+    ...(onProgress ? { sizeBytes: file.size } : {}),
   });
   if (!r.ok) throw new Error(r.error);
   return r.data;

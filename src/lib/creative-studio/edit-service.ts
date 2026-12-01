@@ -51,7 +51,10 @@ export async function finalCutFor(projectId: string, id?: unknown): Promise<Asse
   return asset ?? null;
 }
 
-type FinalCutMeta = { fromCutId?: string; words?: TranscriptWord[]; durationS?: number };
+type FinalCutMeta = { fromCutId?: string; words?: TranscriptWord[]; durationS?: number; sizeBytes?: number };
+
+/** Bigger than this, the server never reads the cut whole (a function has 2 GB of memory and 512 MB of disk). */
+const READ_WHOLE_MAX_BYTES = 300 * 1024 * 1024;
 
 /**
  * Caption words on the final cut's timeline plus the script lines for
@@ -102,7 +105,14 @@ export async function captionWords(
       if (!path) throw new Error("The final cut's video is missing");
       const url = (await signPaths([path], 3600)).get(path);
       if (!url) throw new Error("Couldn't read the final cut from storage");
-      heard = (await transcribeUrl(url, () => readStorage(path))).words;
+      const big = (meta.sizeBytes ?? 0) > READ_WHOLE_MAX_BYTES;
+      heard = (
+        await transcribeUrl(url, () =>
+          big
+            ? Promise.reject(new Error(`Scribe couldn't open the ${Math.round((meta.sizeBytes ?? 0) / 1e6)} MB video by its link. Try again in a minute.`))
+            : readStorage(path)
+        )
+      ).words;
       await db
         .update(creativeAssets)
         .set({ metadata: { ...(finalCut.metadata ?? {}), words: heard } })

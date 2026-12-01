@@ -29,8 +29,12 @@ interface OwnRow {
   edit: { status: string; version: number } | null;
 }
 
-/** Storage's upload limit (Supabase → Storage → Settings). */
-const OWN_MAX_BYTES = 500 * 1024 * 1024;
+/** The biggest video the tab takes (the bucket's limit; Supabase → Storage → Settings must allow it too). */
+export const OWN_MAX_BYTES = 1024 * 1024 * 1024;
+
+/** "Uploading IMG_4821.MOV · 980 MB… 42%" */
+export const uploadingLabel = (file: File, done: number) =>
+  `Uploading ${file.name} · ${Math.round(file.size / 1e6)} MB… ${Math.floor(done * 100)}%`;
 
 export type VideoShape = { width: number; height: number; durationS: number | null };
 
@@ -106,7 +110,7 @@ export function OwnVideos({ studio }: { studio: StudioProp }) {
       setError(null);
       const mime = videoMime(file);
       if (!mime) return setError("Drop an MP4 or MOV video.");
-      if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Drop one under 500 MB (export it at 1080p).`);
+      if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Drop one under 1 GB (export it at 1080p).`);
       working.current = true;
       let id: string | null = null;
       try {
@@ -120,8 +124,9 @@ export function OwnVideos({ studio }: { studio: StudioProp }) {
         const d = await r.json().catch(() => null);
         if (!r.ok || !d?.id) throw new Error(d?.error || "Couldn't start the edit.");
         id = d.id as string;
-        setBusy(`Uploading ${file.name} · ${Math.round(file.size / 1e6)} MB…`);
-        await uploadFinalCut(id, new File([file], file.name, { type: mime }), "", shape);
+        setBusy(uploadingLabel(file, 0));
+        await uploadFinalCut(id, new File([file], file.name, { type: mime }), "", shape, (done) => setBusy(uploadingLabel(file, done)));
+        setBusy("Opening your video…");
         router.push(`/dashboard/creative-studio/${id}`);
       } catch (err) {
         // Don't leave an empty video behind.
@@ -213,7 +218,7 @@ export function OwnVideos({ studio }: { studio: StudioProp }) {
                     <span className="[@media(hover:none)]:hidden">Drop or paste your video</span>
                     <span className="[@media(hover:hover)]:hidden">Tap to pick your video</span>
                   </span>
-                  <span className="text-xs text-neutral-400">MP4 or MOV, up to 500 MB. Vertical videos come out 9:16, wide ones 16:9.</span>
+                  <span className="text-xs text-neutral-400">MP4 or MOV, up to 1 GB. Vertical videos come out 9:16, wide ones 16:9.</span>
                 </>
               )}
             </button>

@@ -22,6 +22,9 @@ const MIME_TYPES = [
 
 export const FRAME_MIME_TYPES = ["image/png", "image/jpeg", "image/webp"];
 
+/** The biggest single file (your own video in the Remotion tab, up to 1 GB). The project-wide limit in Supabase → Storage → Settings must be at least this. */
+const BUCKET_LIMIT_BYTES = 1024 * 1024 * 1024;
+
 let ready: Promise<void> | null = null;
 
 /** Ensure the bucket exists, is private and accepts our types. Memoized per lambda. */
@@ -29,11 +32,12 @@ export function ensureCreativeBucket(): Promise<void> {
   if (!ready) {
     ready = (async () => {
       const storage = getSupabase().storage;
-      const withLimit = { public: false, allowedMimeTypes: MIME_TYPES, fileSizeLimit: "500MB" };
-      const noLimit = { public: false, allowedMimeTypes: MIME_TYPES };
+      const withLimit = { public: false, allowedMimeTypes: MIME_TYPES, fileSizeLimit: BUCKET_LIMIT_BYTES };
+      // null = no limit of the bucket's own (the project-wide one applies).
+      const noLimit = { public: false, allowedMimeTypes: MIME_TYPES, fileSizeLimit: null };
       const { data, error } = await storage.getBucket(CREATIVE_BUCKET);
       if (error || !data) {
-        // The project-wide upload limit may be lower than 500MB; fall back to it.
+        // The project-wide upload limit may be lower than 1 GB; fall back to it.
         let created = await storage.createBucket(CREATIVE_BUCKET, withLimit);
         if (created.error && !/already exists/i.test(created.error.message)) {
           created = await storage.createBucket(CREATIVE_BUCKET, noLimit);
@@ -43,7 +47,9 @@ export function ensureCreativeBucket(): Promise<void> {
       }
       const allowed = (data.allowed_mime_types ?? []) as string[];
       const missing = allowed.length > 0 && MIME_TYPES.some((m) => !allowed.includes(m));
-      if (data.public || missing) {
+      // A bucket limit below 1 GB (it was 500 MB until Dec 2026) is raised.
+      const small = typeof data.file_size_limit === "number" && data.file_size_limit > 0 && data.file_size_limit < BUCKET_LIMIT_BYTES;
+      if (data.public || missing || small) {
         let updated = await storage.updateBucket(CREATIVE_BUCKET, withLimit);
         if (updated.error) updated = await storage.updateBucket(CREATIVE_BUCKET, noLimit);
         if (updated.error) throw updated.error;

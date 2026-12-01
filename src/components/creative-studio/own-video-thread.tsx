@@ -11,7 +11,7 @@ import { AssistantCard, CAPTIONS_ICON, Chip, ErrorStrip, SP, ScrollJump, StudioC
 import { Composer, type ComposerSubmit } from "@/components/creative-studio/composer";
 import { EditCard, measureDuration } from "@/components/creative-studio/edit-card";
 import { uploadFinalCut } from "@/components/creative-studio/final-cut-card";
-import { formatForShape, readVideoShape, videoMime } from "@/components/creative-studio/own-videos";
+import { OWN_MAX_BYTES, formatForShape, readVideoShape, uploadingLabel, videoMime } from "@/components/creative-studio/own-videos";
 
 /**
  * Your own video (the Remotion tab): the upload, then straight to the Remotion
@@ -32,12 +32,13 @@ export function OwnVideoThread({ detail, onChange }: { detail: ProjectDetail; on
   async function replace(file: File, note = "") {
     const mime = videoMime(file);
     if (!mime) return setError("Upload an MP4 or MOV video.");
+    if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 1 GB (export it at 1080p).`);
     if (rendering) return setError("Wait for the render to finish first.");
     setError(null);
-    setWorking({ label: `Uploading ${file.name} · ${Math.round(file.size / 1e6)} MB…` });
+    setWorking({ label: uploadingLabel(file, 0) });
     try {
       const shape = await readVideoShape(file);
-      let d = await uploadFinalCut(p.id, new File([file], file.name, { type: mime }), note, shape);
+      let d = await uploadFinalCut(p.id, new File([file], file.name, { type: mime }), note, shape, (done) => setWorking({ label: uploadingLabel(file, done) }));
       // A wide video replacing a vertical one (or the other way round) changes the frame for the next edit.
       const format = formatForShape(shape);
       if (shape && format !== p.format) {

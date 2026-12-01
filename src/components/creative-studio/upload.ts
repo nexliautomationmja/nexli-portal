@@ -66,20 +66,69 @@ function storageClient() {
   return browserClient;
 }
 
-/** Upload with a one-time token issued by our API (the bucket stays private). */
-export async function uploadToTarget(target: { path: string; token: string }, blob: Blob, mime: string) {
+/** Supabase's answer to a file over the upload limit, as a message that says what to do. */
+const overLimit = (message: string) => /maximum allowed size|exceeded|too large|payload/i.test(message);
+const overLimitError = (blob: Blob) =>
+  new Error(
+    `This file is ${Math.round(blob.size / 1e6)} MB, over your storage upload limit. Raise “Upload file size limit” in Supabase → Storage → Settings (to 1 GB for the Remotion tab), or use a smaller file.`
+  );
+
+/**
+ * Upload with a one-time token issued by our API (the bucket stays private).
+ * With `onProgress` (big videos), the same request is sent so the browser can
+ * report how far it got (0–1); without it, exactly as before.
+ */
+export async function uploadToTarget(target: { path: string; token: string }, blob: Blob, mime: string, onProgress?: (done: number) => void) {
+  if (onProgress) return uploadWithProgress(target, blob, mime, onProgress);
   const { error } = await storageClient()
     .storage.from("creative-studio")
     .uploadToSignedUrl(target.path, target.token, blob, { contentType: mime, upsert: false });
   if (error) {
-    // Supabase refuses files over the project's upload limit (500 MB, set in Supabase → Storage → Settings).
-    if (/maximum allowed size|exceeded|too large|payload/i.test(error.message ?? "")) {
-      throw new Error(
-        `This file is ${Math.round(blob.size / 1e6)} MB, over your storage upload limit (500 MB). Raise it in Supabase → Storage → Settings, or use a smaller file.`
-      );
-    }
+    // Supabase refuses files over the project's upload limit (set in Supabase → Storage → Settings).
+    if (overLimit(error.message ?? "")) throw overLimitError(blob);
     throw new Error(error.message || "Upload failed");
   }
+}
+
+/**
+ * supabase-js's uploadToSignedUrl as one XMLHttpRequest (fetch can't report
+ * upload progress): PUT {url}/storage/v1/object/upload/sign/{bucket}/{path}?token=…
+ * with the same headers and form body (storage-js 2.93).
+ */
+function uploadWithProgress(target: { path: string; token: string }, blob: Blob, mime: string, onProgress: (done: number) => void): Promise<void> {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/+$/, "");
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+  const path = target.path.replace(/^\/+|\/+$/g, "").replace(/\/+/g, "/");
+  const url = new URL(`${base}/storage/v1/object/upload/sign/creative-studio/${path}`);
+  url.searchParams.set("token", target.token);
+  const body = new FormData();
+  body.append("cacheControl", "3600");
+  body.append("", blob.type ? blob : new Blob([blob], { type: mime }));
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url.toString());
+    xhr.setRequestHeader("apikey", key);
+    xhr.setRequestHeader("Authorization", `Bearer ${key}`);
+    xhr.setRequestHeader("x-upsert", "false");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(Math.min(1, e.loaded / e.total));
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let message = "";
+      try {
+        const j = JSON.parse(xhr.responseText) as { message?: string; error?: string };
+        message = j.message || j.error || "";
+      } catch {
+        message = xhr.responseText.slice(0, 200);
+      }
+      if (xhr.status === 413 || overLimit(message)) return reject(overLimitError(blob));
+      reject(new Error(message || `Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error("The upload was interrupted. Check your connection and try again."));
+    xhr.onabort = () => reject(new Error("The upload was stopped."));
+    xhr.send(body);
+  });
 }
 
 /**
