@@ -10,5 +10,7 @@ import type { Metadata } from "next";
  */
 export const HOME_SCREEN_APP = {
   manifest: "/app.webmanifest",
+  // The navy app icon (the root layout's transparent logo turns black on a home screen).
+  icons: { icon: "/logos/nexli-icon-gradient.png", apple: "/app-icons/apple-icon.png" },
   appleWebApp: { capable: true, title: "Nexli", statusBarStyle: "black" },
 } satisfies Metadata;
