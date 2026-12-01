@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { carryDecor } from "@/lib/creative-studio/edit-text";
+import { carryDecor, TITLE_MAX } from "@/lib/creative-studio/edit-text";
 import { db } from "@/db";
 import { creativeEdits } from "@/lib/creative-studio/tables";
 import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio/access";
@@ -7,7 +7,8 @@ import { projectDetail } from "@/lib/creative-studio/service";
 import { claudeError } from "@/lib/creative-studio/script";
 import { proposeLayout } from "@/lib/creative-studio/edit";
 import { isEditStyle } from "@/lib/creative-studio/edit-styles";
-import { captionWords, durationOf, editContext, finalCutFor, latestEdit, reactionTrack, mediaTrack } from "@/lib/creative-studio/edit-service";
+import { captionWords, durationOf, editContext, finalCutFor, latestEdit, ownCaptionWords, ownFit, reactionTrack, mediaTrack } from "@/lib/creative-studio/edit-service";
+import { EMPTY_OVERLAYS, type CaptionWord, type EditOverlays } from "@/remotion/types";
 import { firmBrief, studioById } from "@/lib/creative-studio/studios";
 
 export const maxDuration = 300;
@@ -20,25 +21,47 @@ type Ctx = { params: Promise<{ projectId: string }> };
  * edit the user described in their own words. Every call is a new version;
  * caption fixes carry over while the final cut stays the same.
  * POST { style, instruction?, finalCutId?, durationS? }
+ *
+ * Your own video (the Remotion tab) can also start with no Claude at all:
+ * POST { style: "custom", quick: { title, captions } } = the captions Scribe
+ * hears and that exact title on for the whole video, nothing else.
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
   const access = await requireStudioAdmin();
   if (!access.ok) return access.response;
   const project = await loadProject(access.ownerId, (await params).projectId);
   if (!project) return notFound();
-  const body = (await req.json().catch(() => null)) as { style?: unknown; instruction?: unknown; finalCutId?: unknown; durationS?: unknown; keepLook?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as {
+    style?: unknown;
+    instruction?: unknown;
+    finalCutId?: unknown;
+    durationS?: unknown;
+    keepLook?: unknown;
+    quick?: unknown;
+  } | null;
   if (!isEditStyle(body?.style)) return NextResponse.json({ error: "Pick a style or describe the edit" }, { status: 400 });
   const style = body.style;
+  const quick = project.ownVideo && style === "custom" ? quickOf(body.quick) : null;
   const instruction = typeof body.instruction === "string" ? body.instruction.trim().slice(0, 4000) : "";
-  if (style === "custom" && !instruction) return NextResponse.json({ error: "Describe how you want it edited" }, { status: 400 });
+  if (style === "custom" && !instruction && !quick) return NextResponse.json({ error: "Describe how you want it edited" }, { status: 400 });
 
   const finalCut = await finalCutFor(project.id, body.finalCutId);
   if (!finalCut) return NextResponse.json({ error: "Approve the auto-cut or upload your final cut first." }, { status: 400 });
   const prev = await latestEdit(project.id);
   if (prev?.status === "rendering") return NextResponse.json({ error: "Wait for the current render to finish." }, { status: 409 });
 
+  if (quick) {
+    try {
+      return NextResponse.json(await quickStart(project, finalCut, prev, quick, body.durationS));
+    } catch (err) {
+      console.error("[creative-studio] quick edit start failed:", err instanceof Error ? err.message : err);
+      return NextResponse.json({ error: err instanceof Error ? err.message : "Making the edit failed" }, { status: 500 });
+    }
+  }
+
   try {
-    const built = await captionWords(project, finalCut);
+    // Your own video may have no talking at all (it still gets its title).
+    const built = project.ownVideo ? await ownCaptionWords(project, finalCut) : await captionWords(project, finalCut);
     const sameCut = prev && prev.finalCutAssetId === finalCut.id;
     // Caption fixes carry over on the same cut; an edit left with no words gets the fresh ones.
     const words = sameCut && prev.props.words.length > 0 ? prev.props.words : built.words;
@@ -94,6 +117,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         ...(instruction ? { instruction } : {}),
         ...(reaction.pip ? { pip: reaction.pip } : {}),
         ...(onscreen.media ? { media: onscreen.media } : {}),
+        // Your own video: all of it when its shape isn't the frame's (or as last picked on the same video).
+        ...((sameCut && prev.props.format === project.format ? prev.props.fit : ownFit(project, finalCut)) ? { fit: "contain" as const } : {}),
       },
       notes: `${result.notes}${unaligned}${reaction.note}${onscreen.note}`.trim() || null,
       note: instruction || null,
@@ -103,4 +128,85 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     console.error("[creative-studio] edit start failed:", err instanceof Error ? err.message : err);
     return NextResponse.json({ error: claudeError(err, "Building the edit failed") }, { status: 500 });
   }
+}
+
+type Project = NonNullable<Awaited<ReturnType<typeof loadProject>>>;
+type Cut = NonNullable<Awaited<ReturnType<typeof finalCutFor>>>;
+type Prev = Awaited<ReturnType<typeof latestEdit>>;
+interface Quick {
+  title: string;
+  captions: boolean;
+}
+
+function quickOf(v: unknown): Quick | null {
+  if (!v || typeof v !== "object") return null;
+  const q = v as { title?: unknown; captions?: unknown };
+  const title = typeof q.title === "string" ? q.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) : "";
+  const captions = q.captions !== false;
+  return title || captions ? { title, captions } : null;
+}
+
+/**
+ * Your own video, captions and a title (Claude isn't asked): the words Scribe
+ * hears, the title on for the whole video, the whole video shown when its
+ * shape isn't the frame's. Spots, caption look and sizes set by hand on the
+ * same video carry over, like any new start. Later typed changes go through
+ * Claude as usual, with this written down as the instruction.
+ */
+async function quickStart(project: Project, finalCut: Cut, prev: Prev, quick: Quick, hint: unknown) {
+  const sameCut = prev && prev.finalCutAssetId === finalCut.id;
+  let words: CaptionWord[] = [];
+  let heardNote = "";
+  if (quick.captions) {
+    if (sameCut && prev.props.words.length > 0) words = prev.props.words;
+    else {
+      try {
+        words = (await captionWords(project, finalCut, true)).words;
+      } catch (err) {
+        // A video with no talking still gets its title; anything else (Scribe down) is worth a retry.
+        if (!(err instanceof Error && /^No speech/.test(err.message))) throw err;
+        heardNote = " I didn't hear anyone talking, so there are no captions.";
+      }
+    }
+  } else if (sameCut) words = prev.props.words;
+  const captions = quick.captions && words.length > 0;
+  const durationS = await durationOf(finalCut, hint, words);
+  // Same video in the same frame: what was set by hand carries over (another frame shape starts clean).
+  const sameFrame = sameCut && prev.props.format === project.format;
+  const keep = sameFrame ? prev.props.overlays : null;
+  const fresh: EditOverlays = {
+    ...EMPTY_OVERLAYS,
+    title: quick.title ? { text: quick.title, start: 0, end: Math.round(durationS * 100) / 100 } : null,
+    captions,
+    zooms: [],
+  };
+  const overlays: EditOverlays = {
+    ...(keep ? carryDecor(keep, fresh, false) : fresh),
+    ...(keep?.layout ? { layout: keep.layout } : {}),
+    ...(keep?.captionStyle ? { captionStyle: keep.captionStyle } : {}),
+    ...(keep?.sizes ? { sizes: keep.sizes } : {}),
+  };
+  const instruction = `${quick.captions ? "Captions on" : "No captions"}${quick.title ? `, and the title “${quick.title}” on for the whole video` : ", and no title"}. Nothing else.`;
+  // All of the video when its shape isn't the frame's; on the same video, as last picked (“Fill the frame”).
+  const fit = sameFrame ? prev.props.fit : ownFit(project, finalCut);
+  await db.insert(creativeEdits).values({
+    projectId: project.id,
+    version: (prev?.version ?? 0) + 1,
+    style: "custom",
+    finalCutAssetId: finalCut.id,
+    props: {
+      format: project.format,
+      durationS,
+      words,
+      overlays,
+      instruction,
+      ...(fit ? { fit } : {}),
+    },
+    notes:
+      `${captions ? "Captions are what Scribe heard, so give them a read before you render (tap a line under Captions to fix a word)." : ""}${heardNote}${
+        fit ? " Your video isn't the frame's shape, so all of it shows with black bars. Tap “Fill the frame” to crop it instead." : ""
+      }`.trim() || null,
+    note: [quick.title ? `Title “${quick.title}”` : "", quick.captions ? "captions" : "no captions"].filter(Boolean).join(" · "),
+  });
+  return projectDetail(project);
 }

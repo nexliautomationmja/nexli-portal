@@ -2,12 +2,12 @@
  * Nexli's own VSLs (Nov 30 2026, Marcel: "Going forward for the VSLs I need
  * you to create them in this framework"): the Nexli VSL framework (v3
  * standard) — vsl-rules.md for the writer, these settings for the cut, the
- * score and the edit. A client firm's VSL and a YouTube Studio chapter (also
- * 16:9) aren't one. Pure and client-safe.
+ * score and the edit. A client firm's VSL, a YouTube Studio chapter and your
+ * own landscape video (the Remotion tab; all 16:9) aren't one. Pure and client-safe.
  */
 
-export const isNexliVsl = (p: { format: string; studioId: string | null; youtubeVideoId?: string | null }) =>
-  p.format === "vsl_16x9" && !p.studioId && !p.youtubeVideoId;
+export const isNexliVsl = (p: { format: string; studioId: string | null; youtubeVideoId?: string | null; ownVideo?: boolean }) =>
+  p.format === "vsl_16x9" && !p.studioId && !p.youtubeVideoId && !p.ownVideo;
 
 /** "Never speed up the voice": the cut plays at 1×, with the framework's default 0.45 s beat. */
 export const VSL_CUT = { speed: 1, gap: 0.45 };

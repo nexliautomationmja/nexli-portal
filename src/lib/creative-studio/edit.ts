@@ -157,14 +157,18 @@ export interface EditContext {
   onscreen?: { start: number; end: number; layout: "window" | "full" | "split" | "corner"; clip: number; x?: number }[];
   /** A Nexli VSL: the Nexli VSL framework's edit specification (vsl-shared.ts). Absent on every other edit. */
   house?: string;
+  /** The user's own video (the Remotion tab): made outside the studio, no presenter or script. Absent on every other edit. */
+  own?: boolean;
 }
 
 const t2 = (n: number) => n.toFixed(2);
 
 function contextText(c: EditContext): string {
-  const people = c.positions.length
-    ? c.positions.map((p) => `${p.position}: ${p.shortName} (${p.who})`).join("\n")
-    : "One presenter (Daniela).";
+  const people = c.own
+    ? "Not known. This is the user's own video, made outside the studio: there is no presenter, script or rig, so don't name or assume who is on screen (it isn't Daniela). Work from the words."
+    : c.positions.length
+      ? c.positions.map((p) => `${p.position}: ${p.shortName} (${p.who})`).join("\n")
+      : "One presenter (Daniela).";
   const lines = c.lines
     .map((l) => {
       const when = l.start !== null && l.end !== null ? ` ${t2(l.start)}–${t2(l.end)}s` : "";
@@ -174,7 +178,9 @@ function contextText(c: EditContext): string {
   const words = c.words.map((w) => `[${t2(w.start)}]${w.word}`).join(" ");
   return [
     `Style: ${c.style}`,
-    `Format: ${c.format === "vsl_16x9" ? "landscape VSL 1920×1080" : "vertical ad 1080×1920"} · rig: ${RIG_LABEL[c.rig]}`,
+    c.own
+      ? `Format: ${c.format === "vsl_16x9" ? "landscape 1920×1080" : "vertical 1080×1920"} (the user's own video)`
+      : `Format: ${c.format === "vsl_16x9" ? "landscape VSL 1920×1080" : "vertical ad 1080×1920"} · rig: ${RIG_LABEL[c.rig]}`,
     `Duration: ${t2(c.durationS)} s`,
     `What the video is about (the user's words): ${c.direction || "(not given)"}`,
     `People in the frame:\n${people}`,

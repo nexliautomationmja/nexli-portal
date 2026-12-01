@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { creativeAssets, creativeClips, creativeProjects } from "@/lib/creative-studio/tables";
+import { creativeAssets, creativeClips, creativeEdits, creativeProjects } from "@/lib/creative-studio/tables";
 import { EMPTY_BRIEF } from "@/lib/creative-studio/prompts";
 import { cleanBrief, cleanFormatRig } from "@/lib/creative-studio/validate";
 import { requireStudioAdmin } from "@/lib/creative-studio/access";
@@ -9,20 +9,41 @@ import { inStudio, studioFromRequest, studioNotFound } from "@/lib/creative-stud
 import { presenterForStudio } from "@/lib/creative-studio/presenters";
 import { signPaths } from "@/lib/creative-studio/storage";
 
-/** The videos in one studio (`?studio=`; Nexli's by default). */
+/**
+ * The videos in one studio (`?studio=`; Nexli's by default). `?own=1` = only
+ * your own videos dropped in for the Remotion edit (the Remotion tab), which
+ * every other list leaves out.
+ */
 export async function GET(req: NextRequest) {
   const access = await requireStudioAdmin();
   if (!access.ok) return access.response;
   const studio = await studioFromRequest(access.ownerId, req);
   if (!studio) return studioNotFound();
+  const own = req.nextUrl.searchParams.get("own") === "1";
 
   const projects = await db
     .select()
     .from(creativeProjects)
     // YouTube Studio's chapters live in YouTube Studio, not in the studio's list.
-    .where(and(eq(creativeProjects.ownerId, access.ownerId), inStudio(creativeProjects.studioId, studio), isNull(creativeProjects.youtubeVideoId)))
+    .where(
+      and(
+        eq(creativeProjects.ownerId, access.ownerId),
+        inStudio(creativeProjects.studioId, studio),
+        isNull(creativeProjects.youtubeVideoId),
+        eq(creativeProjects.ownVideo, own)
+      )
+    )
     .orderBy(desc(creativeProjects.updatedAt));
   const ids = projects.map((p) => p.id);
+  // Your own videos: where each one's edit is (none yet / a draft to render / rendering / rendered).
+  const latestEdits = own && ids.length
+    ? await db
+        .selectDistinctOn([creativeEdits.projectId], { projectId: creativeEdits.projectId, status: creativeEdits.status, version: creativeEdits.version })
+        .from(creativeEdits)
+        .where(inArray(creativeEdits.projectId, ids))
+        .orderBy(creativeEdits.projectId, desc(creativeEdits.version))
+    : [];
+  const editOf = new Map(latestEdits.map((e) => [e.projectId, { status: e.status, version: e.version }]));
 
   const [frames, counts, videos, firstClips] = ids.length
     ? await Promise.all([
@@ -94,12 +115,17 @@ export async function GET(req: NextRequest) {
         /** A reaction video (the presenter reacts to a video shown in the corner). */
         reaction: Boolean(p.reaction),
       media: p.media?.mode ?? null,
+        ...(own ? { edit: editOf.get(p.id) ?? null } : {}),
       };
     }),
   });
 }
 
-/** "New video": creates a project instantly in the studio (`?studio=`), no form. */
+/**
+ * "New video": creates a project instantly in the studio (`?studio=`), no form.
+ * `ownVideo: true` = your own video for the Remotion tab: no presenter, and its
+ * upload (the final cut) follows from the browser.
+ */
 export async function POST(req: NextRequest) {
   const access = await requireStudioAdmin();
   if (!access.ok) return access.response;
@@ -108,6 +134,23 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
   const title = typeof body?.title === "string" && body.title.trim() ? body.title.trim().slice(0, 200) : "Untitled video";
   const { format, rig } = cleanFormatRig(body?.format, body?.rig);
+  if (body?.ownVideo === true) {
+    const [own] = await db
+      .insert(creativeProjects)
+      .values({
+        ownerId: access.ownerId,
+        createdBy: access.actorId,
+        studioId: studio.id,
+        title,
+        format,
+        rig: "solo_locked",
+        brief: { ...EMPTY_BRIEF, direction: "" },
+        presenter: null,
+        ownVideo: true,
+      })
+      .returning({ id: creativeProjects.id });
+    return NextResponse.json({ ok: true, id: own.id });
+  }
   // Who presents (a saved presenter of this studio; null = the studio's default; not sent = the firm's AI avatar, if it has one).
   const presenter = await presenterForStudio(access.ownerId, studio.id, body && "presenterId" in body ? body.presenterId : studio.defaultPresenterId);
   if (presenter === undefined) return NextResponse.json({ error: "That presenter isn't in this studio." }, { status: 400 });

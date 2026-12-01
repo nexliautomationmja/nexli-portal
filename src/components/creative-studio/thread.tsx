@@ -34,6 +34,7 @@ import { FinalCutCard, uploadFinalCut } from "@/components/creative-studio/final
 import { CutCard } from "@/components/creative-studio/cut-card";
 import { EditCard, measureDuration } from "@/components/creative-studio/edit-card";
 import { AdCopyCard } from "@/components/creative-studio/ad-copy-card";
+import { OwnVideoThread } from "@/components/creative-studio/own-video-thread";
 
 type Stage = "direction" | "frame" | "source" | "write" | "review" | "locked" | "cut" | "edit";
 
@@ -301,6 +302,9 @@ export function StudioThread({ projectId }: { projectId: string }) {
       </StudioCanvas>
     );
   }
+
+  // Your own video (the Remotion tab): just the upload and its edit.
+  if (detail.project.ownVideo) return <OwnVideoThread detail={detail} onChange={apply} />;
 
   const p = detail.project;
   const status = STATUS_PILL[p.status] ?? STATUS_PILL.draft;

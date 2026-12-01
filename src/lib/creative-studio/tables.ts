@@ -448,6 +448,12 @@ export const creativeProjects = pgTable("creative_projects", {
   /** A chapter of a YouTube Studio video (youtube_videos.id) and its place in it (0-based); null on every other video. */
   youtubeVideoId: uuid("youtube_video_id"),
   youtubeIndex: integer("youtube_index"),
+  /**
+   * A video the user made outside the studio, dropped in only for the Remotion
+   * edit (the Remotion tab): no presenter, frame, script or Kling clips — its
+   * one final cut is the upload. False on every other video.
+   */
+  ownVideo: boolean("own_video").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -691,6 +697,8 @@ export interface EditPropsStored {
   pip?: StoredPip;
   /** Clips on screen (absent on every other edit). */
   media?: StoredMedia;
+  /** "contain" = the whole video, with bars where its shape differs from the frame (your own video). Absent = fill the frame. */
+  fit?: "contain";
 }
 
 /** Clips on screen in an edit: the clips (by asset) and their cues, as MediaTrack minus the signed URLs. */
@@ -1180,6 +1188,8 @@ export function ensureCreativeStudioTables(): Promise<void> {
       await db.execute(sql`ALTER TABLE "creative_projects" ADD COLUMN IF NOT EXISTS "youtube_video_id" uuid`);
       await db.execute(sql`ALTER TABLE "creative_projects" ADD COLUMN IF NOT EXISTS "youtube_index" integer`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_projects_youtube_idx" ON "creative_projects" ("youtube_video_id", "youtube_index")`);
+      // Dec 1 2026: the Remotion tab (your own video, edited with captions and a title).
+      await db.execute(sql`ALTER TABLE "creative_projects" ADD COLUMN IF NOT EXISTS "own_video" boolean NOT NULL DEFAULT false`);
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "creative_hook_tests" (
           "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),

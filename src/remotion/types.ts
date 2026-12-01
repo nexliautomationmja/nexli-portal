@@ -223,6 +223,12 @@ export type EditProps = {
   pip?: PipTrack;
   /** Clips on screen. Absence = every rig renders exactly as before. */
   media?: MediaTrack;
+  /**
+   * Your own video (the Remotion tab) whose shape isn't the frame's: "contain"
+   * shows all of it, with black bars, instead of cropping it to fill the frame.
+   * Custom rig only. Absence = fill the frame, exactly as before.
+   */
+  fit?: "contain";
 };
 
 export const FPS = 60;

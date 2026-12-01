@@ -26,6 +26,8 @@ import { FxIcon, ICON_INFO } from "@/remotion/components/fx-icons";
 import { CTA_CLASSES, ProgressRing } from "@/components/launch-pad";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { api, send, videoFileName } from "@/components/creative-studio/client";
+import type { CreativeFormat } from "@/lib/creative-studio/tables";
+import { TITLE_MAX } from "@/lib/creative-studio/edit-text";
 import { SaveVideoLink } from "@/components/creative-studio/save-video";
 import { AwsLimitNote } from "@/components/creative-studio/aws-limit-note";
 import { AssistantCard, Chip, SP, SvgIcon, ThinkingCard, UserBubble } from "@/components/creative-studio/canvas";
@@ -145,7 +147,10 @@ export function EditCard({
   const lastDone = [...edits].reverse().find((e) => e.status === "done" && e.outputUrl);
   const finalCuts = detail.finalCuts;
   const suggested = suggestedStyle(p.format, p.rig);
-  const vertical = p.format !== "vsl_16x9";
+  // The frame the edit renders in (your own video can switch it between versions; every other video's is the project's).
+  const vertical = (latest?.props?.format ?? p.format) !== "vsl_16x9";
+  // Your own video (the Remotion tab): no presenter or styles — captions and a title, or described your way.
+  const own = p.ownVideo;
   const aspect = vertical ? "9 / 16" : "16 / 9";
 
   const [picking, setPicking] = useState(false);
@@ -166,6 +171,59 @@ export function EditCard({
   const chosenCut = finalCuts.find((f) => f.id === cutChoice) ?? finalCuts[finalCuts.length - 1];
   const rendering = latest?.status === "rendering";
   const showPicker = !latest || picking;
+
+  // Your own video's start: a title, captions on/off and the frame (from the video's shape until changed).
+  const [quick, setQuick] = useState<{ title: string; captions: boolean; format: CreativeFormat }>(() => ({
+    title: latest?.props?.overlays.title?.text ?? "",
+    captions: latest?.props ? latest.props.overlays.captions !== false : true,
+    format: p.format,
+  }));
+  const cutShape = latest ? finalCuts.find((f) => f.id === latest.finalCutId) : chosenCut;
+  const cutAspect = cutShape?.width && cutShape?.height ? cutShape.width / cutShape.height : null;
+  // Its shape isn't the frame's (a 4:5 phone video, a 16:10 screen recording): whole video with bars, or cropped to fill.
+  const shapeOff = Boolean(own && cutAspect && Math.abs(cutAspect / (vertical ? 9 / 16 : 16 / 9) - 1) > 0.03);
+  async function startQuick(claudeTitle = false) {
+    if (!chosenCut) return;
+    setPicking(false);
+    setView("auto");
+    const title = quick.title.replace(/\s+/g, " ").trim();
+    setBusy(
+      claudeTitle
+        ? { label: "Claude is writing your title…", detail: "From what's said in the video, with captions" + (quick.captions ? "." : " off.") }
+        : { label: quick.captions ? "Making your captions…" : "Putting your title on…", detail: quick.captions ? "Scribe listens to your video for the words and their timing. Under a minute for most videos." : undefined }
+    );
+    if (quick.format !== p.format) {
+      const f = await send(api(p.id), "PATCH", { format: quick.format });
+      if (!f.ok) {
+        setBusy(null);
+        return onError(f.error);
+      }
+    }
+    const durationS = chosenCut.url ? await measureDuration(chosenCut.url) : null;
+    const r = await send(
+      api(`${p.id}/edit/start`),
+      "POST",
+      claudeTitle
+        ? {
+            style: "custom",
+            instruction: `${quick.captions ? "Captions on" : "No captions"}, and one title banner on for the whole video, written from what's said. Nothing else.`,
+            finalCutId: chosenCut.id,
+            durationS,
+          }
+        : { style: "custom", quick: { title, captions: quick.captions }, finalCutId: chosenCut.id, durationS }
+    );
+    setBusy(null);
+    if (r.ok) onChange(r.data);
+    else onError(r.error);
+  }
+  async function setFit(fit: "contain" | "cover") {
+    setBusy({ label: fit === "contain" ? "Showing the whole video…" : "Filling the frame…" });
+    const r = await send(api(`${p.id}/edit/fit`), "POST", { fit });
+    setBusy(null);
+    setView("preview");
+    if (r.ok) onChange(r.data);
+    else onError(r.error);
+  }
 
   // Drive a running render: Lambda progress every few seconds until it's saved.
   useEffect(() => {
@@ -694,7 +752,9 @@ export function EditCard({
         {showPicker && (
           <div className="space-y-3">
             <p className="text-sm text-neutral-300">
-              Pick a style. Claude lays it out from your editing rulebook and you watch it with the graphics on before anything renders.
+              {own
+                ? "Type your title and Remotion puts it on for the whole video, with captions from what's said. You watch it in the live preview before anything renders."
+                : "Pick a style. Claude lays it out from your editing rulebook and you watch it with the graphics on before anything renders."}
             </p>
             {finalCuts.length > 1 && (
               <label className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
@@ -712,7 +772,78 @@ export function EditCard({
                 </select>
               </label>
             )}
-            {!latest && origin?.look && (
+            {own && (
+              <div className="rounded-2xl border border-cyan-400/60 bg-cyan-500/10 p-3 sm:p-4">
+                <label className="block text-[10px] font-black uppercase tracking-[0.16em] text-cyan-200" htmlFor="own-title">
+                  Title
+                </label>
+                <input
+                  id="own-title"
+                  value={quick.title}
+                  maxLength={TITLE_MAX}
+                  onChange={(e) => setQuick((q) => ({ ...q, title: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (quick.title.trim() || quick.captions)) void startQuick();
+                  }}
+                  placeholder="e.g. How I plan my week"
+                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-base text-white placeholder:text-neutral-500 focus:border-cyan-400/50 focus:outline-none sm:text-sm"
+                />
+                <p className="mt-1 flex justify-between gap-2 text-[11px] text-neutral-400">
+                  <span>On screen the whole video, in ALL CAPS. Leave it empty for captions only.</span>
+                  <span style={NUM_FONT}>
+                    {quick.title.length}/{TITLE_MAX}
+                  </span>
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+                  <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-white">
+                    <input
+                      type="checkbox"
+                      checked={quick.captions}
+                      onChange={(e) => setQuick((q) => ({ ...q, captions: e.target.checked }))}
+                      className="h-4 w-4 accent-cyan-400"
+                    />
+                    Captions
+                  </label>
+                  <div className="inline-flex items-center gap-2 text-xs text-neutral-400">
+                    Frame
+                    <span className="inline-flex rounded-full border border-white/10 bg-black/30 p-0.5">
+                      {(["ad_9x16", "vsl_16x9"] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setQuick((q) => ({ ...q, format: f }))}
+                          aria-pressed={quick.format === f}
+                          className={`min-h-8 rounded-full px-3 text-xs font-bold ${quick.format === f ? "bg-cyan-500 text-[#04121f]" : "text-neutral-300 hover:text-white"}`}
+                        >
+                          {f === "ad_9x16" ? "Vertical 9:16" : "Wide 16:9"}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void startQuick()}
+                    disabled={(!quick.title.trim() && !quick.captions) || Boolean(busy) || rendering || !chosenCut}
+                    className={`${CTA_CLASSES} disabled:opacity-50`}
+                  >
+                    {quick.title.trim() ? (quick.captions ? "Add captions + title" : "Add the title") : "Add captions"}
+                  </button>
+                  {!quick.title.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => void startQuick(true)}
+                      disabled={Boolean(busy) || rendering || !chosenCut}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-4 text-xs font-bold text-violet-100 hover:bg-violet-500/20 disabled:opacity-50"
+                    >
+                      <SvgIcon d={SP.sparkles} size={13} /> Let Claude write a title
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {!own && !latest && origin?.look && (
               <div className="rounded-2xl border border-cyan-400/60 bg-cyan-500/10 p-3 sm:p-4">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <p className="text-sm font-bold text-white">Same edit as the original</p>
@@ -727,7 +858,7 @@ export function EditCard({
                 </button>
               </div>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className={own ? "hidden" : "grid gap-3 sm:grid-cols-2"}>
               {EDIT_STYLES.map((s) => {
                 const current = latest?.style === s.id;
                 return (
@@ -756,7 +887,7 @@ export function EditCard({
             </div>
             <div className={`rounded-2xl border p-3 ${latest?.style === "custom" ? "border-cyan-400/60 bg-cyan-500/10" : "border-white/10 bg-white/[0.03]"}`}>
               <div className="flex flex-wrap items-center gap-1.5">
-                <p className="text-sm font-bold text-white">Describe it yourself</p>
+                <p className="text-sm font-bold text-white">{own ? "Or describe more" : "Describe it yourself"}</p>
                 <Chip>Your way</Chip>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-neutral-400">
@@ -769,7 +900,11 @@ export function EditCard({
                   if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && describe.trim()) void start("custom", describe.trim());
                 }}
                 rows={3}
-                placeholder="e.g. Captions on. Big title “Stop doing returns” for the first 3 seconds. Zoom in when she says $15,000. CTA “Book a call” at the end."
+                placeholder={
+                  own
+                    ? "e.g. Captions on. Title “How I plan my week” for the first 5 seconds. Zoom in when I say $15,000. CTA “Follow for more” at the end."
+                    : "e.g. Captions on. Big title “Stop doing returns” for the first 3 seconds. Zoom in when she says $15,000. CTA “Book a call” at the end."
+                }
                 className="mt-2 w-full resize-none rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-white placeholder:text-neutral-500 focus:border-cyan-400/50 focus:outline-none"
               />
               <div className="mt-2 flex items-center justify-end gap-3">
@@ -786,7 +921,7 @@ export function EditCard({
             </div>
             {latest && (
               <button type="button" onClick={() => setPicking(false)} className="text-xs font-semibold text-neutral-500 hover:text-white">
-                Keep the {STYLE_LABEL[latest.style]} edit
+                {own ? "Keep this edit" : `Keep the ${STYLE_LABEL[latest.style]} edit`}
               </button>
             )}
           </div>
@@ -797,10 +932,18 @@ export function EditCard({
             {onOldCut && !rendering && (
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/30 bg-amber-500/[0.07] px-3.5 py-3">
                 <p className="min-w-0 flex-1 text-sm text-amber-50">
-                  <b className="text-white">Your clips changed.</b> This edit is on the old cut. Put it on the new one, with the same style, placements and caption look?
+                  {own ? (
+                    <>
+                      <b className="text-white">New video uploaded.</b> This edit is on the old one. Put it on the new video, with the same placements and caption look?
+                    </>
+                  ) : (
+                    <>
+                      <b className="text-white">Your clips changed.</b> This edit is on the old cut. Put it on the new one, with the same style, placements and caption look?
+                    </>
+                  )}
                 </p>
                 <button type="button" onClick={() => void moveToNewCut()} disabled={Boolean(busy)} className="min-h-10 rounded-full bg-amber-500 px-4 text-xs font-bold text-black hover:bg-amber-400 disabled:opacity-50">
-                  Put this edit on the new cut
+                  {own ? "Put this edit on the new video" : "Put this edit on the new cut"}
                 </button>
               </div>
             )}
@@ -1063,6 +1206,30 @@ export function EditCard({
 
                 {latest.status !== "done" && <AwsLimitNote />}
 
+                {/* Your own video whose shape isn't the frame's: all of it with bars, or cropped to fill. */}
+                {(shapeOff || latest.props?.fit === "contain") && !rendering && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+                    Your video
+                    <span className="inline-flex rounded-full border border-white/10 bg-black/30 p-0.5">
+                      {(["contain", "cover"] as const).map((f) => {
+                        const on = f === "contain" ? latest.props?.fit === "contain" : latest.props?.fit !== "contain";
+                        return (
+                          <button
+                            key={f}
+                            type="button"
+                            onClick={() => (on ? undefined : void setFit(f))}
+                            disabled={Boolean(busy)}
+                            aria-pressed={on}
+                            className={`min-h-8 rounded-full px-3 text-xs font-bold ${on ? "bg-cyan-500 text-[#04121f]" : "text-neutral-300 hover:text-white"}`}
+                          >
+                            {f === "contain" ? "Whole video" : "Fill the frame"}
+                          </button>
+                        );
+                      })}
+                    </span>
+                  </div>
+                )}
+
                 {latest.status === "done" && latest.specs && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={NUM_FONT}>
                     <Chip tone={latest.specs.ok ? "green" : "amber"}>{latest.specs.ok ? "✓ Specs pass" : "Check specs"}</Chip>
@@ -1101,11 +1268,18 @@ export function EditCard({
                   {!rendering && (
                     <button
                       type="button"
-                      onClick={() => setPicking(true)}
+                      onClick={() => {
+                        // Your own video: start over from this edit's title, captions and frame.
+                        if (own && latest.props) {
+                          const o = latest.props.overlays;
+                          setQuick({ title: o.title?.text ?? "", captions: o.captions !== false, format: latest.props.format });
+                        }
+                        setPicking(true);
+                      }}
                       disabled={Boolean(busy)}
                       className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-4 py-2.5 text-sm font-semibold text-neutral-300 hover:bg-white/10 hover:text-white"
                     >
-                      Change style
+                      {own ? "Start over" : "Change style"}
                     </button>
                   )}
                   {edits.length > 1 && !rendering && (

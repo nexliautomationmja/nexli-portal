@@ -338,6 +338,7 @@ export function ScrollJump() {
 
 const STUDIO_TABS = [
   { id: "videos", label: "Videos", short: "Videos", sub: "Script → Kling → edit" },
+  { id: "remotion", label: "Remotion", short: "Remotion", sub: "Captions + a title on your own video" },
   { id: "photos", label: "Photo Ads", short: "Photos", sub: "Prompt → Manus statics" },
   { id: "hooks", label: "Hook Tester", short: "Hooks", sub: "3 new hooks for any video" },
   { id: "adcopy", label: "Meta Ad Copy", short: "Ad Copy", sub: "Drop creatives, get the copy" },
@@ -349,6 +350,15 @@ const AVATAR_ICON = (
   <>
     <circle cx="12" cy="8" r="4" />
     <path d="M4 21a8 8 0 0 1 16 0" />
+  </>
+);
+
+/** A captions box ("CC") for the Remotion tab. */
+export const CAPTIONS_ICON = (
+  <>
+    <rect width="20" height="14" x="2" y="5" rx="2.5" />
+    <path d="M10 10.2a2.2 2.2 0 1 0 0 3.6" />
+    <path d="M17 10.2a2.2 2.2 0 1 0 0 3.6" />
   </>
 );
 
@@ -410,13 +420,13 @@ export function StudioTabs({ active, studioKey }: { active: StudioTab; studioKey
                 {meta ? (
                   <MetaLogo className="h-auto w-[17px]" />
                 ) : (
-                  <SvgIcon d={t.id === "photos" ? SP.image : t.id === "avatars" ? AVATAR_ICON : t.id === "hooks" ? HOOK_ICON : SP.film} size={15} />
+                  <SvgIcon d={t.id === "photos" ? SP.image : t.id === "avatars" ? AVATAR_ICON : t.id === "hooks" ? HOOK_ICON : t.id === "remotion" ? CAPTIONS_ICON : SP.film} size={15} />
                 )}
               </span>
               <span className="sm:hidden">{t.short}</span>
               <span className="hidden sm:inline">{t.label}</span>
               {meta && on && <LimeBadge size={13} />}
-              {t.id === "hooks" && !on && (
+              {t.id === "remotion" && !on && (
                 <span className="hidden rounded-full px-1.5 py-px text-[8px] font-black uppercase tracking-wider text-[#0a0f1c] sm:inline" style={{ background: META_LIME }}>
                   New
                 </span>

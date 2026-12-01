@@ -301,6 +301,8 @@ export async function projectDetail(project: Project) {
       batchId: project.batchId ?? null,
       /** A chapter of a YouTube Studio video (its page links back to the video); null on every other video. */
       youtube: project.youtubeVideoId ? { videoId: project.youtubeVideoId, index: project.youtubeIndex ?? 0 } : null,
+      /** Your own video, dropped in for the Remotion edit only (the Remotion tab): no frame, script or clips. */
+      ownVideo: project.ownVideo,
       /** Which studio this video lives in (Nexli's or a client firm's). */
       studio: studioRef(studio),
       /** The chosen presenter (null = the studio's default: Daniela in Nexli's studio). */
@@ -361,6 +363,9 @@ export async function projectDetail(project: Project) {
       url: url(f.storagePath),
       note: ((f.metadata ?? {}) as { note?: string }).note ?? "",
       filename: ((f.metadata ?? {}) as { filename?: string }).filename ?? "final cut",
+      /** Its shape as the browser read it at upload (null for older uploads). */
+      width: f.width ?? null,
+      height: f.height ?? null,
       uploadedAt: f.createdAt.toISOString(),
     })),
     cuts: cuts.map((c) => ({

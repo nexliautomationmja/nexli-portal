@@ -13,13 +13,13 @@ import { SourceCaptions, SourcePip, pipSpans, plateVolume } from "../components/
  * them), so approved Solo / POV / VSL / Ladder cuts are untouched. Any slot
  * may be used; captions can be switched off; zooms punch in on the plate.
  */
-export const CustomRig: React.FC<EditProps> = ({ videoUrl, words, overlays, format, pip, durationS, media }) => {
+export const CustomRig: React.FC<EditProps> = ({ videoUrl, words, overlays, format, pip, durationS, media, fit }) => {
   const { width } = useVideoConfig();
   const vertical = format !== "vsl_16x9";
   const at = overlays.layout ?? {};
   return (
     <AbsoluteFill>
-      <ZoomPlate src={videoUrl} zooms={overlays.zooms ?? []} volume={pip ? plateVolume(pip.windows) : undefined} />
+      <ZoomPlate src={videoUrl} zooms={overlays.zooms ?? []} volume={pip ? plateVolume(pip.windows) : undefined} fit={fit} />
       {/* Clips on screen (the presenter keeps talking over them). */}
       {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={vertical} />}
       {/* The corner video doesn't zoom with the plate. */}
@@ -62,13 +62,13 @@ function zoomAt(t: number, zooms: Zoom[]): number {
   return scale;
 }
 
-const ZoomPlate: React.FC<{ src: string; zooms: Zoom[]; volume?: (frame: number) => number }> = ({ src, zooms, volume }) => {
+const ZoomPlate: React.FC<{ src: string; zooms: Zoom[]; volume?: (frame: number) => number; fit?: "contain" }> = ({ src, zooms, volume, fit }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const scale = zoomAt(frame / fps, zooms);
   return (
     <AbsoluteFill style={{ transform: scale !== 1 ? `scale(${scale})` : undefined, transformOrigin: "50% 38%" }}>
-      <Plate src={src} volume={volume} />
+      <Plate src={src} volume={volume} fit={fit} />
     </AbsoluteFill>
   );
 };

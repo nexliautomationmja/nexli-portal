@@ -34,7 +34,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!finalCut) return NextResponse.json({ error: "The final cut for this edit is missing" }, { status: 400 });
 
   try {
-    const { lines } = await captionWords(project, finalCut);
+    // Your own video has no script lines (and may have no talking), so there's nothing to hear again.
+    const { lines } = project.ownVideo ? { lines: [] } : await captionWords(project, finalCut);
     const ctx = {
       ...editContext(project, edit.style, edit.props.durationS, edit.props.words, lines, edit.props.pip, edit.props.media),
       instruction: edit.props.instruction,

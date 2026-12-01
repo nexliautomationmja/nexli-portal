@@ -10,9 +10,9 @@ export function api(path: string) {
 export const inStudioQs = (key: string) => `?studio=${encodeURIComponent(key)}`;
 
 /** A studio's home page ("nexli" = Nexli's own studio). */
-export type StudioTab = "videos" | "photos" | "hooks" | "adcopy" | "avatars";
+export type StudioTab = "videos" | "remotion" | "photos" | "hooks" | "adcopy" | "avatars";
 
-const TAB_PATH: Record<StudioTab, string> = { videos: "", photos: "/photos", hooks: "/hooks", adcopy: "/ad-copy", avatars: "/avatars" };
+const TAB_PATH: Record<StudioTab, string> = { videos: "", remotion: "/remotion", photos: "/photos", hooks: "/hooks", adcopy: "/ad-copy", avatars: "/avatars" };
 
 
 export const studioHref = (key: string, tab: StudioTab = "videos") => `/dashboard/creative-studio/s/${encodeURIComponent(key)}${TAB_PATH[tab]}`;

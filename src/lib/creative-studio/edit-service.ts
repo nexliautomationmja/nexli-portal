@@ -122,6 +122,20 @@ export async function captionWords(
   return { words: wholeCutWords(heard), lines, unaligned: [] };
 }
 
+/**
+ * Your own video's caption words: like captionWords, but a video with no
+ * talking (music, a screen recording) gets no words instead of an error, so
+ * its edit can still have a title. Scribe being down is still an error.
+ */
+export async function ownCaptionWords(project: Project, finalCut: Asset): ReturnType<typeof captionWords> {
+  try {
+    return await captionWords(project, finalCut);
+  } catch (err) {
+    if (err instanceof Error && /^No speech/.test(err.message)) return { words: [], lines: [], unaligned: [] };
+    throw err;
+  }
+}
+
 /** The cut's length: stored on the asset, else what the browser measured, else the last word. */
 export async function durationOf(finalCut: Asset, hint: unknown, words: CaptionWord[]): Promise<number> {
   if (finalCut.durationMs && finalCut.durationMs > 0) return finalCut.durationMs / 1000;
@@ -159,7 +173,20 @@ export function editContext(
     ...(pip ? { reaction: { windows: pip.windows.map((w) => ({ start: w.start, end: w.end })), summary: pip.summary ?? "" } } : {}),
     ...(media?.cues.length ? { onscreen: media.cues.map((c) => ({ start: c.start, end: c.end, layout: c.layout, clip: c.clip + 1, ...(c.layout === "window" ? { x: c.box?.x ?? 0.7 } : {}) })) } : {}),
     ...(isNexliVsl(project) ? { house: VSL_EDIT_SPEC } : {}),
+    ...(project.ownVideo ? { own: true } : {}),
   };
+}
+
+/**
+ * Your own video (the Remotion tab): its shape against the frame's. Off by
+ * more than 3% (a 4:5 phone video, a 16:10 screen recording) = "contain", so
+ * all of it shows with bars instead of being cropped to fill. Undefined when
+ * it already fits, or the shape isn't known.
+ */
+export function ownFit(project: Project, finalCut: Asset): "contain" | undefined {
+  if (!project.ownVideo || !finalCut.width || !finalCut.height) return undefined;
+  const frame = project.format === "vsl_16x9" ? 16 / 9 : 9 / 16;
+  return Math.abs(finalCut.width / finalCut.height / frame - 1) > 0.03 ? "contain" : undefined;
 }
 
 /**
