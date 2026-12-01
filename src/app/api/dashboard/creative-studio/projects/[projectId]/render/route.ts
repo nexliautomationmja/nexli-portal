@@ -16,8 +16,9 @@ type Ctx = { params: Promise<{ projectId: string }> };
 
 /**
  * POST {}                         → render every approved clip not yet sent (never resubmits).
- * POST { redo: { clipId, line?, cues? } } → redo one clip directly (framework: redos render
+ * POST { redo: { clipId, line?, cues?, note?, frameId? } } → redo one clip directly (framework: redos render
  *   without re-approval); the previous take is kept in the clip's history as v1, v2…
+ *   `frameId` = re-make it in another of the story's scenes (it was made in the wrong one).
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
   const access = await requireStudioAdmin();
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const project = await loadProject(access.ownerId, (await params).projectId);
   if (!project) return notFound();
   const body = (await req.json().catch(() => null)) as {
-    redo?: { clipId?: string; line?: string; cues?: string; note?: string };
+    redo?: { clipId?: string; line?: string; cues?: string; note?: string; frameId?: string | null };
   } | null;
 
   let token: string;
@@ -41,7 +42,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const clips = await clipsById(project.id, [body.redo.clipId]);
     if (!clips) return NextResponse.json({ error: "Clip not found" }, { status: 404 });
     try {
-      const { report, notes } = await remakeClips(token, project, clips, { note: body.redo.note, line: body.redo.line, cues: body.redo.cues });
+      const frameId = typeof body.redo.frameId === "string" && /^[0-9a-f-]{36}$/i.test(body.redo.frameId) ? body.redo.frameId : null;
+      const { report, notes } = await remakeClips(token, project, clips, { note: body.redo.note, line: body.redo.line, cues: body.redo.cues, frameId });
       const fresh = await loadProject(access.ownerId, project.id);
       return NextResponse.json({ ...(await projectDetail(fresh!)), report, ...(notes ? { remakeNotes: notes } : {}) });
     } catch (err) {

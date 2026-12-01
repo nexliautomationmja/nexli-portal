@@ -1,11 +1,11 @@
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeClips, creativeProjects, type ClipFields } from "@/lib/creative-studio/tables";
-import { clipColumns, clipFieldsOf, clipsOf, derivedClip, scriptInputFor } from "@/lib/creative-studio/service";
+import { clipColumns, clipFieldsOf, clipsOf, derivedClip, framesOf, scenesOf, scriptInputFor } from "@/lib/creative-studio/service";
 import { rewriteClip } from "@/lib/creative-studio/script";
 import { reactionInputFor, readySource, rewriteReactionClip } from "@/lib/creative-studio/reaction";
 import { redescribeFrames } from "@/lib/creative-studio/redescribe";
-import { framesToRedescribe } from "@/lib/creative-studio/remake-shared";
+import { describedFor, framesToRedescribe } from "@/lib/creative-studio/remake-shared";
 import { submitClips, type SubmitReport } from "@/lib/creative-studio/render";
 
 /**
@@ -14,6 +14,9 @@ import { submitClips, type SubmitReport } from "@/lib/creative-studio/render";
  * re-described first (lines kept), each old take is kept in the clip's
  * history, and the clips go to Kling again from the frame they use now.
  * The single-clip "Fix this clip" redo goes through here too.
+ *
+ * `frameId` (Dec 2026): a story clip made in the wrong scene is re-made in
+ * another of the video's scenes, from that scene's frame and description.
  */
 
 type Project = typeof creativeProjects.$inferSelect;
@@ -43,8 +46,8 @@ export function resetColumns(project: Project, clip: Clip, fields: ClipFields) {
   return {
     ...clipColumns(fields),
     ...derivedClip(project, fields),
-    // A redo stays in its scene: the frame the clip uses now.
-    frameAssetId: clip.frameAssetId,
+    // A redo stays in its scene (the frame the clip uses now), unless it was moved to another one.
+    frameAssetId: fields.frameId ?? clip.frameAssetId,
     version: hadTake ? clip.version + 1 : clip.version,
     previous,
     klingTaskId: null,
@@ -60,7 +63,7 @@ export async function remakeClips(
   token: string,
   project: Project,
   chosen: Clip[],
-  opts: { note?: string; line?: string; cues?: string } = {}
+  opts: { note?: string; line?: string; cues?: string; frameId?: string | null } = {}
 ): Promise<{ report: SubmitReport; notes: string }> {
   if (chosen.length === 0) throw new RemakeError("Pick the clips to re-make.");
   const own = chosen.find((c) => c.upload);
@@ -70,10 +73,29 @@ export async function remakeClips(
   if (chosen.some((c) => c.status === "rendering" || c.status === "queued")) {
     throw new RemakeError(chosen.length === 1 ? "That clip is already rendering." : "Some of those clips are still rendering. Wait for them first.");
   }
+  // Another scene: it must be one of this video's scenes, and one Kling has a description of.
+  const moveTo = opts.frameId && chosen.some((c) => c.frameAssetId !== opts.frameId) ? opts.frameId : null;
+  // Its number in story order (as Claude and the page count scenes).
+  let sceneNumber = 0;
+  if (moveTo) {
+    const slots = scenesOf(project, await framesOf(project.id)).filter((sc) => sc.frameId);
+    const at = slots.findIndex((sc) => sc.frameId === moveTo);
+    if (at < 0) throw new RemakeError("That scene isn't in this video any more. Reload the page and pick again.");
+    sceneNumber = at + 1;
+    if (!project.frameSpec?.scenes?.length) throw new RemakeError("This video's script was written for one scene, so its clips can't move to another.");
+    if (!project.frameSpec.scenes.some((sc) => sc.frameId === moveTo)) {
+      throw new RemakeError(`Scene ${sceneNumber} isn't in the script yet, so there's no description of it for Kling. Pick a scene the script uses.`);
+    }
+  }
   // A new frame: Claude describes it before anything goes to Kling (lines kept).
   let current = project;
   let notes = "";
-  const stale = framesToRedescribe(project.frameSpec, chosen);
+  // Moving to another scene: only that scene matters (described first when its frame was swapped since).
+  const stale = moveTo
+    ? describedFor(project.frameSpec, moveTo)
+      ? []
+      : [moveTo]
+    : framesToRedescribe(project.frameSpec, chosen);
   if (stale.length) {
     const d = await redescribeFrames(project, stale);
     current = d.project;
@@ -83,26 +105,42 @@ export async function remakeClips(
   const all = await clipsOf(project.id);
   const fresh = all.filter((c) => ids.includes(c.id));
 
+  // A moved clip plays in its new scene; the rest stay where they are.
+  const sceneOf = (clip: Clip) => moveTo ?? clip.frameAssetId ?? null;
+  const moved = (clip: Clip) => Boolean(moveTo && clip.frameAssetId !== moveTo);
+  const newScene = moveTo ? current.frameSpec?.scenes?.find((sc) => sc.frameId === moveTo) ?? null : null;
+  // In its new scene, someone other than the presenter speaks only if they're in that scene's frame.
+  const fitSpeaker = (clip: Clip, f: ClipFields): ClipFields =>
+    moved(clip) && newScene && f.speaker && !newScene.people.some((p) => p.position === f.speaker) ? { ...f, speaker: null } : f;
+
   const reset: Clip[] = [];
   for (const clip of fresh) {
-    let fields: ClipFields = {
+    let fields: ClipFields = fitSpeaker(clip, {
       ...clipFieldsOf(clip),
       ...(opts.line?.trim() ? { line: opts.line.trim().slice(0, 2000) } : {}),
       ...(typeof opts.cues === "string" ? { cues: opts.cues.slice(0, 2000) } : {}),
-    };
+      frameId: sceneOf(clip),
+    });
     // "What should change?" on one clip: Claude adjusts its line or cue first.
     const note = opts.note?.trim();
     if (note && fresh.length === 1) {
-      const instruction = `${note} (This clip already rendered on Kling; fix it with a targeted change to the line or a pronunciation cue, per the framework's redo pattern.)`;
+      const instruction = [
+        `${note} (This clip already rendered on Kling; fix it with a targeted change to the line or a pronunciation cue, per the framework's redo pattern.)`,
+        moved(clip) ? `It now plays in scene ${sceneNumber} instead of the scene it was in: keep it in scene ${sceneNumber} and make its action fit that scene's frame.` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
       const index = all.findIndex((c) => c.id === clip.id);
+      // A moved clip: Claude reads the script with it already in its new scene.
+      const seen = all.map((c) => (c.id === clip.id && moved(clip) ? { ...clipFieldsOf(c), frameId: moveTo, speaker: fields.speaker } : clipFieldsOf(c)));
       const ready = current.reaction ? await readySource(current) : null;
       if (ready && "error" in ready) throw new RemakeError(ready.error);
       const rewritten = ready
-        ? await rewriteReactionClip({ input: await reactionInputFor(current, ready.source), frame: current.frameSpec, clips: all.map(clipFieldsOf), index, instruction })
-        : await rewriteClip({ input: await scriptInputFor(current, "change"), frame: current.frameSpec, clips: all.map(clipFieldsOf), index, instruction });
-      // The prompt is built for the scene the clip is in now (Claude can't move it).
+        ? await rewriteReactionClip({ input: await reactionInputFor(current, ready.source), frame: current.frameSpec, clips: seen, index, instruction })
+        : await rewriteClip({ input: await scriptInputFor(current, "change"), frame: current.frameSpec, clips: seen, index, instruction });
+      // The prompt is built for the clip's scene (where it is now, or the one picked), whatever Claude says.
       // A clip on screen stays on its line (the edit shows it over the fixed take).
-      fields = { ...rewritten.clip, frameId: clip.frameAssetId ?? null, ...(clip.show ? { show: clip.show } : {}) };
+      fields = fitSpeaker(clip, { ...rewritten.clip, frameId: sceneOf(clip), ...(clip.show ? { show: clip.show } : {}) });
     }
     const [updated] = await db.update(creativeClips).set(resetColumns(current, clip, fields)).where(eq(creativeClips.id, clip.id)).returning();
     reset.push(updated);

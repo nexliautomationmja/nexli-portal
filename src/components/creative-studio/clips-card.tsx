@@ -12,6 +12,15 @@ import { AddClipButton, AddClipVideo } from "@/components/creative-studio/add-cl
 
 type Clip = ProjectDetail["clips"][number];
 
+/** A story scene a clip can be re-made in (`scripted` = the script describes it for Kling). */
+interface SceneChoice {
+  frameId: string;
+  number: number;
+  label: string;
+  url: string | null;
+  scripted: boolean;
+}
+
 const CLIP_PILL: Record<string, { label: string; tone: "neutral" | "blue" | "green" | "red" }> = {
   draft: { label: "Not sent", tone: "neutral" },
   queued: { label: "Queued", tone: "blue" },
@@ -186,6 +195,15 @@ export function ClipsCard({
   const cutsExist = detail.cuts.length > 0;
   const aspect = p.format === "vsl_16x9" ? "16 / 9" : "9 / 16";
   const numberClips = detail.clips.filter((c) => !c.upload && /\$|\d/.test(c.line)).map((c) => c.idx + 1);
+  // A story's scenes: a clip made in the wrong one can be re-made in another (reactions and clips on screen are one scene).
+  const scripted = new Set((p.frameSpec?.scenes ?? []).map((sc) => sc.frameId));
+  const sceneChoices: SceneChoice[] =
+    detail.story && !detail.reaction && detail.media?.mode !== "onscreen"
+      ? detail.scenes
+          .filter((sc) => sc.frameId)
+          .map((sc) => ({ frameId: sc.frameId as string, number: sc.number, label: sc.label, url: sc.url, scripted: scripted.has(sc.frameId as string) }))
+      : [];
+  const scenes = sceneChoices.length > 1 ? sceneChoices : [];
 
   return (
     <div className="space-y-4">
@@ -294,7 +312,21 @@ export function ClipsCard({
 
         <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">
           {detail.clips.map((c) => (
-            <ClipTile key={`${c.id}-${c.version}`} clip={c} aspect={aspect} projectId={p.id} title={p.title} canRedo={Boolean(kling?.connected)} onChange={onChange} onError={onError} />
+            <ClipTile
+              key={`${c.id}-${c.version}`}
+              clip={c}
+              aspect={aspect}
+              projectId={p.id}
+              title={p.title}
+              canRedo={Boolean(kling?.connected)}
+              scenes={scenes}
+              onChange={onChange}
+              onError={onError}
+              onReport={(text) => {
+                setReport([text, cutsExist ? "When it's done, a new auto-cut starts by itself." : ""].filter(Boolean).join(" "));
+                loadKling();
+              }}
+            />
           ))}
         </div>
 
@@ -318,24 +350,33 @@ function ClipTile({
   projectId,
   title,
   canRedo,
+  scenes,
   onChange,
   onError,
+  onReport,
 }: {
   clip: Clip;
   aspect: string;
   projectId: string;
   title: string;
   canRedo: boolean;
+  /** A story's scenes (empty = one scene, nothing to pick). */
+  scenes: SceneChoice[];
   onChange: (d: ProjectDetail) => void;
   onError: (msg: string) => void;
+  onReport: (text: string) => void;
 }) {
   const [fixing, setFixing] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // Re-make it in another scene (null = the scene it's in now).
+  const [sceneTo, setSceneTo] = useState<string | null>(null);
   const pill = CLIP_PILL[clip.status] ?? CLIP_PILL.draft;
   const own = clip.upload;
   const frameAspect = aspect === "16 / 9" ? 16 / 9 : 9 / 16;
   const offShape = Boolean(own?.aspect && Math.abs(own.aspect - frameAspect) > 0.05);
+  const scene = own ? undefined : scenes.find((sc) => sc.frameId === clip.frameId);
+  const target = sceneTo ? scenes.find((sc) => sc.frameId === sceneTo) : undefined;
 
   async function removeOwn() {
     if (!confirm(`Remove your video (clip ${clip.idx + 1})? The video is auto-cut again without it.`)) return;
@@ -355,13 +396,24 @@ function ClipTile({
   }
 
   async function redo() {
-    if (!confirm(`Redo clip ${clip.idx + 1}? About ${clip.durationS * CREDITS_PER_SECOND} credits. The current take is kept.`)) return;
+    const where = target ? ` in scene ${target.number}${target.label ? ` (${target.label})` : ""}` : "";
+    if (!confirm(`Redo clip ${clip.idx + 1}${where}? About ${clip.durationS * CREDITS_PER_SECOND} credits. The current take is kept.`)) return;
     setBusy(true);
-    const r = await send(api(`${projectId}/render`), "POST", { redo: { clipId: clip.id, note } });
+    const r = await send(api(`${projectId}/render`), "POST", { redo: { clipId: clip.id, note, ...(target ? { frameId: target.frameId } : {}) } });
     setBusy(false);
     if (r.ok) {
       onChange(r.data);
       setFixing(false);
+      const extra = r.data as unknown as { remakeNotes?: string; report?: { failed: number; message: string | null } };
+      const text = [
+        target ? `Clip ${clip.idx + 1} is being re-made in scene ${target.number}, from that scene's frame.` : "",
+        extra.report?.failed ? "Kling didn't take it: see the clip below." : "",
+        extra.report?.message ?? "",
+        extra.remakeNotes ?? "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      if (text) onReport(text);
     } else onError(r.error);
   }
 
@@ -393,6 +445,7 @@ function ClipTile({
           <Chip tone={pill.tone}>{pill.label}</Chip>
           {own && <Chip tone="blue">Your video</Chip>}
           {clip.outdated && <Chip tone="amber">Old frame</Chip>}
+          {scene && <Chip>Scene {scene.number}</Chip>}
         </span>
       </div>
       <div className="space-y-2 p-3">
@@ -447,15 +500,59 @@ function ClipTile({
         </div>
         {fixing && (
           <div className="space-y-2">
+            {scenes.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-semibold text-neutral-300">Made in the wrong scene? Tap the right one.</p>
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {scenes.map((sc) => {
+                    const now = sc.frameId === clip.frameId;
+                    const picked = sceneTo ? sc.frameId === sceneTo : now;
+                    return (
+                      <button
+                        key={sc.frameId}
+                        type="button"
+                        // A scene the script doesn't describe yet can't take clips (its Kling prompt would describe another scene).
+                        disabled={!sc.scripted || busy}
+                        onClick={() => setSceneTo(now ? null : sc.frameId)}
+                        aria-pressed={picked}
+                        aria-label={
+                          sc.scripted
+                            ? `${now ? "Keep clip " + (clip.idx + 1) + " in" : "Re-make clip " + (clip.idx + 1) + " in"} scene ${sc.number}${sc.label ? `, ${sc.label}` : ""}`
+                            : `Scene ${sc.number} isn't in the script yet`
+                        }
+                        title={sc.scripted ? `Scene ${sc.number}${sc.label ? ` · ${sc.label}` : ""}` : `Scene ${sc.number} isn't in the script yet`}
+                        className={`w-12 shrink-0 overflow-hidden rounded-lg border-2 text-center disabled:opacity-35 ${picked ? "border-blue-400" : "border-white/10 enabled:hover:border-white/30"}`}
+                      >
+                        {sc.url ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
+                          <img src={sc.url} alt="" className="w-full object-cover" style={{ aspectRatio: aspect }} />
+                        ) : (
+                          <span className="block w-full bg-white/5" style={{ aspectRatio: aspect }} />
+                        )}
+                        <span className="block py-0.5 text-[10px] font-bold text-white" style={NUM_FONT}>
+                          {sc.number}
+                          {now ? " · now" : ""}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {target && (
+                  <p className="text-[11px] leading-relaxed text-blue-200/90">
+                    Kling makes it from scene {target.number}&apos;s frame. The line stays as written; add a note below if the action should change to fit this scene.
+                  </p>
+                )}
+              </div>
+            )}
             <textarea
               rows={2}
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="What's wrong? Leave empty to redo as-is."
+              placeholder={target ? "Anything else to change? Optional." : "What's wrong? Leave empty to redo as-is."}
               className="lp-input resize-none text-xs"
             />
             <button type="button" onClick={redo} disabled={busy} className="min-h-10 w-full rounded-full bg-blue-600 py-1.5 text-xs font-bold text-white hover:bg-blue-500 disabled:opacity-50">
-              {busy ? "Sending…" : note.trim() ? "Fix and redo" : "Redo as-is"}
+              {busy ? "Sending…" : target ? `${note.trim() ? "Fix and redo" : "Redo"} in scene ${target.number}` : note.trim() ? "Fix and redo" : "Redo as-is"}
             </button>
           </div>
         )}
