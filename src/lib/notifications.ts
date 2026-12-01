@@ -69,6 +69,33 @@ const TYPE_CONFIG: Record<
   performance_statement: { emoji: "\u{1F4C8}", color: "#10B981" },
 };
 
+/** Where tapping the phone notification opens. */
+const PUSH_URL: Record<NotificationType, string> = {
+  invoice_paid: "/dashboard/invoices",
+  invoice_sent: "/dashboard/invoices",
+  setup_paid: "/dashboard/invoices",
+  monthly_paid: "/dashboard/invoices",
+  bank_transfer_sent: "/dashboard/invoices",
+  bank_transfer_review: "/dashboard/invoices",
+  autopay_failed: "/dashboard/invoices",
+  autopay_canceled: "/dashboard/invoices",
+  performance_statement: "/dashboard/invoices",
+  annual_term_ending: "/dashboard/engagements",
+  engagement_signed: "/dashboard/engagements",
+  esign_completed: "/dashboard/engagements",
+  new_lead: "/dashboard/pipeline",
+  portal_message: "/dashboard/portal-messages",
+  document_uploaded: "/dashboard/documents",
+  document_viewed: "/dashboard/documents",
+  tax_organizer_submitted: "/dashboard/tax-organizers",
+  onboarding_task_submitted: "/dashboard/onboarding",
+  onboarding_overdue: "/dashboard/onboarding",
+  survey_submitted: "/dashboard/client-tracker",
+  survey_low_score: "/dashboard/client-tracker",
+  weekly_update_due: "/dashboard/client-tracker",
+  portal_login: "/dashboard/clients",
+};
+
 export async function createNotification({
   userId,
   type,
@@ -87,6 +114,10 @@ export async function createNotification({
   } catch (err) {
     console.error("Notification email failed:", err);
   }
+
+  // And to his phone's lock screen (the Nexli home-screen app), unless he muted this kind. Never throws.
+  const { pushToAdmin } = await import("@/lib/phone-app/push");
+  await pushToAdmin(type, { title: `${TYPE_CONFIG[type].emoji} ${title}`, body: message, url: PUSH_URL[type], tag: type });
 
   return notif;
 }

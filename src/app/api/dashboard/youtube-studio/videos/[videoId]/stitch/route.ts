@@ -43,6 +43,15 @@ export async function POST(_req: NextRequest, { params }: Ctx) {
   const prev = video.stitch as StitchState | null;
   const keep = state.status === "failed" && prev?.status === "done" ? { ...prev, error: state.error } : state;
   await db.update(youtubeVideos).set({ stitch: keep as unknown as Record<string, unknown>, updatedAt: new Date() }).where(eq(youtubeVideos.id, video.id));
+  if (state.status === "done") {
+    const { sendPush } = await import("@/lib/phone-app/push");
+    await sendPush(video.ownerId, "youtube_joined", {
+      title: "▶️ Your YouTube video is joined",
+      body: `“${video.title}” is one MP4 now, ready to download.`,
+      url: `/dashboard/youtube-studio/${video.id}`,
+      tag: `yt-${video.id}`,
+    });
+  }
   const fresh = await loadVideo(access.ownerId, video.id);
   const view = await videoView(fresh!);
   return state.status === "failed" ? NextResponse.json({ ...view, error: state.error }, { status: 502 }) : NextResponse.json(view);

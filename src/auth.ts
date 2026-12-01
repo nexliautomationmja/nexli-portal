@@ -54,6 +54,65 @@ export class SubscriptionInactiveError extends CredentialsSignin {
   code = "subscription_inactive";
 }
 
+/**
+ * Everything after the credential check, shared by the password and Face ID
+ * (passkey) sign-ins: the Foundation subscription gate, the last-login stamp
+ * and the team-member mapping. Returns what NextAuth puts in the session.
+ */
+async function sessionUserFor(user: typeof users.$inferSelect) {
+  const tier = normalizeTier(user.tier);
+
+  // Foundation firms are gated on their Stripe subscription. Admin and
+  // legacy DRS clients are never blocked here.
+  if (
+    user.role === "client" &&
+    tier === "foundation" &&
+    !isSubscriptionActive(user.subscriptionStatus)
+  ) {
+    throw new SubscriptionInactiveError();
+  }
+
+  // Update last login timestamp
+  await db
+    .update(users)
+    .set({ lastLoginAt: new Date() })
+    .where(eq(users.id, user.id));
+
+  // Team member → sign into the owner's workspace as themselves.
+  let ownerId: string | null = null;
+  try {
+    const r = await db.execute(
+      sql`SELECT workspace_owner_id FROM users WHERE id = ${user.id} LIMIT 1`
+    );
+    const rows = (Array.isArray(r) ? r : (r as { rows?: unknown[] }).rows ?? []) as {
+      workspace_owner_id?: string | null;
+    }[];
+    ownerId = rows[0]?.workspace_owner_id ?? null;
+  } catch (err) {
+    console.error("[AUTH] workspace owner lookup failed:", err);
+  }
+  if (ownerId) {
+    const [owner] = await db.select().from(users).where(eq(users.id, ownerId)).limit(1);
+    if (!owner) return null;
+    return {
+      id: owner.id,
+      email: user.email,
+      name: user.name,
+      role: owner.role,
+      tier: normalizeTier(owner.tier),
+      memberId: user.id,
+    };
+  }
+
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    tier,
+  };
+}
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   trustHost: true,
   session: {
@@ -101,61 +160,42 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           );
           if (!passwordMatch) return null;
 
-          const tier = normalizeTier(user.tier);
-
-          // Foundation firms are gated on their Stripe subscription. Admin and
-          // legacy DRS clients are never blocked here.
-          if (
-            user.role === "client" &&
-            tier === "foundation" &&
-            !isSubscriptionActive(user.subscriptionStatus)
-          ) {
-            throw new SubscriptionInactiveError();
-          }
-
-          // Update last login timestamp
-          await db
-            .update(users)
-            .set({ lastLoginAt: new Date() })
-            .where(eq(users.id, user.id));
-
-          // Team member → sign into the owner's workspace as themselves.
-          let ownerId: string | null = null;
-          try {
-            const r = await db.execute(
-              sql`SELECT workspace_owner_id FROM users WHERE id = ${user.id} LIMIT 1`
-            );
-            const rows = (Array.isArray(r) ? r : (r as { rows?: unknown[] }).rows ?? []) as {
-              workspace_owner_id?: string | null;
-            }[];
-            ownerId = rows[0]?.workspace_owner_id ?? null;
-          } catch (err) {
-            console.error("[AUTH] workspace owner lookup failed:", err);
-          }
-          if (ownerId) {
-            const [owner] = await db.select().from(users).where(eq(users.id, ownerId)).limit(1);
-            if (!owner) return null;
-            return {
-              id: owner.id,
-              email: user.email,
-              name: user.name,
-              role: owner.role,
-              tier: normalizeTier(owner.tier),
-              memberId: user.id,
-            };
-          }
-
-          return {
-            id: user.id,
-            email: user.email,
-            name: user.name,
-            role: user.role,
-            tier,
-          };
+          return await sessionUserFor(user);
         } catch (err) {
           // Let NextAuth surface our typed sign-in errors (with their code).
           if (err instanceof CredentialsSignin) throw err;
           console.error("[AUTH] authorize error:", err);
+          return null;
+        }
+      },
+    }),
+    // Face ID sign-in on his phone (Dec 1 2026): a WebAuthn passkey checked in lib/phone-app/passkeys.ts.
+    Credentials({
+      id: "passkey",
+      name: "passkey",
+      credentials: {
+        response: { type: "text" },
+        challengeId: { type: "text" },
+      },
+      async authorize(credentials) {
+        try {
+          const response = credentials?.response;
+          const challengeId = credentials?.challengeId;
+          if (typeof response !== "string" || typeof challengeId !== "string") return null;
+          try {
+            await ensureCoreSchema();
+          } catch (err) {
+            console.error("[AUTH] schema bootstrap failed:", err);
+          }
+          const { verifyLogin } = await import("@/lib/phone-app/passkeys");
+          const userId = await verifyLogin(response, challengeId);
+          if (!userId) return null;
+          const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+          if (!user) return null;
+          return await sessionUserFor(user);
+        } catch (err) {
+          if (err instanceof CredentialsSignin) throw err;
+          console.error("[AUTH] passkey authorize error:", err);
           return null;
         }
       },

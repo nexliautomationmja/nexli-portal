@@ -1,8 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
+import { PASSKEY_FLAG } from "@/lib/phone-app/shared";
+
+/** Face ID sign-in shows on a device that set it up, and inside the home-screen app. */
+const noop = () => () => {};
+function faceIdOffered(): boolean {
+  try {
+    if (!browserSupportsWebAuthn()) return false;
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    return standalone || localStorage.getItem(PASSKEY_FLAG) === "1";
+  } catch {
+    return false;
+  }
+}
 
 const SUBSCRIPTION_INACTIVE_MESSAGE =
   "Your subscription is paused. Contact mail@nexli.net to reactivate.";
@@ -22,6 +36,30 @@ export function LoginForm({ initialErrorCode }: { initialErrorCode?: string | nu
     initialErrorCode ? messageForError(initialErrorCode) : ""
   );
   const [loading, setLoading] = useState(false);
+  const faceId = useSyncExternalStore(noop, faceIdOffered, () => false);
+
+  const signInWithFaceId = async () => {
+    setError("");
+    setLoading(true);
+    try {
+      const r = await fetch("/api/webauthn/options", { method: "POST" });
+      const o = await r.json().catch(() => null);
+      if (!r.ok || !o?.options) throw new Error(o?.error || "Face ID sign-in isn't available right now. Use your password.");
+      const response = await startAuthentication({ optionsJSON: o.options });
+      const result = await signIn("passkey", { response: JSON.stringify(response), challengeId: o.challengeId, redirect: false });
+      if (result?.error) {
+        setError(result.code === "subscription_inactive" ? SUBSCRIPTION_INACTIVE_MESSAGE : "Face ID didn't match a saved sign-in. Use your password.");
+        return;
+      }
+      router.push("/dashboard");
+      router.refresh();
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      setError(name === "NotAllowedError" ? "Face ID was canceled." : err instanceof Error && err.message ? err.message : "Face ID sign-in didn't work. Use your password.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,6 +162,22 @@ export function LoginForm({ initialErrorCode }: { initialErrorCode?: string | nu
           "Sign In"
         )}
       </button>
+
+      {faceId && (
+        <button
+          type="button"
+          onClick={() => void signInWithFaceId()}
+          disabled={loading}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border px-6 py-3.5 text-sm font-semibold transition-colors hover:bg-[var(--input-bg)] disabled:opacity-60"
+          style={{ borderColor: "var(--glass-border)", color: "var(--text-main)" }}
+        >
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2" />
+            <path d="M9 9v1M15 9v1M12 9v4h-1M9 16c1.7 1.3 4.3 1.3 6 0" />
+          </svg>
+          Sign in with Face ID
+        </button>
+      )}
     </form>
   );
 }

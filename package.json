@@ -22,6 +22,8 @@
     "@remotion/google-fonts": "4.0.540",
     "@remotion/lambda": "4.0.540",
     "@remotion/player": "4.0.540",
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.1.0",
     "@supabase/supabase-js": "^2.93.3",
     "bcryptjs": "^3.0.3",
     "drizzle-orm": "^0.45.1",
@@ -37,7 +39,8 @@
     "remotion": "4.0.540",
     "resend": "^6.9.3",
     "sharp": "^0.34.5",
-    "stripe": "^21.0.1"
+    "stripe": "^21.0.1",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@remotion/cli": "4.0.540",
@@ -46,10 +49,15 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/web-push": "^3.6.4",
     "drizzle-kit": "^0.31.8",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@simplewebauthn/server": "$@simplewebauthn/server",
+    "@simplewebauthn/browser": "$@simplewebauthn/browser"
   }
 }

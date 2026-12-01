@@ -12,6 +12,7 @@ import { AccountingConnections } from "@/components/dashboard/settings/accountin
 import { EmailLog } from "@/components/dashboard/settings/email-log";
 import { StripeConnectCard } from "@/components/dashboard/settings/stripe-connect-card";
 import { TeamCard } from "@/components/dashboard/settings/team-card";
+import { PhoneAppCard } from "@/components/dashboard/settings/phone-app-card";
 
 export default async function SettingsPage({
   searchParams,
@@ -93,6 +94,21 @@ export default async function SettingsPage({
         </h3>
         <PasswordForm />
       </GlassCard>
+
+      {/* The Nexli phone app: notifications + Face ID sign-in (only the Nexli admin) */}
+      {session.user.role === "admin" && !session.user.memberId && (
+        <div id="phone-app" className="scroll-mt-24">
+          <GlassCard>
+            <h3
+              className="text-sm font-semibold mb-5"
+              style={{ color: "var(--text-main)" }}
+            >
+              Phone app
+            </h3>
+            <PhoneAppCard />
+          </GlassCard>
+        </div>
+      )}
 
       {/* Team — only the workspace owner manages logins */}
       {session.user.role === "admin" && !session.user.memberId && (

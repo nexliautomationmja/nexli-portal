@@ -14,6 +14,7 @@ import { countUnread } from "@/lib/portal-messages";
 import { adsBadgeCount } from "@/lib/ads/badge";
 import { NotificationProvider } from "@/components/dashboard/notification-provider";
 import { UpgradeBanner } from "@/components/dashboard/upgrade-banner";
+import { PhoneAppNudge } from "@/components/dashboard/phone-app-nudge";
 import {
   BILLING_PAUSED_PATH,
   isAgencyRoute,
@@ -170,6 +171,7 @@ export default async function DashboardLayout({
         />
         <main className="sidebar-content relative px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[calc(4.25rem+env(safe-area-inset-top))] md:px-6 md:py-6 lg:px-8">
           {isFoundationClient && <UpgradeBanner />}
+          {isAdmin && !session.user.memberId && <PhoneAppNudge />}
           {children}
         </main>
       </NotificationProvider>

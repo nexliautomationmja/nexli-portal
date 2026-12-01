@@ -2,7 +2,7 @@ import { createWriteStream, promises as fs } from "fs";
 import path from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeAssets, creativeEdits, creativeProjects, isWaiting, type RenderSpecs } from "@/lib/creative-studio/tables";
 import { presignOutput, renderState } from "@/lib/creative-studio/remotion";
@@ -128,10 +128,21 @@ export async function pollEditRender(project: Project): Promise<void> {
         console.warn("[creative-studio] render kept on S3:", err instanceof Error ? err.message : err);
       }
     }
-    await db
+    const finished = await db
       .update(creativeEdits)
       .set({ status: "done", progress: 100, outputAssetId, outputKey: state.outKey, specs, updatedAt: new Date() })
-      .where(eq(creativeEdits.id, edit.id));
+      .where(and(eq(creativeEdits.id, edit.id), ne(creativeEdits.status, "done")))
+      .returning({ id: creativeEdits.id });
+    // His phone, once per render (a YouTube chapter waits for the whole video's join).
+    if (finished.length > 0 && !project.youtubeVideoId) {
+      const { sendPush } = await import("@/lib/phone-app/push");
+      await sendPush(project.ownerId, "creative_render", {
+        title: "✅ Your video is rendered",
+        body: `“${project.title}” is finished and ready to download.`,
+        url: `/dashboard/creative-studio/${project.id}`,
+        tag: `render-${project.id}`,
+      });
+    }
   } finally {
     await releasePoll(project.id).catch(() => {});
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});

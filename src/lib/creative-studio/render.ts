@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { getSupabase } from "@/lib/supabase";
 import {
@@ -319,7 +319,21 @@ async function pollClaimed(token: string, project: Project, budgetMs: number): P
   if (left === 0) {
     const all = await db.select({ status: creativeClips.status }).from(creativeClips).where(eq(creativeClips.projectId, project.id));
     if (all.length > 0 && all.every((c) => c.status === "done")) {
-      await db.update(creativeProjects).set({ status: "clips_ready", updatedAt: new Date() }).where(eq(creativeProjects.id, project.id));
+      const flipped = await db
+        .update(creativeProjects)
+        .set({ status: "clips_ready", updatedAt: new Date() })
+        .where(and(eq(creativeProjects.id, project.id), ne(creativeProjects.status, "clips_ready")))
+        .returning({ id: creativeProjects.id });
+      // His phone, once per video (a YouTube chapter waits for the whole video's join).
+      if (flipped.length > 0 && !project.youtubeVideoId) {
+        const { sendPush } = await import("@/lib/phone-app/push");
+        await sendPush(project.ownerId, "creative_clips", {
+          title: "🎬 Kling clips are ready",
+          body: `“${project.title}”: all ${all.length} clips are in. Open it to run the cut.`,
+          url: `/dashboard/creative-studio/${project.id}`,
+          tag: `clips-${project.id}`,
+        });
+      }
     }
   }
   return { rendering: Math.max(0, left), finished };
