@@ -222,7 +222,10 @@ async function noShowCandidates(calls: Call[], now: Date): Promise<Candidate[]> 
       await db.execute(sql`
         SELECT DISTINCT ON (l.ghl_contact_id) ${LEAD_COLS} FROM leads l
         WHERE l.ghl_contact_id IN (${sql.join(contacts.map((c) => sql`${c}`), sql`, `)})
-          AND l.booked_call_at >= ${LIBRARY_SINCE}
+          -- Only leads booked once the site was recording visits (its first event):
+          -- anyone booked earlier may have opened the library untracked.
+          AND EXISTS (SELECT 1 FROM library_events)
+          AND l.booked_call_at >= GREATEST(${LIBRARY_SINCE}::timestamptz, (SELECT min(created_at) FROM library_events))
           AND NOT EXISTS (
             SELECT 1 FROM library_progress p JOIN leads l2 ON l2.id = p.lead_id
             WHERE l2.ghl_contact_id = l.ghl_contact_id OR (l.email IS NOT NULL AND lower(l2.email) = lower(l.email))
