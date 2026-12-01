@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BookOpen, CheckCircle2, CircleHelp, MessageSquareText, PlayCircle } from "lucide-react";
-import { Chip, EmptyState, List, ListRow, MiniStat, Notice, Sheet, Skeleton, Surface, NUM_FONT, type Tone } from "@/components/rainmaker";
+import { Button, Chip, EmptyState, List, ListRow, MiniStat, Notice, Sheet, Skeleton, Surface, NUM_FONT, type Tone } from "@/components/rainmaker";
 import { eventText, type CallPrep, type LibraryDetail } from "@/lib/library/shared";
 import type { AlertsPreview } from "@/lib/library/alerts";
 import type { Lead } from "./pipeline-types";
@@ -197,6 +197,7 @@ const KIND_LABEL: Record<string, string> = {
   ready: "100% call prep",
   no_show: "Not opened, call soon",
   digest: "7 am digest",
+  test: "Test text",
 };
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
@@ -218,6 +219,20 @@ function recentTitle(r: AlertsPreview["recent"][number]) {
 /** Pipeline → "Library texts": how the alerts are set up, and what would be texted now. */
 export function LibraryTextsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [data, setData] = useState<{ preview: AlertsPreview | null; error: string | null } | null>(null);
+  const [reload, setReload] = useState(0);
+  const [test, setTest] = useState<{ busy: boolean; ok?: boolean; error?: string } | null>(null);
+
+  const sendTest = async () => {
+    setTest({ busy: true });
+    try {
+      const r = await fetch("/api/dashboard/library/test-text", { method: "POST" });
+      const d = await r.json().catch(() => null);
+      setTest({ busy: false, ok: Boolean(r.ok && d?.ok), error: r.ok ? undefined : d?.error || "Couldn't send the test text." });
+    } catch {
+      setTest({ busy: false, ok: false, error: "Couldn't reach the portal." });
+    }
+    setReload((n) => n + 1);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -233,7 +248,7 @@ export function LibraryTextsSheet({ open, onClose }: { open: boolean; onClose: (
     return () => {
       off = true;
     };
-  }, [open]);
+  }, [open, reload]);
 
   const p = data?.preview ?? null;
   return (
@@ -266,12 +281,26 @@ export function LibraryTextsSheet({ open, onClose }: { open: boolean; onClose: (
                   Quiet hours now: held for the 7 am digest
                 </Chip>
               )}
+              {p.siteTracking ? (
+                <Chip tone="green" size="xs">
+                  Site tracking: live
+                </Chip>
+              ) : (
+                <Chip tone="neutral" size="xs">
+                  Site tracking: not live yet
+                </Chip>
+              )}
               {p.fixture && (
                 <Chip tone="amber" size="xs">
                   Sample data · local dev server only
                 </Chip>
               )}
             </div>
+            {!p.siteTracking && (
+              <p className="text-xs text-neutral-400">
+                nexli.net hasn&apos;t started recording library visits yet, so there&apos;s nothing to text about until it does.
+              </p>
+            )}
             <p>
               Texts go to the GoHighLevel contact in <code className="text-cyan-200">LIBRARY_ALERT_CONTACT_ID</code>, from {p.fromNumber ? "LIBRARY_ALERT_FROM_NUMBER" : "your business number"}. Each alert goes out once per
               lead. 9 pm–7 am Eastern they wait for the 7 am digest.
@@ -282,6 +311,25 @@ export function LibraryTextsSheet({ open, onClose }: { open: boolean; onClose: (
                 {n}
               </p>
             ))}
+            <div className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-3">
+              <Button variant="secondary" size="sm" busy={Boolean(test?.busy)} disabled={!p.contactSet} onClick={sendTest}>
+                <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+                Send me a test text
+              </Button>
+              <span className="text-xs text-neutral-400">
+                {p.contactSet ? "One real text to your Nexli Alerts contact, even in dry run." : "Add LIBRARY_ALERT_CONTACT_ID in Vercel first."}
+              </span>
+            </div>
+            {test && !test.busy && test.ok && (
+              <Notice tone="success" title="Sent to GoHighLevel">
+                It should reach your phone within a minute. If it doesn&apos;t, open the Nexli Alerts contact&apos;s conversation in GoHighLevel to see the delivery error.
+              </Notice>
+            )}
+            {test && !test.busy && test.ok === false && (
+              <Notice tone="error" title="The test text didn't send">
+                {test.error}
+              </Notice>
+            )}
           </Surface>
 
           <div>

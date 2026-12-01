@@ -338,6 +338,37 @@ async function claimAndSend(key: string, kind: string, leadId: string | null, me
   return r.ok ? (r.dry ? "dry_run" : "sent") : "failed";
 }
 
+/**
+ * "Send me a test text" in Pipeline → Library texts: one REAL text to
+ * LIBRARY_ALERT_CONTACT_ID, even in dry run (that is the point: it proves GHL,
+ * the business number and his phone before alerts go live). Only on his tap,
+ * at most one a minute, and recorded like any alert so it shows in Recent texts.
+ */
+export async function sendTestText(): Promise<{ ok: boolean; error?: string }> {
+  if (fixturesOn()) return { ok: false, error: "This is the local dev server: the test text only works on the live portal." };
+  const contactId = process.env.LIBRARY_ALERT_CONTACT_ID;
+  if (!isGhlId(contactId)) return { ok: false, error: "Add LIBRARY_ALERT_CONTACT_ID in Vercel (and redeploy) first." };
+  await ensureLibraryAlertsTable();
+  const recent = rowsOf(await db.execute(sql`SELECT 1 FROM library_alerts WHERE kind = 'test' AND created_at > NOW() - interval '1 minute' LIMIT 1`));
+  if (recent.length) return { ok: false, error: "One test a minute. Give it a moment and try again." };
+  const key = `test:${Date.now()}`;
+  const message = plain("Nexli library alerts test: if you got this, library texts reach this phone. (Sent from Pipeline > Library texts.)");
+  const inserted = rowsOf(
+    await db.execute(sql`INSERT INTO library_alerts (key, kind, status, message) VALUES (${key}, 'test', 'sending', ${message}) ON CONFLICT (key) DO NOTHING RETURNING id`)
+  );
+  if (!inserted.length) return { ok: false, error: "One test a minute. Give it a moment and try again." };
+  try {
+    await sendSmsToContact(contactId, message, process.env.LIBRARY_ALERT_FROM_NUMBER?.trim() || null);
+    await record(key, true, false);
+    return { ok: true };
+  } catch (err) {
+    const error = err instanceof Error ? err.message.slice(0, 400) : "Send failed";
+    await record(key, false, false, error);
+    console.error("[library-alerts] test text failed:", error);
+    return { ok: false, error };
+  }
+}
+
 // ── The run ─────────────────────────────────────────────
 
 export interface RunResult {
@@ -449,6 +480,8 @@ export interface AlertsPreview {
   recent: RecentAlert[];
   /** When the cron's first set-up run started the alerts (null until then). */
   startedAt: string | null;
+  /** Whether the site's library tables exist yet (it records the visits). */
+  siteTracking: boolean;
   fixture: boolean;
   notes: string[];
 }
@@ -459,6 +492,14 @@ export interface RecentAlert {
   message: string | null;
   error: string | null;
   at: string;
+}
+
+/** The site creates library_progress / library_events when its tracking ships (read-only check). */
+async function siteTablesExist(): Promise<boolean> {
+  const [r] = rowsOf<{ ok: boolean }>(
+    await db.execute(sql`SELECT (to_regclass('library_progress') IS NOT NULL AND to_regclass('library_events') IS NOT NULL) AS ok`)
+  );
+  return Boolean(r?.ok);
 }
 
 export async function previewLibraryAlerts(now = new Date()): Promise<AlertsPreview> {
@@ -498,6 +539,7 @@ export async function previewLibraryAlerts(now = new Date()): Promise<AlertsPrev
         { kind: "digest", status: "skipped", message: null, error: null, at: new Date(now.getTime() - 3 * 3600_000).toISOString() },
       ],
       startedAt: new Date(now.getTime() - 3 * 3600_000).toISOString(),
+      siteTracking: true,
     };
   }
   const notes: string[] = [];
@@ -540,5 +582,6 @@ export async function previewLibraryAlerts(now = new Date()): Promise<AlertsPrev
     digest: await digestText(calls, held, now),
     recent,
     startedAt,
+    siteTracking: await siteTablesExist(),
   };
 }
