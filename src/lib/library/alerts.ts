@@ -445,8 +445,20 @@ export interface AlertsPreview {
   alerts: { kind: AlertKind; message: string }[];
   /** The 7 am digest as it would read now. */
   digest: string | null;
+  /** What already went out (or was logged in dry run, held, skipped), newest first. */
+  recent: RecentAlert[];
+  /** When the cron's first set-up run started the alerts (null until then). */
+  startedAt: string | null;
   fixture: boolean;
   notes: string[];
+}
+
+export interface RecentAlert {
+  kind: string;
+  status: string;
+  message: string | null;
+  error: string | null;
+  at: string;
 }
 
 export async function previewLibraryAlerts(now = new Date()): Promise<AlertsPreview> {
@@ -481,14 +493,22 @@ export async function previewLibraryAlerts(now = new Date()): Promise<AlertsPrev
           "- Dana Smith (Acme CPA) watched the price video.",
         ].join("\n")
       ),
+      recent: [
+        { kind: "first_open", status: "dry_run", message: plain(`Luis Ortega (Ortega & Co CPAs) just opened the library. Call ${call(5)}.`), error: null, at: new Date(now.getTime() - 40 * 60_000).toISOString() },
+        { kind: "digest", status: "skipped", message: null, error: null, at: new Date(now.getTime() - 3 * 3600_000).toISOString() },
+      ],
+      startedAt: new Date(now.getTime() - 3 * 3600_000).toISOString(),
     };
   }
   const notes: string[] = [];
   let baseline = new Date(now.getTime() - 24 * 3600_000);
+  let startedAt: string | null = null;
   try {
     const [b] = rowsOf<{ created_at: string }>(await db.execute(sql`SELECT created_at FROM library_alerts WHERE key = 'baseline'`));
-    if (b) baseline = new Date(b.created_at);
-    else notes.push("Alerts haven't started yet: this shows the last 24 hours.");
+    if (b) {
+      baseline = new Date(b.created_at);
+      startedAt = baseline.toISOString();
+    } else notes.push("Alerts haven't started yet: this shows the last 24 hours.");
   } catch (err) {
     if (!isMissingTable(err)) throw err;
     notes.push("Alerts haven't started yet: this shows the last 24 hours.");
@@ -502,8 +522,13 @@ export async function previewLibraryAlerts(now = new Date()): Promise<AlertsPrev
   const candidates = [...(await activityCandidates(baseline, calls, now)), ...(await noShowCandidates(calls, now))];
   const taken = await claimedKeys(candidates.map((c) => c.key));
   let held: string[] = [];
+  let recent: RecentAlert[] = [];
   try {
     held = rowsOf<{ message: string }>(await db.execute(sql`SELECT message FROM library_alerts WHERE status = 'held' ORDER BY created_at LIMIT 30`)).map((r) => r.message);
+    recent = rowsOf<{ kind: string; status: string; message: string | null; error: string | null; at: string }>(
+      await db.execute(sql`SELECT kind, status, message, error, COALESCE(sent_at, created_at) AS at FROM library_alerts
+        WHERE kind <> 'baseline' ORDER BY COALESCE(sent_at, created_at) DESC LIMIT 20`)
+    ).map((r) => ({ kind: r.kind, status: r.status, message: r.message, error: r.error, at: new Date(r.at).toISOString() }));
   } catch (err) {
     if (!isMissingTable(err)) throw err;
   }
@@ -513,5 +538,7 @@ export async function previewLibraryAlerts(now = new Date()): Promise<AlertsPrev
     notes,
     alerts: candidates.filter((c) => !taken.has(c.key)).map((c) => ({ kind: c.kind, message: plain(c.message) })),
     digest: await digestText(calls, held, now),
+    recent,
+    startedAt,
   };
 }

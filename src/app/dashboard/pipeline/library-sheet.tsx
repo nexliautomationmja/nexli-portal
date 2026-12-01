@@ -196,7 +196,24 @@ const KIND_LABEL: Record<string, string> = {
   price: "Price video",
   ready: "100% call prep",
   no_show: "Not opened, call soon",
+  digest: "7 am digest",
 };
+
+const STATUS: Record<string, { label: string; tone: Tone }> = {
+  sent: { label: "Texted", tone: "green" },
+  dry_run: { label: "Dry run: logged, not sent", tone: "amber" },
+  held: { label: "Held for the 7 am digest", tone: "violet" },
+  folded: { label: "Went out in the digest", tone: "violet" },
+  sending: { label: "Sending", tone: "blue" },
+  failed: { label: "Didn't send", tone: "red" },
+  skipped: { label: "Nothing to send", tone: "neutral" },
+};
+
+function recentTitle(r: AlertsPreview["recent"][number]) {
+  if (r.message) return r.message;
+  if (r.kind === "digest") return "No digest: no calls with booked leads that day.";
+  return KIND_LABEL[r.kind] ?? r.kind;
+}
 
 /** Pipeline → "Library texts": how the alerts are set up, and what would be texted now. */
 export function LibraryTextsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -259,12 +276,36 @@ export function LibraryTextsSheet({ open, onClose }: { open: boolean; onClose: (
               Texts go to the GoHighLevel contact in <code className="text-cyan-200">LIBRARY_ALERT_CONTACT_ID</code>, from {p.fromNumber ? "LIBRARY_ALERT_FROM_NUMBER" : "your business number"}. Each alert goes out once per
               lead. 9 pm–7 am Eastern they wait for the 7 am digest.
             </p>
+            {p.startedAt && <p className="text-xs text-neutral-400">Checking every 5 minutes since {when(p.startedAt)}.</p>}
             {p.notes.map((n) => (
               <p key={n} className="text-xs text-neutral-400">
                 {n}
               </p>
             ))}
           </Surface>
+
+          <div>
+            <h3 className="mb-2 text-sm font-bold text-white">Recent texts</h3>
+            {p.recent.length ? (
+              <List>
+                {p.recent.map((r, i) => {
+                  const s = STATUS[r.status] ?? { label: r.status, tone: "neutral" as Tone };
+                  return (
+                    <ListRow
+                      key={`${r.at}-${i}`}
+                      icon={<MessageSquareText className="h-4 w-4" aria-hidden="true" />}
+                      tone={s.tone}
+                      title={recentTitle(r)}
+                      sub={[s.label, KIND_LABEL[r.kind] ?? r.kind, r.error].filter(Boolean).join(" · ")}
+                      right={<span className="text-xs text-neutral-400">{when(r.at)}</span>}
+                    />
+                  );
+                })}
+              </List>
+            ) : (
+              <p className="text-sm text-neutral-400">{p.startedAt ? "None yet." : "None yet: alerts start on the first run after the settings are in Vercel."}</p>
+            )}
+          </div>
 
           <div>
             <h3 className="mb-2 text-sm font-bold text-white">What would text you now{p.alerts.length ? ` (${p.alerts.length})` : ""}</h3>
