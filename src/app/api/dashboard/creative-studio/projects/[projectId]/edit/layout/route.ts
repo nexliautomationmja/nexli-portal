@@ -4,7 +4,7 @@ import { creativeEdits } from "@/lib/creative-studio/tables";
 import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio/access";
 import { projectDetail } from "@/lib/creative-studio/service";
 import { latestEdit } from "@/lib/creative-studio/edit-service";
-import type { EditLayout, MediaLayout, MovableSlot, PipSize } from "@/remotion/types";
+import type { Anchor, EditLayout, LadderRung, MediaLayout, MovableSlot, PipSize } from "@/remotion/types";
 import { cleanBox } from "@/remotion/media-box";
 
 type Ctx = { params: Promise<{ projectId: string }> };
@@ -21,8 +21,9 @@ const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
  * a missing slot = the style's default spot. A reaction video's corner
  * video also takes { pip: { size, captions } }; clips on screen take
  * { media: [{ index, layout, box?, fit? }] } (how that cue shows; a 9:16
- * window also takes where it sits and how big, and fill or fit). Saved as a new version (no
- * Claude call), so "Undo last change" puts the old spots back.
+ * window also takes where it sits and how big, and fill or fit). Ladder pills and tags take
+ * { rungs: [{ pillAt, tagAt }] } in rung order (null = back over the person). Saved as a new
+ * version (no Claude call), so "Undo last change" puts the old spots back.
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
   const access = await requireStudioAdmin();
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     layout?: Record<string, unknown>;
     pip?: { size?: unknown; captions?: unknown };
     media?: { index?: unknown; layout?: unknown; box?: unknown; fit?: unknown }[];
+    rungs?: { pillAt?: unknown; tagAt?: unknown }[];
   } | null;
   const edit = await latestEdit(project.id);
   if (!edit) return NextResponse.json({ error: "Pick a style first" }, { status: 400 });
@@ -44,7 +46,29 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (!v || typeof v.x !== "number" || typeof v.y !== "number" || !Number.isFinite(v.x) || !Number.isFinite(v.y)) continue;
     layout[slot] = { x: r4(Math.min(1, Math.max(0, v.x))), y: r4(Math.min(1, Math.max(0, v.y))) };
   }
-  const moved = SLOTS.filter((s) => JSON.stringify(layout[s]) !== JSON.stringify(edit.props.overlays.layout?.[s]));
+  const moved: string[] = SLOTS.filter((s) => JSON.stringify(layout[s]) !== JSON.stringify(edit.props.overlays.layout?.[s]));
+  // Ladder pills and tags, each placed on its own.
+  const anchor = (v: unknown): Anchor | undefined => {
+    const a = v as { x?: unknown; y?: unknown } | null;
+    if (!a || typeof a.x !== "number" || typeof a.y !== "number" || !Number.isFinite(a.x) || !Number.isFinite(a.y)) return undefined;
+    return { x: r4(Math.min(1, Math.max(0, a.x))), y: r4(Math.min(1, Math.max(0, a.y))) };
+  };
+  let rungs = edit.props.overlays.rungs;
+  if (Array.isArray(body?.rungs) && body.rungs.length === rungs.length) {
+    rungs = rungs.map((r, i) => {
+      const next: LadderRung = { ...r };
+      delete next.pillAt;
+      delete next.tagAt;
+      const pillAt = anchor(body.rungs![i]?.pillAt);
+      const tagAt = anchor(body.rungs![i]?.tagAt);
+      if (pillAt) next.pillAt = pillAt;
+      if (tagAt) next.tagAt = tagAt;
+      const where = r.position.toLowerCase();
+      if (JSON.stringify(pillAt) !== JSON.stringify(r.pillAt)) moved.push(`${where} pill`);
+      if (JSON.stringify(tagAt) !== JSON.stringify(r.tagAt)) moved.push(`${where} tag`);
+      return next;
+    });
+  }
   // The corner video's size and captions (a reaction video only).
   let pip = edit.props.pip;
   const pipChanges: string[] = [];
@@ -94,7 +118,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     version: edit.version + 1,
     style: edit.style,
     finalCutAssetId: edit.finalCutAssetId,
-    props: { ...edit.props, overlays: Object.keys(layout).length ? { ...rest, layout } : rest, ...(pip ? { pip } : {}), ...(media ? { media } : {}) },
+    props: { ...edit.props, overlays: { ...(Object.keys(layout).length ? { ...rest, layout } : rest), rungs }, ...(pip ? { pip } : {}), ...(media ? { media } : {}) },
     notes,
     note: null,
   });

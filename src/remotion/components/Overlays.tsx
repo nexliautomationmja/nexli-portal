@@ -168,8 +168,20 @@ const RUNG_X: Record<number, Record<LadderRung["position"], number>> = {
   3: { LEFT: 0.2, CENTER: 0.5, RIGHT: 0.8 },
 };
 
-/** Ladder: a price/outcome pill and a client-type tag over each person. */
+/** A pill or tag placed by hand: centred on its spot. */
+const centredOn = (at: Anchor, width: number, height: number): React.CSSProperties => ({
+  position: "absolute",
+  left: at.x * width,
+  top: at.y * height,
+  transform: "translate(-50%, -50%)",
+});
+
+/**
+ * Ladder: a price/outcome pill and a client-type tag over each person (or
+ * where they were placed by hand). A pill or tag taken off (empty) isn't drawn.
+ */
 export const LadderRungs: React.FC<{ rungs: LadderRung[]; width: number }> = ({ rungs, width }) => {
+  const { height } = useVideoConfig();
   const count = rungs.length >= 3 ? 3 : 2;
   return (
     <>
@@ -179,16 +191,20 @@ export const LadderRungs: React.FC<{ rungs: LadderRung[]; width: number }> = ({ 
         const tagBg = pick(r.tagColors?.bg);
         return (
           <React.Fragment key={`${r.position}-${i}`}>
-            <Pop start={r.start + i * 0.12} end={r.end} style={{ position: "absolute", top: FB_SAFE_TOP + 150, left: x, transform: "translateX(-50%)" }}>
+            {r.pill && (
+            <Pop start={r.start + i * 0.12} end={r.end} style={r.pillAt ? centredOn(r.pillAt, width, height) : { position: "absolute", top: FB_SAFE_TOP + 150, left: x, transform: "translateX(-50%)" }}>
               <div style={{ padding: "10px 22px", borderRadius: 999, background: pillBg ?? BRAND.panel, border: pillBg ? "2px solid transparent" : "2px solid rgba(34,197,94,0.55)", color: pick(r.pillColors?.text) ?? BRAND.money, fontFamily: OUTFIT, fontWeight: 800, fontSize: 44, whiteSpace: "nowrap", boxShadow: "0 10px 30px rgba(0,0,0,.4)" }}>
                 {r.pill}
               </div>
             </Pop>
-            <Pop start={r.start + 0.3 + i * 0.12} end={r.end} style={{ position: "absolute", top: 820, left: x, transform: "translateX(-50%)" }}>
+            )}
+            {r.tag && (
+            <Pop start={r.start + 0.3 + i * 0.12} end={r.end} style={r.tagAt ? centredOn(r.tagAt, width, height) : { position: "absolute", top: 820, left: x, transform: "translateX(-50%)" }}>
               <div style={{ padding: "8px 16px", borderRadius: 10, background: tagBg ?? "#ffffff", color: pick(r.tagColors?.text) ?? "#0a0e1e", fontFamily: OUTFIT, fontWeight: 800, fontSize: 26, textTransform: "uppercase", textAlign: "center", lineHeight: 1.05, maxWidth: 300 }}>
                 {r.tag}
               </div>
             </Pop>
+            )}
           </React.Fragment>
         );
       })}

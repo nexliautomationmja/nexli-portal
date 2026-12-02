@@ -262,14 +262,23 @@ export function defaultColors(o: EditOverlays, t: TextTarget): Required<BoxColor
   }
 }
 
-/** Hand-picked colours and icons off the overlays (what Claude sees stays exactly as before they existed). */
+/** Hand-picked colours, icons and pill/tag spots off the overlays (what Claude sees stays exactly as before they existed). */
 export function withoutDecor(o: EditOverlays): EditOverlays {
   const strip = <T extends object>(x: T): T => {
-    const { colors: _c, pillColors: _p, tagColors: _t, fx: _f, ...rest } = x as T & { colors?: unknown; pillColors?: unknown; tagColors?: unknown; fx?: unknown };
+    const { colors: _c, pillColors: _p, tagColors: _t, fx: _f, pillAt: _pa, tagAt: _ta, ...rest } = x as T & {
+      colors?: unknown;
+      pillColors?: unknown;
+      tagColors?: unknown;
+      fx?: unknown;
+      pillAt?: unknown;
+      tagAt?: unknown;
+    };
     void _c;
     void _p;
     void _t;
     void _f;
+    void _pa;
+    void _ta;
     return rest as T;
   };
   return {
@@ -320,6 +329,9 @@ export function carryDecor(prev: EditOverlays, next: EditOverlays, byIndex: bool
         ...r,
         ...(hasColors(was?.pillColors) ? { pillColors: was.pillColors } : {}),
         ...(hasColors(was?.tagColors) ? { tagColors: was.tagColors } : {}),
+        // Placed by hand (✥ Move things): stays put.
+        ...(was?.pillAt ? { pillAt: was.pillAt } : {}),
+        ...(was?.tagAt ? { tagAt: was.tagAt } : {}),
       };
     }),
   };
@@ -377,5 +389,74 @@ export function setFx(o: EditOverlays, t: TextTarget, fx: IconFx | null): EditOv
       return { ...o, cards: o.cards.map((x, i) => (i === t.index ? put(x) : x)) };
     case "rung":
       return null;
+  }
+}
+
+// ---------- Taking an element off (🗑 on the edit card) ----------
+
+/** Anything in the "On screen" list that can be taken off: a text box, or a zoom. */
+export type RemoveTarget = TextTarget | { slot: "zoom"; index: number };
+
+export function parseRemoveTarget(v: unknown): RemoveTarget | null {
+  const x = v as { slot?: unknown; index?: unknown } | null;
+  if (x?.slot === "zoom" && typeof x.index === "number" && Number.isInteger(x.index) && x.index >= 0) return { slot: "zoom", index: x.index };
+  return parseTarget(v);
+}
+
+/**
+ * A copy of the overlays without that element (null if it isn't there).
+ * A card goes with its second line (its second line alone can go too). A
+ * ladder pill or tag goes on its own; when both are gone the person's rung goes.
+ */
+export function removeElement(o: EditOverlays, t: RemoveTarget): EditOverlays | null {
+  switch (t.slot) {
+    case "title":
+    case "qualifier":
+    case "cta":
+      return o[t.slot] ? { ...o, [t.slot]: null } : null;
+    case "sticker":
+      return o.stickers[t.index] ? { ...o, stickers: o.stickers.filter((_, i) => i !== t.index) } : null;
+    case "card": {
+      const c = o.cards[t.index];
+      if (!c) return null;
+      if (t.field === "sub") return c.sub ? { ...o, cards: o.cards.map((x, i) => (i === t.index ? { ...x, sub: null } : x)) } : null;
+      return { ...o, cards: o.cards.filter((_, i) => i !== t.index) };
+    }
+    case "rung": {
+      const r = o.rungs[t.index];
+      if (!r || !r[t.field]) return null;
+      const other = t.field === "pill" ? r.tag : r.pill;
+      if (!other) return { ...o, rungs: o.rungs.filter((_, i) => i !== t.index) };
+      return { ...o, rungs: o.rungs.map((x, i) => (i === t.index ? { ...x, [t.field]: "" } : x)) };
+    }
+    case "zoom": {
+      const zooms = o.zooms ?? [];
+      return zooms[t.index] ? { ...o, zooms: zooms.filter((_, i) => i !== t.index) } : null;
+    }
+  }
+}
+
+/** "the title", "sticker 2 “…”", "the left pill “$250K”": for the version's note. */
+export function removedLabel(o: EditOverlays, t: RemoveTarget): string {
+  const quote = (s: string) => `“${s.length > 40 ? `${s.slice(0, 39)}…` : s}”`;
+  switch (t.slot) {
+    case "title":
+    case "qualifier":
+    case "cta":
+      return `the ${t.slot === "cta" ? "CTA" : t.slot}${o[t.slot] ? ` ${quote(o[t.slot]!.text)}` : ""}`;
+    case "sticker":
+      return `sticker ${t.index + 1}${o.stickers[t.index] ? ` ${quote(o.stickers[t.index].text)}` : ""}`;
+    case "card": {
+      const c = o.cards[t.index];
+      return t.field === "sub" ? `card ${t.index + 1}'s second line${c?.sub ? ` ${quote(c.sub)}` : ""}` : `card ${t.index + 1}${c ? ` ${quote(c.text)}` : ""}`;
+    }
+    case "rung": {
+      const r = o.rungs[t.index];
+      return `the ${r ? `${r.position.toLowerCase()} ` : ""}${t.field}${r?.[t.field] ? ` ${quote(r[t.field])}` : ""}`;
+    }
+    case "zoom": {
+      const z = o.zooms?.[t.index];
+      return z ? `the zoom at ${z.start.toFixed(1)}s` : "a zoom";
+    }
   }
 }

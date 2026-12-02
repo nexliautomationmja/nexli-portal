@@ -62,6 +62,9 @@ export interface LadderRung {
   end: number;
   /** Optional horizontal nudge in px (absence = the default slot). */
   nudgeX?: number;
+  /** Placed by hand (✥ Move things): where the pill's / tag's centre sits. Absence = over the person, as before. */
+  pillAt?: Anchor;
+  tagAt?: Anchor;
   /** Hand-picked colours for the pill and the tag. Absence = the rulebook's. */
   pillColors?: BoxColors;
   tagColors?: BoxColors;
@@ -87,7 +90,7 @@ export interface Anchor {
   y: number;
 }
 
-/** What can be moved by tapping on the preview (ladder rungs stay over their person). */
+/** What can be moved by tapping on the preview (ladder pills and tags are placed one by one: LadderRung.pillAt / tagAt). */
 export type MovableSlot = "title" | "qualifier" | "cta" | "captions" | "stickers" | "cards" | "pip";
 
 export type EditLayout = Partial<Record<MovableSlot, Anchor>>;

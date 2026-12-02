@@ -3,7 +3,25 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectDetail } from "@/lib/creative-studio/service";
-import { ICON_KINDS, SIZE_MAX, SIZE_MIN, type BoxColors, type IconFx, type CaptionStyle, type EditLayout, type EditOverlays, type EditProps, type EditStyle, type MediaBox, type MediaLayout, type MovableSlot, type PipSize, type SizeSlot } from "@/remotion/types";
+import {
+  ICON_KINDS,
+  SIZE_MAX,
+  SIZE_MIN,
+  type Anchor,
+  type BoxColors,
+  type IconFx,
+  type CaptionStyle,
+  type EditLayout,
+  type EditOverlays,
+  type EditProps,
+  type EditStyle,
+  type LadderRung,
+  type MediaBox,
+  type MediaLayout,
+  type MovableSlot,
+  type PipSize,
+  type SizeSlot,
+} from "@/remotion/types";
 import { cleanBox, windowRect, WINDOW_MAX_H, WINDOW_MIN_H } from "@/remotion/media-box";
 import { EDIT_STYLES, STYLE_LABEL, suggestedStyle } from "@/lib/creative-studio/edit-styles";
 import {
@@ -19,6 +37,7 @@ import {
   slotClashes,
   textLimit,
   windowOf,
+  type RemoveTarget,
   type TextTarget,
 } from "@/lib/creative-studio/edit-text";
 import { BoxColorPicker } from "@/components/creative-studio/box-colors";
@@ -80,6 +99,47 @@ const LOOK_OPTIONS: { label: string; key: keyof CaptionStyle; values: { v: Capti
   { label: "Font", key: "font", values: [{ v: "outfit", label: "Outfit" }, { v: "jakarta", label: "Jakarta" }] },
 ];
 const LOOK_DEFAULT: Required<CaptionStyle> = { perLine: 3, scale: 1, case: "caps", highlight: "gradient", box: false, font: "outfit" };
+
+/** What ✥ Move things places: a slot, or one ladder pill or tag (by its rung's index). */
+type MoveKey = MovableSlot | `pill:${number}` | `tag:${number}`;
+/** Each rung's hand-placed pill and tag, in rung order. */
+type RungSpots = { pillAt?: Anchor; tagAt?: Anchor }[];
+type Spots = { layout: EditLayout; rungs: RungSpots };
+
+const rungOf = (k: MoveKey) => {
+  const m = /^(pill|tag):(\d+)$/.exec(k);
+  return m ? { at: (m[1] === "pill" ? "pillAt" : "tagAt") as "pillAt" | "tagAt", index: Number(m[2]) } : null;
+};
+/** Where that element was placed by hand (undefined = its default spot). */
+function spotOf(m: Spots, k: MoveKey): Anchor | undefined {
+  const r = rungOf(k);
+  return r ? m.rungs[r.index]?.[r.at] : m.layout[k as MovableSlot];
+}
+/** Place that element (or, with no spot, put it back). */
+function withSpot<T extends Spots>(m: T, k: MoveKey, at: Anchor | undefined): T {
+  const r = rungOf(k);
+  if (r) {
+    const rungs = m.rungs.map((x, i) => {
+      if (i !== r.index) return x;
+      const next = { ...x };
+      if (at) next[r.at] = at;
+      else delete next[r.at];
+      return next;
+    });
+    return { ...m, rungs };
+  }
+  const layout = { ...m.layout };
+  if (at) layout[k as MovableSlot] = at;
+  else delete layout[k as MovableSlot];
+  return { ...m, layout };
+}
+/** A rung with the spots being placed (live on the preview). */
+function placeRung(r: LadderRung, s: RungSpots[number] | undefined): LadderRung {
+  const { pillAt: _p, tagAt: _t, ...rest } = r;
+  void _p;
+  void _t;
+  return { ...rest, ...(s?.pillAt ? { pillAt: s.pillAt } : {}), ...(s?.tagAt ? { tagAt: s.tagAt } : {}) };
+}
 
 /** The size a text element shares (every sticker one size, every card one size); pills and tags have none. */
 function sizeSlotOf(t: TextTarget): SizeSlot | null {
@@ -157,7 +217,7 @@ export function EditCard({
   const [busy, setBusy] = useState<{ label: string; detail?: string } | null>(null);
   const [seek, setSeek] = useState<{ t: number; n: number; still?: boolean } | null>(null);
   // Move mode: tap or drag on the preview to place the picked element (a reaction video's corner video also has a size and captions).
-  const [moving, setMoving] = useState<{ slot: MovableSlot; layout: EditLayout; pip?: { size: PipSize; captions: boolean } } | null>(null);
+  const [moving, setMoving] = useState<{ slot: MoveKey; layout: EditLayout; rungs: RungSpots; pip?: { size: PipSize; captions: boolean } } | null>(null);
   const dragging = useRef(false);
   // Sizing a clip's 9:16 window: drag it on the preview, resize from its corner or the slider.
   const [cueDraft, setCueDraft] = useState<{ index: number; box: MediaBox; fit: "fill" | "fit" } | null>(null);
@@ -268,20 +328,24 @@ export function EditCard({
   const elements = useMemo(() => {
     const o = latest?.props?.overlays;
     if (!o) return [];
-    const rows: { label: string; text: string; start: number; end: number; target?: TextTarget }[] = [];
-    if (o.title) rows.push({ label: "Title", ...o.title, target: { slot: "title" } });
+    // target = ✎ (words, colours, timing); remove = 🗑 (take it off the edit).
+    const rows: { label: string; text: string; start: number; end: number; target?: TextTarget; remove: RemoveTarget }[] = [];
+    const text = (label: string, x: { text: string; start: number; end: number }, target: TextTarget) =>
+      rows.push({ label, text: x.text, start: x.start, end: x.end, target, remove: target });
+    if (o.title) text("Title", o.title, { slot: "title" });
     o.rungs.forEach((r, i) => {
       const where = r.position.toLowerCase();
-      rows.push({ label: `Pill · ${where}`, text: r.pill, start: r.start, end: r.end, target: { slot: "rung", index: i, field: "pill" } });
-      rows.push({ label: `Tag · ${where}`, text: r.tag, start: r.start, end: r.end, target: { slot: "rung", index: i, field: "tag" } });
+      // A pill or tag taken off is empty (not drawn).
+      if (r.pill) text(`Pill · ${where}`, { text: r.pill, start: r.start, end: r.end }, { slot: "rung", index: i, field: "pill" });
+      if (r.tag) text(`Tag · ${where}`, { text: r.tag, start: r.start, end: r.end }, { slot: "rung", index: i, field: "tag" });
     });
-    if (o.qualifier) rows.push({ label: "Qualifier", ...o.qualifier, target: { slot: "qualifier" } });
-    if (o.cta) rows.push({ label: "CTA", ...o.cta, target: { slot: "cta" } });
-    (o.zooms ?? []).forEach((z) => rows.push({ label: "Zoom", text: `Punch in to ${z.scale}×`, start: z.start, end: z.end }));
-    o.stickers.forEach((s, i) => rows.push({ label: `Sticker ${i + 1}`, ...s, target: { slot: "sticker", index: i } }));
+    if (o.qualifier) text("Qualifier", o.qualifier, { slot: "qualifier" });
+    if (o.cta) text("CTA", o.cta, { slot: "cta" });
+    (o.zooms ?? []).forEach((z, i) => rows.push({ label: "Zoom", text: `Punch in to ${z.scale}×`, start: z.start, end: z.end, remove: { slot: "zoom", index: i } }));
+    o.stickers.forEach((s, i) => text(`Sticker ${i + 1}`, s, { slot: "sticker", index: i }));
     o.cards.forEach((c, i) => {
-      rows.push({ label: `Card ${i + 1} · ${c.kind}`, text: c.text, start: c.start, end: c.end, target: { slot: "card", index: i, field: "text" } });
-      if (c.sub) rows.push({ label: `Card ${i + 1} · line 2`, text: c.sub, start: c.start, end: c.end, target: { slot: "card", index: i, field: "sub" } });
+      text(`Card ${i + 1} · ${c.kind}`, c, { slot: "card", index: i, field: "text" });
+      if (c.sub) text(`Card ${i + 1} · line 2`, { text: c.sub, start: c.start, end: c.end }, { slot: "card", index: i, field: "sub" });
     });
     return rows.sort((a, b) => a.start - b.start);
   }, [latest]);
@@ -292,8 +356,15 @@ export function EditCard({
     const words = latest?.props?.words ?? [];
     if (!latest || !o) return [];
     const at = (x: { start: number; end: number }) => Math.min(x.start + 0.6, x.end);
-    const list: { slot: MovableSlot; label: string; t: number }[] = [];
+    const list: { slot: MoveKey; label: string; t: number }[] = [];
     if (o.title) list.push({ slot: "title", label: "Title", t: at(o.title) });
+    // Ladder pills and tags, one by one (only where the style draws them).
+    if (latest.style === "ladder" || (latest.style === "custom" && vertical))
+      o.rungs.forEach((r, i) => {
+        const where = r.position.toLowerCase();
+        if (r.pill) list.push({ slot: `pill:${i}`, label: `Pill · ${where}`, t: at(r) });
+        if (r.tag) list.push({ slot: `tag:${i}`, label: `Tag · ${where}`, t: at(r) });
+      });
     if (o.qualifier) list.push({ slot: "qualifier", label: "Qualifier", t: at(o.qualifier) });
     if (o.cta) list.push({ slot: "cta", label: "CTA", t: at(o.cta) });
     if (latest.style !== "pov" && o.captions !== false && words.length) list.push({ slot: "captions", label: "Captions", t: words[0].start + 0.15 });
@@ -302,7 +373,7 @@ export function EditCard({
     const pip = latest.props?.pip;
     if (pip) list.push({ slot: "pip", label: "Corner video", t: (pip.windows[0]?.start ?? 0) + 0.5 });
     return list;
-  }, [latest]);
+  }, [latest, vertical]);
 
   // Captions by hand: the look (draft while the panel is open) and retyping one line.
   const [captionDraft, setCaptionDraft] = useState<CaptionStyle | null>(null);
@@ -404,11 +475,12 @@ export function EditCard({
     setMoving({
       slot: first.slot,
       layout: { ...(latest.props.overlays.layout ?? {}) },
+      rungs: latest.props.overlays.rungs.map((r) => ({ ...(r.pillAt ? { pillAt: r.pillAt } : {}), ...(r.tagAt ? { tagAt: r.tagAt } : {}) })),
       ...(pip ? { pip: { size: pip.size ?? "m", captions: pip.captions !== false } } : {}),
     });
     still(first.t);
   }
-  function pick(slot: MovableSlot) {
+  function pick(slot: MoveKey) {
     setMoving((m) => (m ? { ...m, slot } : m));
     const item = movable.find((x) => x.slot === slot);
     if (item) still(item.t);
@@ -419,15 +491,10 @@ export function EditCard({
     const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
     if (Math.abs(x - 0.5) < 0.03) x = 0.5; // snap to centre
     const spot = { x: Math.round(x * 10_000) / 10_000, y: Math.round(y * 10_000) / 10_000 };
-    setMoving((m) => (m ? { ...m, layout: { ...m.layout, [m.slot]: spot } } : m));
+    setMoving((m) => (m ? withSpot(m, m.slot, spot) : m));
   }
   function resetSlot() {
-    setMoving((m) => {
-      if (!m) return m;
-      const layout = { ...m.layout };
-      delete layout[m.slot];
-      return { ...m, layout };
-    });
+    setMoving((m) => (m ? withSpot(m, m.slot, undefined) : m));
   }
   /** How one clip on screen shows, and a window's spot, size and fit (a new version; the spots placed by hand stay). */
   async function saveCue(index: number, change: { layout?: MediaLayout; box?: MediaBox; fit?: "fill" | "fit" }) {
@@ -488,7 +555,11 @@ export function EditCard({
   async function saveLayout() {
     if (!moving) return;
     setBusy({ label: "Saving where everything sits…" });
-    const r = await send(api(`${p.id}/edit/layout`), "POST", { layout: moving.layout, ...(moving.pip ? { pip: moving.pip } : {}) });
+    const r = await send(api(`${p.id}/edit/layout`), "POST", {
+      layout: moving.layout,
+      rungs: moving.rungs.map((x) => ({ pillAt: x.pillAt ?? null, tagAt: x.tagAt ?? null })),
+      ...(moving.pip ? { pip: moving.pip } : {}),
+    });
     setBusy(null);
     if (r.ok) {
       setMoving(null);
@@ -601,6 +672,15 @@ export function EditCard({
       onError(err instanceof Error ? err.message : "Getting versions failed");
     }
   }
+  /** 🗑: take one element off the edit (a new version, so Undo brings it back). */
+  async function removeEl(target: RemoveTarget, label: string) {
+    setEditing(null);
+    setBusy({ label: `Taking the ${label.toLowerCase()} off…` });
+    const r = await send(api(`${p.id}/edit/remove`), "POST", { target });
+    setBusy(null);
+    if (r.ok) onChange(r.data);
+    else onError(r.error);
+  }
   async function applyText(text: string) {
     if (!editing) return;
     setBusy({ label: "Saving the new text…" });
@@ -614,7 +694,11 @@ export function EditCard({
 
   const withLayout =
     props && moving
-      ? { ...props, overlays: { ...props.overlays, layout: moving.layout }, ...(props.pip && moving.pip ? { pip: { ...props.pip, ...moving.pip } } : {}) }
+      ? {
+          ...props,
+          overlays: { ...props.overlays, layout: moving.layout, rungs: props.overlays.rungs.map((r, i) => placeRung(r, moving.rungs[i])) },
+          ...(props.pip && moving.pip ? { pip: { ...props.pip, ...moving.pip } } : {}),
+        }
       : props;
   const D = latest?.durationS ?? 0;
   // The draft window: whole video, or the typed From/To when it's readable and at least 0.5 s.
@@ -717,7 +801,7 @@ export function EditCard({
     draftWindow && savedWindow && (Math.abs(draftWindow.start - savedWindow.start) > 0.01 || Math.abs(draftWindow.end - savedWindow.end) > 0.01)
   );
   const clashes = editing && draftWindow && latest?.props ? slotClashes(latest.props.overlays, editing.target, draftWindow.start, draftWindow.end) : [];
-  const spot = moving ? moving.layout[moving.slot] : undefined;
+  const spot = moving ? spotOf(moving, moving.slot) : undefined;
   // Vertical Feed-safe band (rulebook): 285–1248 of 1920.
   const BAND_TOP = 285 / 1920;
   const BAND_BOTTOM = 1248 / 1920;
@@ -1029,9 +1113,9 @@ export function EditCard({
                       )}
                       {spot?.x === 0.5 && <div className="absolute inset-y-0 left-1/2 border-l border-dashed border-cyan-300/60" />}
                       {movable
-                        .filter((m) => moving.layout[m.slot])
+                        .filter((m) => spotOf(moving, m.slot))
                         .map((m) => {
-                          const at = moving.layout[m.slot]!;
+                          const at = spotOf(moving, m.slot)!;
                           const active = m.slot === moving.slot;
                           return (
                             <div
@@ -1080,7 +1164,7 @@ export function EditCard({
                         }`}
                       >
                         {m.label}
-                        {moving.layout[m.slot] ? <span className="ml-1 text-cyan-300">•</span> : null}
+                        {spotOf(moving, m.slot) ? <span className="ml-1 text-cyan-300">•</span> : null}
                       </button>
                     ))}
                   </div>
@@ -1452,7 +1536,7 @@ export function EditCard({
             {elements.length > 0 && (
               <div className="mt-4 space-y-1.5">
                 <p className="text-[10px] font-black uppercase tracking-[0.16em] text-neutral-400">
-                  On screen <span className="normal-case tracking-normal text-neutral-600">· ✎ to change the words, colors, icons or when it shows</span>
+                  On screen <span className="normal-case tracking-normal text-neutral-600">· ✎ to change the words, colors, icons or when it shows · 🗑 to take it off</span>
                 </p>
                 {elements.map((el, i) => {
                   const open = Boolean(editing && el.target && sameTarget(editing.target, el.target));
@@ -1480,6 +1564,18 @@ export function EditCard({
                             title="Change the words, colors, icons or when it shows"
                           >
                             ✎
+                          </button>
+                        )}
+                        {!rendering && (
+                          <button
+                            type="button"
+                            onClick={() => void removeEl(el.remove, el.label)}
+                            disabled={Boolean(busy) || Boolean(moving)}
+                            className="mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-neutral-500 hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-40 sm:mr-1.5 sm:h-7 sm:w-7 sm:rounded-md"
+                            aria-label={`Take the ${el.label.toLowerCase()} off`}
+                            title="Take it off the video (Undo last change brings it back)"
+                          >
+                            <SvgIcon d={SP.trash} size={14} />
                           </button>
                         )}
                       </div>
