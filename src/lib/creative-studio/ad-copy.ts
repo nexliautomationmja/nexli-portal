@@ -16,12 +16,21 @@ const VARIANTS = 4;
 export const CTA_BUTTONS = ["Book Now", "Learn More", "Apply Now", "Get Quote", "Contact Us", "Sign Up"] as const;
 export type CtaButton = (typeof CTA_BUTTONS)[number];
 
+/** One card of a carousel ad: its own headline and description (Meta shows them under each photo). */
+export interface CarouselCard {
+  headline: string;
+  description: string;
+}
+
 export interface AdCopy {
   primaryTexts: string[];
+  /** A carousel's headlines are its cards' (in card order), so lists and exports read them like any ad's. */
   headlines: string[];
   description: string;
   cta: CtaButton;
   notes: string;
+  /** Set for a carousel ad: one per photo, in card order. */
+  cards?: CarouselCard[];
 }
 
 /** One saved version of the copy (with the change request that produced it). */
@@ -32,16 +41,27 @@ export function normalizeCopy(raw: unknown): AdCopyVersion {
   const r = (raw ?? {}) as Record<string, unknown>;
   const list = (many: unknown, one: unknown) =>
     Array.isArray(many) ? many.filter((x): x is string => typeof x === "string" && Boolean(x.trim())) : typeof one === "string" && one.trim() ? [one] : [];
+  const cards = Array.isArray(r.cards) ? r.cards.map(cardOf) : null;
   return {
     primaryTexts: list(r.primaryTexts, r.primaryText),
-    headlines: list(r.headlines, r.headline),
+    headlines: cards ? cards.map((c) => c.headline) : list(r.headlines, r.headline),
     description: typeof r.description === "string" ? r.description : "",
     cta: CTA_BUTTONS.includes(r.cta as CtaButton) ? (r.cta as CtaButton) : "Book Now",
     notes: typeof r.notes === "string" ? r.notes : "",
+    ...(cards ? { cards } : {}),
     version: typeof r.version === "number" ? r.version : 1,
     note: typeof r.note === "string" ? r.note : null,
   };
 }
+
+function cardOf(raw: unknown): CarouselCard {
+  const c = (raw ?? {}) as Record<string, unknown>;
+  return { headline: typeof c.headline === "string" ? c.headline : "", description: typeof c.description === "string" ? c.description : "" };
+}
+
+/** Meta's carousel: 2 to 10 cards. */
+export const CAROUSEL_MIN = 2;
+export const CAROUSEL_MAX = 10;
 
 /** The framework section that starts at `start` (a heading prefix) up to the next "## ". */
 function section(start: string): string {
@@ -87,6 +107,15 @@ notes: one or two plain sentences for the user: the angles you chose and anythin
 
 On a revision you get the current copy and the user's note: change only what the note asks for (across all versions unless it names one) and keep the rest.`;
 
+/** Added to the prompt for a carousel ad only. */
+const CAROUSEL_RULES = `
+
+# This ad is a carousel
+The user dropped in a carousel: several photos the reader swipes through, attached in card order (card 1 first). The primary text sits above all the cards; each card has its own headline and description under its photo. So instead of the headlines and description above, write cards:
+- primaryTexts: the same ${VARIANTS} versions in the same style, written for the whole carousel. The hook makes them want to swipe, and one line may point them to swipe (→).
+- cards: exactly one per photo, in the same order. headline: 20–32 characters, what that card shows or promises, so the cards read as one story from the first to the last. description: 18 characters or fewer, or empty when it adds nothing.
+- Read the text on each photo and don't just repeat it: the card headline adds to it.`;
+
 const SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -95,6 +124,26 @@ const SCHEMA = {
     primaryTexts: { type: "array", items: { type: "string" } },
     headlines: { type: "array", items: { type: "string" } },
     description: { type: "string" },
+    cta: { type: "string", enum: [...CTA_BUTTONS] },
+    notes: { type: "string" },
+  },
+} as const;
+
+const CAROUSEL_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["primaryTexts", "cards", "cta", "notes"],
+  properties: {
+    primaryTexts: { type: "array", items: { type: "string" } },
+    cards: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["headline", "description"],
+        properties: { headline: { type: "string" }, description: { type: "string" } },
+      },
+    },
     cta: { type: "string", enum: [...CTA_BUTTONS] },
     notes: { type: "string" },
   },
@@ -113,8 +162,8 @@ export interface CopyContext {
   images?: { mediaType: "image/jpeg" | "image/png"; data: string }[];
   /** What the user wants pushed (offer, audience…). */
   note?: string;
-  /** What was dropped in, when it isn't a studio video. */
-  media?: "video" | "image";
+  /** What was dropped in, when it isn't a studio video (a carousel: its photos are the images, in card order). */
+  media?: "video" | "image" | "carousel";
   /** Set in a client firm's studio: the copy sells the firm, never Nexli. */
   firm?: { name: string; brief: string };
 }
@@ -129,6 +178,9 @@ function contextText(c: CopyContext): string {
       ? `The user dropped in a video. ${c.images?.length ?? 0} frames from it are attached, in order.\nWhat's said in it (transcript):\n${c.transcript?.trim() || "(no speech found)"}`
       : "",
     c.media === "image" ? "The user dropped in an image (attached). Read any text on it and what it shows." : "",
+    c.media === "carousel"
+      ? `The user dropped in a carousel ad: ${c.images?.length ?? 0} photos, attached in card order (card 1 first). Read any text on each one and what it shows.`
+      : "",
     c.note ? `What the user wants this copy to push: ${c.note}` : "",
   ]
     .filter(Boolean)
@@ -136,25 +188,28 @@ function contextText(c: CopyContext): string {
 }
 
 
-/** Nexli: the prompt above, exactly. A client firm: about the firm, without Nexli's offer facts. */
-export function adCopySystem(firm?: CopyContext["firm"]): string {
-  if (!firm) return SYSTEM;
+/** Nexli: the prompt above, exactly. A client firm: about the firm, without Nexli's offer facts. A carousel adds its card rules. */
+export function adCopySystem(firm?: CopyContext["firm"], carousel = false): string {
+  const extra = carousel ? CAROUSEL_RULES : "";
+  if (!firm) return SYSTEM + extra;
   return (
     SYSTEM.replace(NEXLI_INTRO, () => `for ${firm.name}, one of Nexli's client firms (Nexli makes the firm's ads; the copy sells the firm).`).replace(
       `${section("## 9. Current Nexli offer facts")}\n\n`,
       ""
-    ) + firm.brief
+    ) +
+    extra +
+    firm.brief
   );
 }
 
-async function callClaude(content: Anthropic.ContentBlockParam[], firm?: CopyContext["firm"]): Promise<AdCopy> {
+async function callClaude(content: Anthropic.ContentBlockParam[], firm?: CopyContext["firm"], carousel = false): Promise<AdCopy> {
   const client = new Anthropic({ timeout: 200_000, maxRetries: 1 });
   const params = {
     model: MODEL,
     max_tokens: 8000,
-    system: adCopySystem(firm),
+    system: adCopySystem(firm, carousel),
     messages: [{ role: "user", content }],
-    output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
+    output_config: { effort: "medium", format: { type: "json_schema", schema: carousel ? CAROUSEL_SCHEMA : SCHEMA } },
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
   } as unknown as Parameters<typeof client.beta.messages.stream>[0];
@@ -166,7 +221,9 @@ async function callClaude(content: Anthropic.ContentBlockParam[], firm?: CopyCon
     .map((b) => b.text)
     .join("");
   try {
-    return JSON.parse(text) as AdCopy;
+    const out = JSON.parse(text) as AdCopy;
+    // A carousel's headlines are its cards'.
+    return carousel ? { ...out, cards: Array.isArray(out.cards) ? out.cards.map(cardOf) : [], headlines: [], description: "" } : out;
   } catch {
     throw new Error("Claude returned unreadable copy. Please try again.");
   }
@@ -175,11 +232,19 @@ async function callClaude(content: Anthropic.ContentBlockParam[], firm?: CopyCon
 const EMOJI = /\p{Extended_Pictographic}/gu;
 export const wordCount = (s: string) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}$]/u.test(w)).length;
 
-/** Shape problems worth one retry, per primary text: length, spacing, emoji count, hook length. */
-export function problems(c: AdCopy): string[] {
+/** Shape problems worth one retry, per primary text: length, spacing, emoji count, hook length (and a carousel's cards). */
+export function problems(c: AdCopy, cardCount = 0): string[] {
   const out: string[] = [];
   if (c.primaryTexts.length < VARIANTS) out.push(`Write ${VARIANTS} primary texts (got ${c.primaryTexts.length}).`);
-  if (c.headlines.length < VARIANTS) out.push(`Write ${VARIANTS} headlines (got ${c.headlines.length}).`);
+  if (cardCount) {
+    const cards = c.cards ?? [];
+    if (cards.length !== cardCount) out.push(`Write exactly ${cardCount} cards, one per photo in order (got ${cards.length}).`);
+    cards.forEach((k, i) => {
+      if (!k.headline.trim()) out.push(`Card ${i + 1} has no headline.`);
+      if (k.headline.length > 40) out.push(`Card ${i + 1}'s headline is ${k.headline.length} characters; keep it to 20–32.`);
+      if (k.description.length > 25) out.push(`Card ${i + 1}'s description is ${k.description.length} characters; keep it to 18 or fewer.`);
+    });
+  } else if (c.headlines.length < VARIANTS) out.push(`Write ${VARIANTS} headlines (got ${c.headlines.length}).`);
   c.primaryTexts.forEach((t, i) => {
     const n = `Primary text ${i + 1}`;
     const words = wordCount(t);
@@ -191,9 +256,10 @@ export function problems(c: AdCopy): string[] {
     if (emojis > 8) out.push(`${n} has ${emojis} emojis; keep it to 3–6.`);
     if ((t.split("\n")[0] ?? "").length > 140) out.push(`${n}: the first line runs past Meta's "See more" cut; shorten the hook.`);
   });
-  c.headlines.forEach((h, i) => {
-    if (h.length > 45) out.push(`Headline ${i + 1} is ${h.length} characters; keep it to 27–40.`);
-  });
+  if (!cardCount)
+    c.headlines.forEach((h, i) => {
+      if (h.length > 45) out.push(`Headline ${i + 1} is ${h.length} characters; keep it to 27–40.`);
+    });
   return out;
 }
 
@@ -209,7 +275,21 @@ function uniq(list: string[]): string[] {
   });
 }
 
-export function clean(c: AdCopy): AdCopy {
+export function clean(c: AdCopy, cardCount = 0): AdCopy {
+  if (cardCount) {
+    // Never de-duplicated: each card belongs to its photo.
+    const cards = (Array.isArray(c.cards) ? c.cards : [])
+      .slice(0, cardCount)
+      .map((k) => ({ headline: tidy(k.headline ?? "").trim().slice(0, 60), description: tidy(k.description ?? "").trim().slice(0, 40) }));
+    return {
+      primaryTexts: uniq((Array.isArray(c.primaryTexts) ? c.primaryTexts : []).map((t) => tidy(t).replace(/\n{3,}/g, "\n\n").trim())).slice(0, VARIANTS),
+      headlines: cards.map((k) => k.headline),
+      description: "",
+      cta: CTA_BUTTONS.includes(c.cta) ? c.cta : "Book Now",
+      notes: (c.notes ?? "").trim(),
+      cards,
+    };
+  }
   return {
     primaryTexts: uniq((Array.isArray(c.primaryTexts) ? c.primaryTexts : []).map((t) => tidy(t).replace(/\n{3,}/g, "\n\n").trim())).slice(0, VARIANTS),
     headlines: uniq((Array.isArray(c.headlines) ? c.headlines : []).map((h) => tidy(h).trim().slice(0, 60))).slice(0, VARIANTS),
@@ -220,37 +300,58 @@ export function clean(c: AdCopy): AdCopy {
 }
 
 function blocks(ctx: CopyContext, text: string): Anthropic.ContentBlockParam[] {
-  const imgs: Anthropic.ContentBlockParam[] = (ctx.images ?? []).slice(0, 8).map((im) => ({
+  const imgs: Anthropic.ContentBlockParam[] = (ctx.images ?? []).slice(0, ctx.media === "carousel" ? CAROUSEL_MAX : 8).map((im) => ({
     type: "image",
     source: { type: "base64", media_type: im.mediaType, data: im.data },
   }));
   return [...imgs, { type: "text", text }];
 }
 
+/** How many cards a carousel has (0 = not a carousel). */
+const cardsIn = (ctx: CopyContext) => (ctx.media === "carousel" ? Math.min(CAROUSEL_MAX, ctx.images?.length ?? 0) : 0);
+
+/** The draft as Claude sees it again (a carousel: its cards, not the mirrored headlines). */
+const draftOf = (c: AdCopy) =>
+  c.cards ? { primaryTexts: c.primaryTexts, cards: c.cards, cta: c.cta } : { primaryTexts: c.primaryTexts, headlines: c.headlines, description: c.description, cta: c.cta };
+
 async function write(ctx: CopyContext, ask: string): Promise<AdCopy> {
+  const cards = cardsIn(ctx);
   const prompt = `${contextText(ctx)}\n\n${ask}`;
-  let copy = clean(await callClaude(blocks(ctx, prompt), ctx.firm));
-  const issues = problems(copy);
+  let copy = clean(await callClaude(blocks(ctx, prompt), ctx.firm, cards > 0), cards);
+  const issues = problems(copy, cards);
   if (issues.length) {
     copy = clean(
       await callClaude(
-        blocks(ctx, `${prompt}\n\nYour previous draft:\n${JSON.stringify(copy)}\n\nFix these and return the full copy:\n- ${issues.join("\n- ")}`),
-        ctx.firm
-      )
+        blocks(ctx, `${prompt}\n\nYour previous draft:\n${JSON.stringify(draftOf(copy))}\n\nFix these and return the full copy:\n- ${issues.join("\n- ")}`),
+        ctx.firm,
+        cards > 0
+      ),
+      cards
     );
   }
   if (copy.primaryTexts.length === 0 || copy.headlines.length === 0) throw new Error("Claude didn't return usable copy. Please try again.");
+  if (cards && copy.cards) {
+    // Short of a card or two after the retry: the missing ones get empty text to fill in by hand.
+    while (copy.cards.length < cards) copy.cards.push({ headline: "", description: "" });
+    copy.headlines = copy.cards.map((k) => k.headline);
+  }
   return copy;
 }
 
 export function writeAdCopy(ctx: CopyContext): Promise<AdCopy> {
-  return write(ctx, `Write the Meta ad copy for this ad: ${VARIANTS} primary texts and ${VARIANTS} headlines.`);
+  const cards = cardsIn(ctx);
+  return write(
+    ctx,
+    cards
+      ? `Write the Meta ad copy for this carousel: ${VARIANTS} primary texts and ${cards} cards (a headline and description for each photo, in order).`
+      : `Write the Meta ad copy for this ad: ${VARIANTS} primary texts and ${VARIANTS} headlines.`
+  );
 }
 
 export function reviseAdCopy(ctx: CopyContext, current: AdCopy, note: string): Promise<AdCopy> {
-  const { primaryTexts, headlines, description, cta } = current;
+  const cards = cardsIn(ctx);
   return write(
     ctx,
-    `Current copy:\n${JSON.stringify({ primaryTexts, headlines, description, cta })}\n\nThe user's requested change: ${note}\n\nReturn the full copy (${VARIANTS} primary texts, ${VARIANTS} headlines) with only that change made.`
+    `Current copy:\n${JSON.stringify(cards ? { ...draftOf(current), cards: current.cards ?? [] } : draftOf(current))}\n\nThe user's requested change: ${note}\n\nReturn the full copy (${VARIANTS} primary texts, ${cards ? `${cards} cards` : `${VARIANTS} headlines`}) with only that change made.`
   );
 }

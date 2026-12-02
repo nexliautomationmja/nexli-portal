@@ -36,6 +36,12 @@ export interface CopyJobMeta {
    */
   prepared?: boolean;
   audioPath?: string | null;
+  /**
+   * A carousel ad: its photos in card order (2–10). storagePath is the first
+   * card's; the copy is one primary text for all of them and a headline and
+   * description per card.
+   */
+  cards?: { path: string; mime: string; filename: string }[];
   versions?: AdCopyVersion[];
 }
 
@@ -70,7 +76,7 @@ export async function loadJob(ownerId: string, jobId: string): Promise<Asset | n
 /** What the browser shows for a job (signed URLs, normalized versions). */
 export async function jobViews(jobs: Asset[]) {
   const signed = await signPaths(
-    jobs.flatMap((j) => [j.storagePath, metaOf(j).framePaths?.[0]]),
+    jobs.flatMap((j) => [j.storagePath, metaOf(j).framePaths?.[0], ...(metaOf(j).cards ?? []).map((c) => c.path)]),
     6 * 3600
   );
   return jobs.map((j) => {
@@ -81,6 +87,8 @@ export async function jobViews(jobs: Asset[]) {
       id: j.id,
       filename: m.filename ?? "upload",
       media,
+      /** A carousel's photos, in card order (null for a single video or image). */
+      cards: m.cards?.length ? m.cards.map((c) => ({ url: signed.get(c.path) ?? null, filename: c.filename })) : null,
       mime: j.mime,
       mediaUrl,
       /** What the feed preview can show: the video, or (for a big prepared video) its first still. */
@@ -130,6 +138,10 @@ export async function copyContextFor(job: Asset, ownerId: string): Promise<CopyC
   // A client studio's copy sells the firm, never Nexli.
   const firm = namedFirm(await studioById(ownerId, job.studioId));
 
+  if (m.cards?.length) {
+    const images = await Promise.all(m.cards.map(async (c) => ({ mediaType: "image/jpeg" as const, data: await toB64(await readStorage(c.path)) })));
+    return { media: "carousel", note: m.note || undefined, images, firm };
+  }
   if (media === "image") {
     return { media, note: m.note || undefined, images: [{ mediaType: "image/jpeg", data: await toB64(await readStorage(job.storagePath)) }], firm };
   }

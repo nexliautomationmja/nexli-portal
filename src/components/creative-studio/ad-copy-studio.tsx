@@ -13,6 +13,7 @@ import { prepareVideo, WHOLE_UPLOAD_LIMIT } from "@/components/creative-studio/a
 import { inStudioQs } from "@/components/creative-studio/client";
 import { StudioSwitch } from "@/components/creative-studio/home";
 import type { StudioView } from "@/lib/creative-studio/studios";
+import { CAROUSEL_MAX, CAROUSEL_MIN } from "@/lib/creative-studio/ad-copy";
 
 const BASE = "/api/dashboard/creative-studio/ad-copy";
 const ACCEPT = ["video/mp4", "video/quicktime", "image/png", "image/jpeg", "image/webp"];
@@ -42,6 +43,8 @@ interface Item {
   status: Status;
   error?: string;
   jobId?: string;
+  /** Set on photos grouped into one carousel ad (its cards are in queue order). */
+  carousel?: string;
 }
 
 const STATUS: Record<Status, { label: (kind: "video" | "image") => string; tone: "neutral" | "blue" | "green" | "red" | "amber" }> = {
@@ -58,8 +61,10 @@ type Open = { type: "job"; id: string } | { type: "group"; id: string } | null;
 /**
  * Meta Ad Copy: drop one creative or up to 20 (videos and images). Each one
  * is listened to (Scribe) and watched (6 stills) or read, then Claude writes
- * 4 primary texts and 4 headlines. A batch gets one results card with a CSV
- * export; past jobs stay below to reopen.
+ * 4 primary texts and 4 headlines. Photos can be grouped into a carousel
+ * (2–10, tapped in card order): one ad, so one set of primary texts and a
+ * headline and description per card. A batch gets one results card with a
+ * CSV export; past jobs stay below to reopen.
  */
 export function AdCopyStudio({ studio }: { studio: StudioView }) {
   // The list and new uploads belong to this studio; a job's own routes don't need it.
@@ -77,6 +82,8 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
   const [copiedAll, setCopiedAll] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const groupRef = useRef<string | null>(null);
+  /** Picking photos for a new carousel: their keys in the order tapped (card order). */
+  const [picking, setPicking] = useState<string[] | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,17 +119,72 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
     setItems((cur) => {
       const it = cur.find((x) => x.key === key);
       if (it) URL.revokeObjectURL(it.url);
-      return cur.filter((x) => x.key !== key);
+      const rest = cur.filter((x) => x.key !== key);
+      // A carousel left with one photo isn't a carousel any more.
+      return it?.carousel && rest.filter((x) => x.carousel === it.carousel).length < CAROUSEL_MIN ? rest.map((x) => (x.carousel === it.carousel ? { ...x, carousel: undefined } : x)) : rest;
     });
+    setPicking((cur) => cur && cur.filter((k) => k !== key));
   }
   const patch = (key: string, p: Partial<Item>) => setItems((cur) => cur.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  const patchAll = (keys: string[], p: Partial<Item>) => setItems((cur) => cur.map((x) => (keys.includes(x.key) ? { ...x, ...p } : x)));
+
+  /** A photo that can go into a new carousel: an image, not in one already, not uploaded yet. */
+  const pickable = (it: Item) => it.kind === "image" && !it.carousel && !it.jobId;
+  function togglePick(key: string) {
+    setPicking((cur) => {
+      if (!cur) return cur;
+      if (cur.includes(key)) return cur.filter((k) => k !== key);
+      return cur.length >= CAROUSEL_MAX ? cur : [...cur, key];
+    });
+  }
+  /** Group the picked photos into one carousel, in the order they were tapped (kept together in the queue). */
+  function makeCarousel(keys: string[]) {
+    if (keys.length < CAROUSEL_MIN || keys.length > CAROUSEL_MAX) return;
+    const id = crypto.randomUUID();
+    setItems((cur) => {
+      const picked = keys.map((k) => cur.find((x) => x.key === k)).filter((x): x is Item => Boolean(x));
+      const at = Math.min(...picked.map((x) => cur.indexOf(x)));
+      const rest = cur.filter((x) => !keys.includes(x.key));
+      const before = cur.slice(0, at).filter((x) => !keys.includes(x.key)).length;
+      return [...rest.slice(0, before), ...picked.map((x) => ({ ...x, carousel: id })), ...rest.slice(before)];
+    });
+    setPicking(null);
+  }
+  const splitCarousel = (id: string) => setItems((cur) => cur.map((x) => (x.carousel === id ? { ...x, carousel: undefined } : x)));
+  /** Move a card one place left or right inside its carousel. */
+  function moveCard(key: string, by: -1 | 1) {
+    setItems((cur) => {
+      const i = cur.findIndex((x) => x.key === key);
+      const j = i + by;
+      if (i < 0 || j < 0 || j >= cur.length || !cur[i].carousel || cur[j].carousel !== cur[i].carousel) return cur;
+      const next = [...cur];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+  }
+
+  /** The ads in the queue: each video or photo on its own, each carousel as one (its photos in card order). */
+  function unitsOf(list: Item[], all: Item[]): Item[][] {
+    const out: Item[][] = [];
+    const seen = new Set<string>();
+    for (const it of list) {
+      if (!it.carousel) out.push([it]);
+      else if (!seen.has(it.carousel)) {
+        seen.add(it.carousel);
+        out.push(all.filter((x) => x.carousel === it.carousel));
+      }
+    }
+    return out;
+  }
 
   function upsert(job: CopyJobView) {
     setJobs((list) => [job, ...(list ?? []).filter((j) => j.id !== job.id)]);
   }
 
-  /** Upload (once) and write the copy for one creative. Returns its job id, or null if it failed. */
-  async function runItem(it: Item, group: string | null, index: number): Promise<string | null> {
+  /** Upload (once) and write the copy for one ad: a creative, or a carousel's photos. Returns its job id, or null if it failed. */
+  async function runItem(unit: Item[], group: string | null, index: number): Promise<string | null> {
+    const it = unit[0];
+    const keys = unit.map((x) => x.key);
     try {
       let jobId = it.jobId;
       if (!jobId) {
@@ -133,7 +195,12 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
         };
         const common = { action: "register", mime: it.file.type, filename: it.file.name, note, ...(group ? { group, groupIndex: index } : {}) };
         let reg: { id: string };
-        if (it.kind === "video" && it.file.size > WHOLE_UPLOAD_LIMIT) {
+        if (it.carousel) {
+          // One ad: every photo uploaded, registered together in card order.
+          patchAll(keys, { status: "uploading", error: undefined });
+          const cards = await Promise.all(unit.map(async (x) => ({ path: await put(x.file, x.file.type), mime: x.file.type, filename: x.file.name })));
+          reg = await call<{ id: string }>(listUrl, "POST", { ...common, filename: `${unit.length}-photo carousel · ${it.file.name}`, path: cards[0].path, cards });
+        } else if (it.kind === "video" && it.file.size > WHOLE_UPLOAD_LIMIT) {
           // Too big for the storage upload limit: send only the stills and the soundtrack.
           patch(it.key, { status: "preparing", error: undefined });
           const { frames, audio } = await prepareVideo(it.file);
@@ -147,35 +214,37 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
           reg = await call<{ id: string }>(listUrl, "POST", { ...common, path: await put(it.file, it.file.type) });
         }
         jobId = reg.id;
-        patch(it.key, { jobId });
+        patchAll(keys, { jobId });
       }
-      patch(it.key, { status: "working" });
+      patchAll(keys, { status: "working" });
       const { job } = await call<{ job: CopyJobView }>(`${BASE}/${jobId}`, "POST", {});
       upsert(job);
-      patch(it.key, { status: "done" });
+      patchAll(keys, { status: "done" });
       return job.id;
     } catch (err) {
-      patch(it.key, { status: "failed", error: err instanceof Error ? err.message : "Writing the copy failed" });
+      patchAll(keys, { status: "failed", error: err instanceof Error ? err.message : "Writing the copy failed" });
       return null;
     }
   }
 
   async function writeAll(only?: Item[]) {
-    const list = only ?? items.filter((x) => x.status !== "done");
+    const list = unitsOf(only ?? items.filter((x) => x.status !== "done"), items);
     if (!list.length) return;
+    setPicking(null);
     setRunning(true);
     setError(null);
-    // A drop of 2+ creatives is one batch (kept together in results and Recent).
+    // A drop of 2+ ads is one batch (kept together in results and Recent); a carousel is one ad.
     // A retry keeps the batch it started in.
     if (!items.some((x) => x.jobId) || !groupRef.current) groupRef.current = crypto.randomUUID();
-    const group = items.length > 1 ? groupRef.current : null;
-    const queue = list.map((it) => ({ it, index: items.indexOf(it) }));
+    const all = unitsOf(items, items);
+    const group = all.length > 1 ? groupRef.current : null;
+    const queue = list.map((unit) => ({ unit, index: all.findIndex((u) => u[0].key === unit[0].key) }));
     let failed = 0;
     let firstId: string | null = null;
     const worker = async () => {
       while (queue.length) {
-        const { it, index } = queue.shift()!;
-        const id = await runItem(it, group, index);
+        const { unit, index } = queue.shift()!;
+        const id = await runItem(unit, group, index);
         if (!id) failed++;
         else firstId = firstId ?? id;
       }
@@ -191,7 +260,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
         return [];
       });
     } else {
-      setError(`${failed} of ${list.length} didn't finish. The reason is on each one; retry ${failed === 1 ? "it" : "them"} below.`);
+      setError(`${failed} of ${list.length} ${list.length === 1 ? "ad" : "ads"} didn't finish. The reason is on each one; retry ${failed === 1 ? "it" : "them"} below.`);
     }
   }
 
@@ -267,6 +336,12 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
 
   const doneCount = items.filter((x) => x.status === "done").length;
   const n = items.length;
+  const ads = unitsOf(items, items).length;
+  // Carousels in queue order, numbered for their badges.
+  const carouselIds = [...new Set(items.flatMap((x) => (x.carousel ? [x.carousel] : [])))];
+  const pickableCount = items.filter(pickable).length;
+  // Nothing in a carousel can change once it's uploaded.
+  const canGroup = !running && !items.some((x) => x.carousel && x.jobId);
 
   const results = (j: CopyJobView) => {
     const v = j.versions[j.versions.length - 1];
@@ -277,6 +352,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
           copy={v}
           versions={j.versions.length}
           media={{ url: j.mediaUrl, kind: j.previewKind }}
+          cards={j.cards}
           busy={Boolean(busyJob)}
           onRevise={(text) => void again(j.id, { note: text })}
           onFresh={() => void again(j.id, {})}
@@ -322,6 +398,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
             </h1>
             <p className="mx-auto mt-2 max-w-xl text-sm text-neutral-400">
               One creative or up to {MAX_CREATIVES} at once, videos and images. I listen to each one and watch it, then write 4 primary texts and 4 headlines for Meta in your style.
+              Photos for a carousel? Drop them in and tap <span className="text-lime-200">Make a carousel</span>.
             </p>
           </div>
 
@@ -341,8 +418,16 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {items.map((it) => {
                     const st = STATUS[it.status];
+                    const members = it.carousel ? items.filter((x) => x.carousel === it.carousel) : [];
+                    const card = members.indexOf(it);
+                    const pickNo = picking ? picking.indexOf(it.key) : -1;
                     return (
-                      <div key={it.key} className="group relative overflow-hidden rounded-xl border border-white/10 bg-black">
+                      <div
+                        key={it.key}
+                        className={`group relative overflow-hidden rounded-xl border bg-black ${
+                          it.carousel ? "border-lime-300/70 ring-1 ring-lime-300/40" : pickNo >= 0 ? "border-lime-300" : "border-white/10"
+                        } ${picking && !pickable(it) ? "opacity-40" : ""}`}
+                      >
                         <div className="aspect-[4/5]">
                           {it.kind === "video" ? (
                             <video src={`${it.url}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
@@ -359,6 +444,58 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                             {it.kind === "video" ? "Video" : "Image"} · {Math.max(1, Math.round(it.file.size / 1e6))} MB
                           </p>
                         </div>
+                        {it.carousel && (
+                          <div className="absolute inset-x-1.5 bottom-10 flex items-center gap-1">
+                            <span
+                              className="min-w-0 truncate whitespace-nowrap rounded-full px-2 py-0.5 text-[9px] font-black text-[#0a0f1c]"
+                              style={{ background: META_LIME, ...NUM_FONT }}
+                              title={`Carousel ${carouselIds.indexOf(it.carousel) + 1}, card ${card + 1} of ${members.length}`}
+                            >
+                              {carouselIds.length > 1 ? `C${carouselIds.indexOf(it.carousel) + 1} · ` : "Card "}
+                              {card + 1}/{members.length}
+                            </span>
+                            {canGroup && !picking && (
+                              <span className="ml-auto flex shrink-0 gap-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => moveCard(it.key, -1)}
+                                  disabled={card === 0}
+                                  className="flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-xs font-bold text-white hover:bg-lime-400 hover:text-[#0a0f1c] disabled:opacity-30"
+                                  aria-label={`Move ${it.file.name} one card earlier`}
+                                >
+                                  ‹
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveCard(it.key, 1)}
+                                  disabled={card === members.length - 1}
+                                  className="flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-xs font-bold text-white hover:bg-lime-400 hover:text-[#0a0f1c] disabled:opacity-30"
+                                  aria-label={`Move ${it.file.name} one card later`}
+                                >
+                                  ›
+                                </button>
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {picking && pickable(it) && (
+                          <button
+                            type="button"
+                            onClick={() => togglePick(it.key)}
+                            className={`absolute inset-0 flex items-start justify-end p-1.5 transition ${pickNo >= 0 ? "bg-lime-400/15" : "hover:bg-white/5"}`}
+                            aria-label={pickNo >= 0 ? `Card ${pickNo + 1}: ${it.file.name} (tap to take it out)` : `Add ${it.file.name} as the next card`}
+                            aria-pressed={pickNo >= 0}
+                          >
+                            <span
+                              className={`flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-black ${
+                                pickNo >= 0 ? "border-lime-300 text-[#0a0f1c]" : "border-white/70 bg-black/50 text-transparent"
+                              }`}
+                              style={pickNo >= 0 ? { background: META_LIME, ...NUM_FONT } : NUM_FONT}
+                            >
+                              {pickNo >= 0 ? pickNo + 1 : "·"}
+                            </span>
+                          </button>
+                        )}
                         <span className="absolute left-1.5 top-1.5">
                           <Chip tone={st.tone}>
                             {(it.status === "uploading" || it.status === "working") && (
@@ -367,7 +504,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                             {st.label(it.kind)}
                           </Chip>
                         </span>
-                        {!running && it.status !== "done" && (
+                        {!running && !picking && it.status !== "done" && (
                           <button
                             type="button"
                             onClick={() => removeItem(it.key)}
@@ -392,7 +529,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                       </div>
                     );
                   })}
-                  {!running && n < MAX_CREATIVES && (
+                  {!running && !picking && n < MAX_CREATIVES && (
                     <button
                       type="button"
                       onClick={() => input.current?.click()}
@@ -403,8 +540,68 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                     </button>
                   )}
                 </div>
+                {canGroup && (pickableCount >= CAROUSEL_MIN || carouselIds.length > 0 || picking) && (
+                  <div className="rounded-xl border border-lime-300/20 bg-lime-400/[0.04] p-2.5">
+                    {picking ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="mr-auto text-xs text-neutral-300">
+                          <b className="text-white">Tap the photos in card order</b> (card 1 first).{" "}
+                          <span className="text-neutral-500" style={NUM_FONT}>
+                            {picking.length} picked · {CAROUSEL_MIN}–{CAROUSEL_MAX} photos
+                          </span>
+                        </p>
+                        {picking.length === 0 && pickableCount <= CAROUSEL_MAX && (
+                          <button type="button" onClick={() => setPicking(items.filter(pickable).map((x) => x.key))} className="min-h-8 px-2 text-xs font-semibold text-lime-200 hover:text-white">
+                            All {pickableCount} in this order
+                          </button>
+                        )}
+                        <button type="button" onClick={() => setPicking(null)} className="min-h-8 px-2 text-xs font-semibold text-neutral-400 hover:text-white">
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => makeCarousel(picking)}
+                          disabled={picking.length < CAROUSEL_MIN}
+                          className={`${LIME_BTN} min-h-8 px-3.5 py-1.5 text-xs`}
+                          style={{ background: META_LIME }}
+                        >
+                          Make carousel{picking.length ? ` · ${picking.length} cards` : ""}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {carouselIds.map((id, i) => (
+                          <span key={id} className="inline-flex items-center gap-1.5 rounded-full border border-lime-300/40 bg-lime-400/10 py-1 pl-3 pr-1 text-[11px] font-bold text-lime-100">
+                            <SvgIcon d={SP.image} size={12} /> Carousel {i + 1} · {items.filter((x) => x.carousel === id).length} photos
+                            <button
+                              type="button"
+                              onClick={() => splitCarousel(id)}
+                              className="min-h-6 rounded-full px-2 text-[10px] font-semibold text-neutral-400 hover:bg-white/10 hover:text-white"
+                            >
+                              Split
+                            </button>
+                          </span>
+                        ))}
+                        {pickableCount >= CAROUSEL_MIN && (
+                          <button
+                            type="button"
+                            onClick={() => setPicking([])}
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-lime-300/40 px-3.5 text-xs font-bold text-lime-200 hover:bg-lime-400/10 hover:text-white"
+                          >
+                            <SvgIcon d={SP.image} size={13} /> Make a {carouselIds.length ? "new " : ""}carousel
+                          </button>
+                        )}
+                        <span className="w-full text-[11px] text-neutral-500">
+                          {carouselIds.length
+                            ? "A carousel is one ad: 4 primary texts for all its photos, then a headline and description for each card. ‹ › changes the card order."
+                            : "Photos that are one carousel ad? Group them: you get 4 primary texts for the whole carousel and a headline and description for each card."}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <label className="block text-xs text-neutral-400">
-                  Anything to push? <span className="text-neutral-600">(optional, for every creative)</span>
+                  Anything to push? <span className="text-neutral-600">(optional, for every ad)</span>
                   <input
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
@@ -414,18 +611,19 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                   />
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => void writeAll()} disabled={running} className={LIME_BTN} style={{ background: META_LIME }}>
-                    {running ? `Writing… ${doneCount} of ${n}` : n > 1 ? `✍️ Write copy for ${n} creatives` : "✍️ Write the copy"}
+                  <button type="button" onClick={() => void writeAll()} disabled={running || Boolean(picking)} className={LIME_BTN} style={{ background: META_LIME }}>
+                    {running ? `Writing… ${doneCount} of ${n}` : ads > 1 ? `✍️ Write copy for ${ads} ads` : carouselIds.length ? "✍️ Write the carousel copy" : "✍️ Write the copy"}
                   </button>
-                  {!running && (
+                  {!running && !picking && (
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setPicking(null);
                         setItems((cur) => {
                           cur.forEach((x) => URL.revokeObjectURL(x.url));
                           return [];
-                        })
-                      }
+                        });
+                      }}
                       className="px-2 text-xs font-semibold text-neutral-500 hover:text-white"
                     >
                       Clear all
@@ -516,7 +714,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
             <AssistantCard
               accent="lime"
               icon={SP.script}
-              title={`Copy for ${openJobs.length} creatives`}
+              title={`Copy for ${openJobs.length} ads`}
               right={
                 <div className="flex flex-wrap items-center gap-2">
                   <button type="button" onClick={downloadCsv} className={`${LIME_BTN} px-3.5 py-1.5 text-xs`} style={{ background: META_LIME }}>
@@ -554,12 +752,19 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                             <span className="text-[10px] font-black text-lime-300" style={NUM_FONT}>
                               {i + 1}
                             </span>
+                            {j.cards && (
+                              <span className="shrink-0 rounded-full px-1.5 text-[9px] font-black text-[#0a0f1c]" style={{ background: META_LIME }}>
+                                Carousel
+                              </span>
+                            )}
                             <span className="truncate text-xs font-semibold text-neutral-400">{j.filename}</span>
                           </span>
                           <span className="block truncate text-sm font-bold text-white">{v?.headlines[0] ?? "No copy yet"}</span>
                           <span className="block truncate text-[11px] text-neutral-500">{v?.primaryTexts[0]?.split("\n")[0]}</span>
                         </span>
-                        <span className="shrink-0 text-xs font-semibold text-neutral-500">{isOpen ? "▾" : "▸"} {v ? `${v.primaryTexts.length} + ${v.headlines.length}` : ""}</span>
+                        <span className="shrink-0 text-xs font-semibold text-neutral-500">
+                          {isOpen ? "▾" : "▸"} {v ? (j.cards ? `${v.primaryTexts.length} + ${j.cards.length} cards` : `${v.primaryTexts.length} + ${v.headlines.length}`) : ""}
+                        </span>
                       </button>
                       {isOpen && <div className="border-t border-white/5 p-2 sm:p-3">{results(j)}</div>}
                     </div>
@@ -623,12 +828,12 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                                 Batch · {r.jobs.length}
                               </span>
                             ) : (
-                              <Chip>{first.media === "video" ? "Video" : "Image"}</Chip>
+                              <Chip>{first.cards ? `Carousel · ${first.cards.length}` : first.media === "video" ? "Video" : "Image"}</Chip>
                             )}
                           </span>
                         </div>
                         <div className="p-2.5">
-                          <p className="line-clamp-2 text-xs font-semibold text-white">{batch ? `${r.jobs.length} creatives` : (v?.headlines[0] ?? "No copy yet")}</p>
+                          <p className="line-clamp-2 text-xs font-semibold text-white">{batch ? `${r.jobs.length} ads` : (v?.headlines[0] ?? "No copy yet")}</p>
                           <p className="mt-0.5 truncate text-[10px] text-neutral-400">
                             {batch ? r.jobs.map((j) => j.filename).join(", ") : first.filename} · {new Date(r.createdAt).toLocaleDateString()}
                           </p>
@@ -637,7 +842,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                       <div className="flex justify-end px-2.5 pb-2">
                         <button
                           type="button"
-                          onClick={() => void removeJobs(r.jobs, batch ? `these ${r.jobs.length} creatives` : `"${first.filename}"`)}
+                          onClick={() => void removeJobs(r.jobs, batch ? `these ${r.jobs.length} ads` : `"${first.filename}"`)}
                           className="text-[10px] font-semibold text-neutral-600 hover:text-rose-300"
                         >
                           Delete

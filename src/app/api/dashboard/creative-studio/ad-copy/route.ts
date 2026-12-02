@@ -6,12 +6,14 @@ import { requireStudioAdmin } from "@/lib/creative-studio/access";
 import { studioFromRequest, studioNotFound } from "@/lib/creative-studio/studios";
 import { createUploadTarget } from "@/lib/creative-studio/storage";
 import { COPY_EXT, COPY_MEDIA, listJobs } from "@/lib/creative-studio/ad-copy-jobs";
+import { CAROUSEL_MAX, CAROUSEL_MIN } from "@/lib/creative-studio/ad-copy";
 
 /**
  * The Ad copy tool, per studio (`?studio=`; Nexli's by default). GET → recent jobs.
  * POST { action: "sign", mime } → one-time upload target (browser → storage).
  * POST { action: "register", path, mime, filename, note, group?, groupIndex? } → { id } of the new job
  * (group ties together creatives dropped in at once, up to 20).
+ * A carousel registers as one job: cards [{ path, mime, filename }] (2–10 photos, in card order).
  */
 export async function GET(req: NextRequest) {
   const access = await requireStudioAdmin();
@@ -39,7 +41,24 @@ export async function POST(req: NextRequest) {
   if (body?.action === "register") {
     const path = typeof body.path === "string" ? body.path : "";
     if (!mine(path)) return NextResponse.json({ error: "Invalid path" }, { status: 400 });
-    const prepared = body.prepared === true && COPY_MEDIA[mime] === "video";
+    const cards = Array.isArray(body.cards)
+      ? body.cards.map((c) => {
+          const card = (c ?? {}) as Record<string, unknown>;
+          return {
+            path: card.path,
+            mime: typeof card.mime === "string" ? card.mime : "",
+            filename: typeof card.filename === "string" ? card.filename.slice(0, 200) : "photo",
+          };
+        })
+      : null;
+    if (cards) {
+      if (cards.length < CAROUSEL_MIN || cards.length > CAROUSEL_MAX)
+        return NextResponse.json({ error: `A carousel has ${CAROUSEL_MIN} to ${CAROUSEL_MAX} photos` }, { status: 400 });
+      if (cards.some((c) => !mine(c.path) || COPY_MEDIA[c.mime] !== "image"))
+        return NextResponse.json({ error: "A carousel takes PNG, JPG or WebP photos" }, { status: 400 });
+      if (cards[0].path !== path) return NextResponse.json({ error: "Invalid path" }, { status: 400 });
+    }
+    const prepared = !cards && body.prepared === true && COPY_MEDIA[mime] === "video";
     const framePaths = prepared && Array.isArray(body.framePaths) ? body.framePaths.filter(mine).slice(0, 8) : [];
     if (prepared && framePaths.length === 0) return NextResponse.json({ error: "No stills came through from the video" }, { status: 400 });
     const [job] = await db
@@ -58,6 +77,7 @@ export async function POST(req: NextRequest) {
             ? { group: body.group, groupIndex: typeof body.groupIndex === "number" ? Math.max(0, Math.min(19, Math.round(body.groupIndex))) : 0 }
             : {}),
           ...(prepared ? { prepared: true, framePaths, audioPath: mine(body.audioPath) ? body.audioPath : null } : {}),
+          ...(cards ? { cards } : {}),
           versions: [],
         },
       })
