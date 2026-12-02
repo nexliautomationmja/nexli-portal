@@ -81,6 +81,8 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
   const [showTranscript, setShowTranscript] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  /** Picks photos that go straight into a new carousel. */
+  const carouselInput = useRef<HTMLInputElement>(null);
   const groupRef = useRef<string | null>(null);
   /** Picking photos for a new carousel: their keys in the order tapped (card order). */
   const [picking, setPicking] = useState<string[] | null>(null);
@@ -95,23 +97,34 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
     };
   }, [listUrl]);
 
-  function addFiles(list: File[]) {
+  /** Add files to the queue; `asCarousel` makes the photos one carousel (in name order: slide-2 before slide-10). */
+  function addFiles(list: File[], asCarousel = false) {
     if (running) return;
     const { ok, dropped, wrongType } = acceptFiles(list, items.length, ACCEPT);
+    const photos = ok.filter((f) => f.type.startsWith("image/"));
+    const grouped =
+      asCarousel && photos.length >= CAROUSEL_MIN
+        ? [...photos].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).slice(0, CAROUSEL_MAX)
+        : [];
     const notes = [
       dropped ? `Up to ${MAX_CREATIVES} creatives at a time, so ${dropped} ${dropped === 1 ? "wasn't" : "weren't"} added.` : "",
       wrongType ? `${wrongType} file${wrongType === 1 ? " isn't" : "s aren't"} an MP4/MOV video or PNG/JPG/WebP image.` : "",
+      asCarousel && ok.length && !grouped.length ? `A carousel needs ${CAROUSEL_MIN} to ${CAROUSEL_MAX} photos. Choose at least ${CAROUSEL_MIN}.` : "",
+      asCarousel && photos.length > CAROUSEL_MAX ? `A carousel takes up to ${CAROUSEL_MAX} photos, so ${photos.length - CAROUSEL_MAX} were added as their own ads.` : "",
+      asCarousel && ok.length > photos.length ? "Videos can't be carousel cards, so they were added as their own ads." : "",
     ].filter(Boolean);
     setError(notes.length ? notes.join(" ") : null);
     if (!ok.length) return;
+    const id = grouped.length ? crypto.randomUUID() : undefined;
     setItems((cur) => [
       ...cur,
-      ...ok.map((file) => ({
+      ...[...grouped, ...ok.filter((f) => !grouped.includes(f))].map((file) => ({
         key: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`,
         file,
         url: URL.createObjectURL(file),
         kind: (file.type.startsWith("video/") ? "video" : "image") as "video" | "image",
         status: "ready" as Status,
+        ...(id && grouped.includes(file) ? { carousel: id } : {}),
       })),
     ]);
   }
@@ -398,7 +411,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
             </h1>
             <p className="mx-auto mt-2 max-w-xl text-sm text-neutral-400">
               One creative or up to {MAX_CREATIVES} at once, videos and images. I listen to each one and watch it, then write 4 primary texts and 4 headlines for Meta in your style.
-              Photos for a carousel? Drop them in and tap <span className="text-lime-200">Make a carousel</span>.
+              Making a carousel ad? Tap <span className="text-lime-200">Making a carousel? Choose its photos</span> below.
             </p>
           </div>
 
@@ -540,7 +553,7 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                     </button>
                   )}
                 </div>
-                {canGroup && (pickableCount >= CAROUSEL_MIN || carouselIds.length > 0 || picking) && (
+                {canGroup && (pickableCount >= CAROUSEL_MIN || carouselIds.length > 0 || picking || n <= MAX_CREATIVES - CAROUSEL_MIN) && (
                   <div className="rounded-xl border border-lime-300/20 bg-lime-400/[0.04] p-2.5">
                     {picking ? (
                       <div className="flex flex-wrap items-center gap-2">
@@ -591,10 +604,21 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                             <SvgIcon d={SP.image} size={13} /> Make a {carouselIds.length ? "new " : ""}carousel
                           </button>
                         )}
+                        {n <= MAX_CREATIVES - CAROUSEL_MIN && (
+                          <button
+                            type="button"
+                            onClick={() => carouselInput.current?.click()}
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-white/15 px-3.5 text-xs font-bold text-neutral-200 hover:bg-white/5 hover:text-white"
+                          >
+                            + Add a carousel&apos;s photos
+                          </button>
+                        )}
                         <span className="w-full text-[11px] text-neutral-500">
                           {carouselIds.length
                             ? "A carousel is one ad: 4 primary texts for all its photos, then a headline and description for each card. ‹ › changes the card order."
-                            : "Photos that are one carousel ad? Group them: you get 4 primary texts for the whole carousel and a headline and description for each card."}
+                            : pickableCount >= CAROUSEL_MIN
+                              ? "Photos that are one carousel ad? Make a carousel and tap them in card order: you get 4 primary texts for the whole carousel and a headline and description for each card."
+                              : "Making a carousel ad? Add its photos (2–10): you get 4 primary texts for the whole carousel and a headline and description for each card."}
                         </span>
                       </div>
                     )}
@@ -687,6 +711,29 @@ export function AdCopyStudio({ studio }: { studio: StudioView }) {
                 </button>
               </div>
             )}
+            {n === 0 && (
+              <div className="mt-3 flex flex-col items-center gap-1.5 text-center">
+                <button
+                  type="button"
+                  onClick={() => carouselInput.current?.click()}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full border border-lime-300/40 bg-lime-400/10 px-4 text-sm font-bold text-lime-200 hover:bg-lime-400/20 hover:text-white"
+                >
+                  <SvgIcon d={SP.image} size={15} /> Making a carousel? Choose its photos
+                </button>
+                <span className="text-[11px] text-neutral-500">2–10 photos, one ad: 4 primary texts plus a headline and description for each card.</span>
+              </div>
+            )}
+            <input
+              ref={carouselInput}
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={(e) => {
+                addFiles(Array.from(e.target.files ?? []), true);
+                e.target.value = "";
+              }}
+            />
             <input
               ref={input}
               type="file"
