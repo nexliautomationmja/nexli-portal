@@ -7,7 +7,9 @@ import { projectDetail } from "@/lib/creative-studio/service";
 import { claudeError } from "@/lib/creative-studio/script";
 import { proposeLayout } from "@/lib/creative-studio/edit";
 import { isEditStyle } from "@/lib/creative-studio/edit-styles";
-import { captionWords, durationOf, editContext, finalCutFor, latestEdit, ownCaptionWords, ownFit, reactionTrack, mediaTrack } from "@/lib/creative-studio/edit-service";
+import { captionWords, durationOf, editContext, finalCutFor, latestEdit, ownFit, reactionTrack, mediaTrack } from "@/lib/creative-studio/edit-service";
+import { ownEditBasis, rememberLength } from "@/lib/creative-studio/own-cut-service";
+import { sameCut as sameOwnCut } from "@/lib/creative-studio/own-cut";
 import { EMPTY_OVERLAYS, type CaptionWord, type EditOverlays } from "@/remotion/types";
 import { firmBrief, studioById } from "@/lib/creative-studio/studios";
 
@@ -60,11 +62,14 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   }
 
   try {
-    // Your own video may have no talking at all (it still gets its title).
-    const built = project.ownVideo ? await ownCaptionWords(project, finalCut) : await captionWords(project, finalCut);
+    // Your own video: its auto-cut (fillers out, pauses tightened, 1.2×) with the caption words and length on it.
+    // It may have no talking at all (it still gets its title).
+    if (project.ownVideo) await rememberLength(finalCut, body.durationS);
+    const own = project.ownVideo ? await ownEditBasis(finalCut, { hear: true }) : null;
+    const built = own ? { words: own.words, lines: [], unaligned: [] as number[] } : await captionWords(project, finalCut);
     const sameCut = prev && prev.finalCutAssetId === finalCut.id;
-    // Caption fixes carry over on the same cut; an edit left with no words gets the fresh ones.
-    const words = sameCut && prev.props.words.length > 0 ? prev.props.words : built.words;
+    // Caption fixes carry over on the same cut (and, for your own video, the same auto-cut); an edit left with no words gets the fresh ones.
+    const words = sameCut && (!own || sameOwnCut(prev.props.cut, own.cut)) && prev.props.words.length > 0 ? prev.props.words : built.words;
     // Spots placed by hand (title clear of her face…) carry over to a new style on the same cut,
     // and to a new cut when asked ("put this edit on the new cut": same frame, same spots).
     // A video made from a hook test has no edit of its own yet: "keep the look" then means the original's.
@@ -74,7 +79,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const layout = keep ? keep.overlays.layout : undefined;
     const captionStyle = keep ? keep.overlays.captionStyle : undefined;
     const sizes = keep ? keep.overlays.sizes : undefined;
-    const durationS = await durationOf(finalCut, body.durationS, words);
+    const durationS = own ? own.durationS : await durationOf(finalCut, body.durationS, words);
     // A reaction video: the video she reacts to, in the corner (its size and captions carry over on the same cut).
     const reaction = await reactionTrack(project, built.lines, keep ? keep.pip : undefined);
     // Clips on screen: shown over their lines (how a cue shows, and a window's spot and size, carry over on the same cut).
@@ -119,6 +124,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         ...(onscreen.media ? { media: onscreen.media } : {}),
         // Your own video: all of it when its shape isn't the frame's (or as last picked on the same video).
         ...((sameCut && prev.props.format === project.format ? prev.props.fit : ownFit(project, finalCut)) ? { fit: "contain" as const } : {}),
+        ...(own?.cut ? { cut: own.cut } : {}),
       },
       notes: `${result.notes}${unaligned}${reaction.note}${onscreen.note}`.trim() || null,
       note: instruction || null,
@@ -155,22 +161,20 @@ function quickOf(v: unknown): Quick | null {
  */
 async function quickStart(project: Project, finalCut: Cut, prev: Prev, quick: Quick, hint: unknown) {
   const sameCut = prev && prev.finalCutAssetId === finalCut.id;
+  await rememberLength(finalCut, hint);
+  // The auto-cut (fillers out, pauses tightened, 1.2×) once it's ready; until then the whole video.
+  const own = await ownEditBasis(finalCut, { hear: quick.captions });
   let words: CaptionWord[] = [];
   let heardNote = "";
   if (quick.captions) {
-    if (sameCut && prev.props.words.length > 0) words = prev.props.words;
-    else {
-      try {
-        words = (await captionWords(project, finalCut, true)).words;
-      } catch (err) {
-        // A video with no talking still gets its title; anything else (Scribe down) is worth a retry.
-        if (!(err instanceof Error && /^No speech/.test(err.message))) throw err;
-        heardNote = " I didn't hear anyone talking, so there are no captions.";
-      }
-    }
-  } else if (sameCut) words = prev.props.words;
+    // Caption fixes carry over on the same video and the same cut.
+    if (sameCut && sameOwnCut(prev.props.cut, own.cut) && prev.props.words.length > 0) words = prev.props.words;
+    else words = own.words;
+    // A video with no talking still gets its title.
+    if (words.length === 0) heardNote = " I didn't hear anyone talking, so there are no captions.";
+  }
   const captions = quick.captions && words.length > 0;
-  const durationS = await durationOf(finalCut, hint, words);
+  const durationS = own.durationS;
   // Same video in the same frame: what was set by hand carries over (another frame shape starts clean).
   const sameFrame = sameCut && prev.props.format === project.format;
   const keep = sameFrame ? prev.props.overlays : null;
@@ -201,6 +205,7 @@ async function quickStart(project: Project, finalCut: Cut, prev: Prev, quick: Qu
       overlays,
       instruction,
       ...(fit ? { fit } : {}),
+      ...(own.cut ? { cut: own.cut } : {}),
     },
     notes:
       `${captions ? "Captions are what Scribe heard, so give them a read before you render (tap a line under Captions to fix a word)." : ""}${heardNote}${

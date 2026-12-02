@@ -24,6 +24,8 @@ import { recreateEvidence, recreateFocus } from "@/lib/creative-studio/recreate-
 import { VSL_RULES } from "@/lib/creative-studio/rules.generated";
 import { isNexliVsl, VSL_AUDIENCE_LINE, vslAudienceOf } from "@/lib/creative-studio/vsl-shared";
 import { scoreEligible, scoreIsCurrent, scriptKey } from "@/lib/creative-studio/script-score-shared";
+import { ownCutOf, ownCutView, sourceLengthOf, type OwnCutView } from "@/lib/creative-studio/own-cut";
+import type { TranscriptWord } from "@/lib/creative-studio/tables";
 export { scoreEligible };
 
 type Project = typeof creativeProjects.$inferSelect;
@@ -202,6 +204,16 @@ export async function clipsOf(projectId: string) {
     .orderBy(asc(creativeClips.idx));
 }
 
+/** Your own video's upload: whether Scribe has heard it, and its auto-cut for the page (null until the fillers are found). */
+function ownCutDetail(f: Asset): { heard: boolean; ownCut: OwnCutView | null } {
+  const words = ((f.metadata ?? {}) as { words?: TranscriptWord[] }).words;
+  const info = ownCutOf(f);
+  return {
+    heard: Array.isArray(words),
+    ownCut: info ? ownCutView(words ?? [], sourceLengthOf(f, words ?? []), info) : null,
+  };
+}
+
 /** Everything the project page needs, with signed frame URLs. */
 export async function projectDetail(project: Project) {
   const [frames, clips, extras, cuts, edits, studio] = await Promise.all([
@@ -366,6 +378,8 @@ export async function projectDetail(project: Project) {
       /** Its shape as the browser read it at upload (null for older uploads). */
       width: f.width ?? null,
       height: f.height ?? null,
+      /** Your own video: Scribe has heard it, and its auto-cut (fillers out, 1.2×) once found. */
+      ...(project.ownVideo ? ownCutDetail(f) : {}),
       uploadedAt: f.createdAt.toISOString(),
     })),
     cuts: cuts.map((c) => ({

@@ -699,6 +699,8 @@ export interface EditPropsStored {
   media?: StoredMedia;
   /** "contain" = the whole video, with bars where its shape differs from the frame (your own video). Absent = fill the frame. */
   fit?: "contain";
+  /** Your own video's auto-cut (kept parts + speed, remotion/cut.ts). Absent = the whole upload as it is. */
+  cut?: import("@/remotion/cut").PlateCut;
 }
 
 /** Clips on screen in an edit: the clips (by asset) and their cues, as MediaTrack minus the signed URLs. */

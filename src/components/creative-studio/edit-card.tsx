@@ -753,7 +753,7 @@ export function EditCard({
           <div className="space-y-3">
             <p className="text-sm text-neutral-300">
               {own
-                ? "Type your title and Remotion puts it on for the whole video, with captions from what's said. You watch it in the live preview before anything renders."
+                ? "Type your title and Remotion puts it on for the whole video, with captions from what's said, on the auto-cut above. You watch it in the live preview before anything renders."
                 : "Pick a style. Claude lays it out from your editing rulebook and you watch it with the graphics on before anything renders."}
             </p>
             {finalCuts.length > 1 && (

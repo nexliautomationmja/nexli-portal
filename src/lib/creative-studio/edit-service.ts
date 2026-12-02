@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   creativeAssets,
@@ -98,31 +98,14 @@ export async function captionWords(
     }
   }
 
-  let heard = meta.words?.length ? meta.words : undefined;
-  if (!heard) {
-    try {
-      const path = finalCut.storagePath;
-      if (!path) throw new Error("The final cut's video is missing");
-      const url = (await signPaths([path], 3600)).get(path);
-      if (!url) throw new Error("Couldn't read the final cut from storage");
-      const big = (meta.sizeBytes ?? 0) > READ_WHOLE_MAX_BYTES;
-      heard = (
-        await transcribeUrl(url, () =>
-          big
-            ? Promise.reject(new Error(`Scribe couldn't open the ${Math.round((meta.sizeBytes ?? 0) / 1e6)} MB video by its link. Try again in a minute.`))
-            : readStorage(path)
-        )
-      ).words;
-      await db
-        .update(creativeAssets)
-        .set({ metadata: { ...(finalCut.metadata ?? {}), words: heard } })
-        .where(eq(creativeAssets.id, finalCut.id));
-    } catch (err) {
-      // An auto-cut still has its line windows: the edit is built, and the card offers "Make captions".
-      if (!timedLines || mustHear) throw err;
-      console.error("[creative-studio] transcribing the final cut for captions failed:", err instanceof Error ? err.message : err);
-      heard = [];
-    }
+  let heard: TranscriptWord[];
+  try {
+    heard = await heardWords(finalCut);
+  } catch (err) {
+    // An auto-cut still has its line windows: the edit is built, and the card offers "Make captions".
+    if (!timedLines || mustHear) throw err;
+    console.error("[creative-studio] transcribing the final cut for captions failed:", err instanceof Error ? err.message : err);
+    heard = [];
   }
   if (heard.length === 0) {
     if (timedLines && !mustHear) return { words: [], lines: timedLines, unaligned: [] };
@@ -133,17 +116,30 @@ export async function captionWords(
 }
 
 /**
- * Your own video's caption words: like captionWords, but a video with no
- * talking (music, a screen recording) gets no words instead of an error, so
- * its edit can still have a title. Scribe being down is still an error.
+ * What Scribe hears in a final cut (source seconds), kept on the asset after
+ * the first time ([] = no talking; heard again next time). A cut bigger than
+ * the server can hold is only ever sent to Scribe by its link.
  */
-export async function ownCaptionWords(project: Project, finalCut: Asset): ReturnType<typeof captionWords> {
-  try {
-    return await captionWords(project, finalCut);
-  } catch (err) {
-    if (err instanceof Error && /^No speech/.test(err.message)) return { words: [], lines: [], unaligned: [] };
-    throw err;
-  }
+export async function heardWords(finalCut: Asset): Promise<TranscriptWord[]> {
+  const meta = (finalCut.metadata ?? {}) as FinalCutMeta;
+  if (meta.words?.length) return meta.words;
+  const path = finalCut.storagePath;
+  if (!path) throw new Error("The final cut's video is missing");
+  const url = (await signPaths([path], 3600)).get(path);
+  if (!url) throw new Error("Couldn't read the final cut from storage");
+  const big = (meta.sizeBytes ?? 0) > READ_WHOLE_MAX_BYTES;
+  const heard = (
+    await transcribeUrl(url, () =>
+      big ? Promise.reject(new Error(`Scribe couldn't open the ${Math.round((meta.sizeBytes ?? 0) / 1e6)} MB video by its link. Try again in a minute.`)) : readStorage(path)
+    )
+  ).words;
+  // Merged in, so nothing else saved on the asset meanwhile (the auto-cut) is lost.
+  await db
+    .update(creativeAssets)
+    .set({ metadata: sql`coalesce(${creativeAssets.metadata}, '{}'::jsonb) || ${JSON.stringify({ words: heard })}::jsonb` })
+    .where(eq(creativeAssets.id, finalCut.id));
+  finalCut.metadata = { ...(finalCut.metadata ?? {}), words: heard };
+  return heard;
 }
 
 /** The cut's length: stored on the asset, else what the browser measured, else the last word. */

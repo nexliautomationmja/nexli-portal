@@ -224,6 +224,12 @@ export type EditProps = {
   /** Clips on screen. Absence = every rig renders exactly as before. */
   media?: MediaTrack;
   /**
+   * Your own video (the Remotion tab), auto-cut: only these parts of the
+   * upload, back to back at this speed (cut.ts). Custom rig only. Absence =
+   * the whole video as it is, exactly as before.
+   */
+  cut?: import("./cut").PlateCut;
+  /**
    * Your own video (the Remotion tab) whose shape isn't the frame's: "contain"
    * shows all of it, with black bars, instead of cropping it to fill the frame.
    * Custom rig only. Absence = fill the frame, exactly as before.

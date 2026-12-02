@@ -3,7 +3,8 @@ import { db } from "@/db";
 import { creativeEdits } from "@/lib/creative-studio/tables";
 import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio/access";
 import { projectDetail } from "@/lib/creative-studio/service";
-import { captionWords, finalCutFor, latestEdit } from "@/lib/creative-studio/edit-service";
+import { captionWords, finalCutFor, heardWords, latestEdit } from "@/lib/creative-studio/edit-service";
+import { cutCaptionWords } from "@/lib/creative-studio/own-cut";
 import { replaceCaptionWords } from "@/lib/creative-studio/words";
 import { STYLE_LABEL } from "@/lib/creative-studio/edit-styles";
 import type { CaptionStyle, EditStyle } from "@/remotion/types";
@@ -72,7 +73,12 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const finalCut = await finalCutFor(project.id, edit.finalCutAssetId);
       if (!finalCut) return NextResponse.json({ error: "The final cut for this edit is missing" }, { status: 400 });
       try {
-        words = (await captionWords(project, finalCut, true)).words;
+        if (project.ownVideo) {
+          // Your own video: the words on this edit's auto-cut.
+          const heard = await heardWords(finalCut);
+          words = heard.length ? cutCaptionWords(heard, props.cut ?? null) : [];
+          if (words.length === 0) throw new Error("No speech was found in the video, so there's nothing to caption.");
+        } else words = (await captionWords(project, finalCut, true)).words;
       } catch (err) {
         console.error("[creative-studio] making captions failed:", err instanceof Error ? err.message : err);
         return NextResponse.json({ error: err instanceof Error ? err.message : "Making the captions failed" }, { status: 500 });
