@@ -323,7 +323,7 @@ export function StudioHome({ studio }: { studio: StudioView }) {
         {nexliVsl(format) && (
           <div className="lp-card mt-6 flex flex-col items-center gap-2" style={{ animationDelay: "0.12s" }}>
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">Who the VSL is for</p>
-            <div className="flex w-full max-w-3xl flex-col gap-1 rounded-2xl border border-white/10 bg-white/[0.04] p-1 sm:flex-row" role="group" aria-label="Who the VSL is for">
+            <div className="grid w-full max-w-3xl grid-cols-1 gap-1 rounded-2xl border border-white/10 bg-white/[0.04] p-1 sm:grid-cols-2" role="group" aria-label="Who the VSL is for">
               {VSL_AUDIENCES.map((a) => (
                 <button
                   key={a.id}

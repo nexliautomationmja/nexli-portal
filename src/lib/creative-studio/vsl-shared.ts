@@ -23,12 +23,19 @@ export const VSL_CLIPS: [number, number] = [58, 88];
  * to pay with time or money"). Kept on the brief (`brief.vslAudience`);
  * absent = the v3 audience.
  */
-export type VslAudience = "running_ads" | "better_clients" | "better_systems";
+export type VslAudience = "running_ads" | "better_clients" | "better_systems" | "all_in_one";
 
+/**
+ * Dec 2 2026, the fourth ("my all in one angle"): the owner dealing with a
+ * multitude of issues (the firm funds the family's life, growth runs through
+ * them, exhausted) who needs to invest in the fix before it becomes a problem;
+ * the presenter "knows EXACTLY WHAT THEY'RE GOING THROUGH".
+ */
 export const VSL_AUDIENCES: { id: VslAudience; label: string; hint: string }[] = [
   { id: "running_ads", label: "Already running ads", hint: "Spending $10K+/mo on Meta · the v3 Agency VSL" },
   { id: "better_clients", label: "Wants better clients", hint: "Not running ads · $1M–$5M+ firms wanting tax-planning clients" },
   { id: "better_systems", label: "Wants better systems", hint: "A client channel that runs without them · time or money" },
+  { id: "all_in_one", label: "All in one", hint: "Carrying it all: the firm funds the life, it runs on them, exhausted" },
 ];
 
 export const isVslAudience = (x: unknown): x is VslAudience => VSL_AUDIENCES.some((a) => a.id === x);
@@ -45,11 +52,13 @@ export const vslAudienceLabel = (a: VslAudience) => VSL_AUDIENCES.find((x) => x.
 /** The line under vsl-rules.md that tells the writer which of "The two audiences" this VSL is. */
 export const VSL_AUDIENCE_LINE: Record<VslAudience, string> = {
   running_ads:
-    'AUDIENCE FOR THIS VSL: A · Already running ads (the Agency VSL). Follow "The three audiences" for A: J1, J4, J6 and J8 as v3 writes them. Don\'t use the 1 million to 5 million range.',
+    'AUDIENCE FOR THIS VSL: A · Already running ads (the Agency VSL). Follow "The four audiences" for A: J1, J4, J6 and J8 as v3 writes them. Don\'t use the 1 million to 5 million range.',
   better_clients:
-    'AUDIENCE FOR THIS VSL: B · Not running ads yet, wants better clients (the Better Clients VSL). Follow "The three audiences" for B everywhere: J1, the pillars, the ad budget in J3, J4, J6 and J8. Use v3 as the model for the structure, the rhythm and the offer only. Never say or imply they already run ads or already spend money on ads.',
+    'AUDIENCE FOR THIS VSL: B · Not running ads yet, wants better clients (the Better Clients VSL). Follow "The four audiences" for B everywhere: J1, the pillars, the ad budget in J3, J4, J6 and J8. Use v3 as the model for the structure, the rhythm and the offer only. Never say or imply they already run ads or already spend money on ads.',
   better_systems:
-    'AUDIENCE FOR THIS VSL: C · Wants better systems (the Better Systems VSL). Follow "The three audiences" for C everywhere: J1, the pillars as one system, the ad budget in J3, J4, the time-or-money choice in J6 and J8. Keep time versus money out of the hook. Use v3 as the model for the structure, the rhythm and the offer only. Never assume they run ads or that they don\'t.',
+    'AUDIENCE FOR THIS VSL: C · Wants better systems (the Better Systems VSL). Follow "The four audiences" for C everywhere: J1, the pillars as one system, the ad budget in J3, J4, the time-or-money choice in J6 and J8. Keep time versus money out of the hook. Use v3 as the model for the structure, the rhythm and the offer only. Never assume they run ads or that they don\'t.',
+  all_in_one:
+    'AUDIENCE FOR THIS VSL: D · All in one, the owner carrying everything (the All-in-One VSL). Follow "The four audiences" for D everywhere: the voice (she knows exactly what they\'re going through), J1, the MIRROR BLOCK that opens J2, the pillars as the way out, the ad budget in J3, J4, the invest-now decision in J6 and J8. Family and money in neutral words, never claimed experience, never a promise that their life or finances improve. Use v3 as the model for the structure, the rhythm and the offer only. Never assume they run ads or that they don\'t.',
 };
 
 /** Who-it's-for, as J8 says it, per audience (the score's fix and the rewrite note). */
@@ -57,6 +66,7 @@ export const VSL_QUALIFIER: Record<VslAudience, string> = {
   running_ads: "We only work with established C-P-A firms that are already running ads and ready for more advisory work.",
   better_clients: "We work with established C-P-A firms doing 1 million to 5 million plus a year that want better clients.",
   better_systems: "We work with established C-P-A firms doing 1 million to 5 million plus a year that want a system bringing in clients without them.",
+  all_in_one: "We work with established C-P-A firms doing 1 million to 5 million plus a year whose owners want the firm to stop running on them.",
 };
 
 /** The framework's edit specification (§8), for Claude's layout of a Nexli VSL's edit. */

@@ -6,6 +6,7 @@ const SCORE_AUDIENCE: Record<VslAudience, string> = {
   running_ads: "owners of established CPA firms already running Meta ads",
   better_clients: `owners of CPA firms doing ${AUDIENCE.written} that don't run ads yet and want better clients (tax-planning clients)`,
   better_systems: `owners of CPA firms doing ${AUDIENCE.written} who want a client-acquisition system that runs without them and buys back their time`,
+  all_in_one: `owners of CPA firms doing ${AUDIENCE.written} carrying everything: the firm funds an expensive family life, growth runs through them, and they're exhausted (the script mirrors their situation before teaching the pillars)`,
 };
 import { CLAUDE_CHECKS, buildScore, type RawScriptScore, type ScriptScore } from "@/lib/creative-studio/script-score-shared";
 import type { CreativeFormat } from "@/lib/creative-studio/tables";

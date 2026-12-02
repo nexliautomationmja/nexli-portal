@@ -33,8 +33,10 @@ import { VSL_CLIPS } from "@/lib/creative-studio/vsl-shared";
  * 5 (Nov 30 2026): VSLs are scored to the Nexli VSL framework (v3): 58–88 clips, lines ≤ 25 words, "click below".
  * 6 (Nov 30 2026): a Nexli VSL's qualifier follows its audience: "already running ads" (v3), or the $1M–$5M+ range
  *   for firms that want better clients (which must not talk to them as if they already run ads) or better systems.
+ * 7 (Dec 2 2026): a fourth audience, All in one (the owner carrying everything); a VSL never promises life outcomes
+ *   ("financial freedom", "get your life back", "thrive") and the AI presenter never claims lived experience.
  */
-export const SCORE_VERSION = 6;
+export const SCORE_VERSION = 7;
 
 /** A point below this (of 10) triggers the automatic rewrite. */
 export const WEAK_BELOW = 7;
@@ -115,6 +117,7 @@ const QUALIFIER_LABEL: Record<VslAudience, string> = {
   running_ads: "Has the qualifier: CPA firms already running ads",
   better_clients: "Has the qualifier: CPA firms doing 1 million to 5 million plus (not talked to as if already running ads)",
   better_systems: "Has the qualifier: CPA firms doing 1 million to 5 million plus",
+  all_in_one: "Has the qualifier: CPA firms doing 1 million to 5 million plus",
 };
 const DEF = new Map(CHECKS.map((c) => [c.id, c]));
 
@@ -247,7 +250,8 @@ const talksAsIfRunningAt = (lines: string[]) => lines.findIndex((l) => RUNNING_A
 const RISKY = /\b(?:guarantee(?:d|s)?|promise you|you will make|you'll make|risk[- ]free|(?:10|ten)[ -]?(?:x|times) (?:their|your|the) (?:business|firm|revenue|practice)|fast[- ]?track(?:s|ed|ing)? (?:your |the )?results|faster results|results (?:faster|sooner))\b/i;
 const NEGATED = /\b(?:no|not|never|don't|doesn't|won't|without)\b[^.]{0,20}$/i;
 // The Nexli VSL framework's "never" list (Nov 30 2026): no testimonials or client claims, no scarcity, the AI presenter never a CPA or employee.
-const VSL_NEVER = /\b(?:our clients|my clients|clients (?:we|I)(?:'ve| have) (?:helped|worked with|served)|case stud(?:y|ies)|testimonials?|only taking on|spots? (?:left|remaining)|limited spots|I'?m an? (?:C-P-A|CPA|certified public accountant)|I work (?:at|for) Nexli)\b/i;
+// Dec 2 2026 (the All-in-One audience): promised life outcomes, and the AI presenter claiming lived experience.
+const VSL_NEVER = /\b(?:our clients|my clients|clients (?:we|I)(?:'ve| have) (?:helped|worked with|served)|case stud(?:y|ies)|testimonials?|only taking on|spots? (?:left|remaining)|limited spots|I'?m an? (?:C-P-A|CPA|certified public accountant)|I work (?:at|for) Nexli|financial freedom|get your life back|change your life|(?:not just )?survive[^.]{0,20}\bthrive|you(?:'ll| will) thrive|I'?ve been (?:there|in your shoes)|I was (?:in your shoes|where you are)|when I (?:ran|owned|had|built) my (?:own )?(?:firm|practice))\b/i;
 
 const norm = (s: string) => s.toLowerCase().replace(/[“”"’'`]/g, "").replace(/[^a-z0-9$%\s]/g, " ").replace(/\s+/g, " ").trim();
 
@@ -560,7 +564,9 @@ export function pathNote(s: ScriptScore, path: ScorePath, audience?: VslAudience
         ? `Who it's for: C-P-A firms doing ${AUDIENCE.spoken} that don't run ads yet and want better clients (audience B in the VSL rules). Keep who-it's-for as: “${want}” Never talk to them as if they already run ads, and never the old 750K to 1 million.`
         : audience === "better_systems"
           ? `Who it's for: C-P-A firms doing ${AUDIENCE.spoken} that want a system bringing in clients without them (audience C in the VSL rules). Keep who-it's-for as: “${want}” Keep the time-or-money choice in J6 and out of the hook. Never the old 750K to 1 million.`
-          : `Who it's for: C-P-A firms doing ${AUDIENCE.spoken}. Keep the qualifier line as it is: “${AUDIENCE.qualifier}” Never the old 750K to 1 million.`,
+          : audience === "all_in_one"
+            ? `Who it's for: owners of C-P-A firms doing ${AUDIENCE.spoken} carrying everything (audience D in the VSL rules). Keep who-it's-for as: “${want}” Keep the mirror block that opens J2 specific, in neutral family words, with no claimed experience, and the invest-now decision in J6. Never the old 750K to 1 million.`
+            : `Who it's for: C-P-A firms doing ${AUDIENCE.spoken}. Keep the qualifier line as it is: “${AUDIENCE.qualifier}” Never the old 750K to 1 million.`,
     "",
     "Keep everything that already passes and the shape copied from the reference. Return the whole script.",
   ].join("\n");
