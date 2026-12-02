@@ -321,6 +321,7 @@ export function ClipsCard({
               oneFrameScript={!detail.story}
               onChange={onChange}
               onError={onError}
+              onMoved={(text) => setReport(text)}
               onReport={(text) => {
                 setReport([text, cutsExist ? "When it's done, a new auto-cut starts by itself." : ""].filter(Boolean).join(" "));
                 loadKling();
@@ -354,6 +355,7 @@ function ClipTile({
   onChange,
   onError,
   onReport,
+  onMoved,
 }: {
   clip: Clip;
   aspect: string;
@@ -367,12 +369,16 @@ function ClipTile({
   onChange: (d: ProjectDetail) => void;
   onError: (msg: string) => void;
   onReport: (text: string) => void;
+  /** A clip not sent yet moved to another scene (no Kling). */
+  onMoved: (text: string) => void;
 }) {
   const [fixing, setFixing] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   // Re-make it in another scene (null = the scene it's in now).
   const [sceneTo, setSceneTo] = useState<string | null>(null);
+  // A clip not sent to Kling yet: moving it to another scene (Claude may describe the scene first).
+  const [movingTo, setMovingTo] = useState<SceneChoice | null>(null);
   const pill = CLIP_PILL[clip.status] ?? CLIP_PILL.draft;
   const own = clip.upload;
   const frameAspect = aspect === "16 / 9" ? 16 / 9 : 9 / 16;
@@ -395,6 +401,17 @@ function ClipTile({
     setBusy(false);
     if (r.ok) onChange(r.data);
     else onError(r.error);
+  }
+
+  /** Before Kling: point the clip at another scene's frame. No credits; the video stays approved. */
+  async function moveScene(sc: SceneChoice) {
+    setMovingTo(sc);
+    const r = await send(api(`${projectId}/clips/${clip.id}/scene`), "POST", { frameId: sc.frameId });
+    setMovingTo(null);
+    if (!r.ok) return onError(r.error);
+    onChange(r.data);
+    const notes = (r.data as unknown as { sceneNotes?: string }).sceneNotes ?? "";
+    onMoved([`Clip ${clip.idx + 1} is now in scene ${sc.number}: Kling makes it from that scene's frame when you send it.`, notes].filter(Boolean).join(" "));
   }
 
   async function redo() {
@@ -474,6 +491,47 @@ function ClipTile({
           </p>
         )}
         {clip.error && <p className="text-[11px] font-semibold text-rose-300">{clip.error}</p>}
+        {/* Not sent to Kling yet: pick its scene first, so no credits go on the wrong frame. */}
+        {!own && clip.status === "draft" && scenes.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold text-neutral-300">Its scene (pick before sending, no credits):</p>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {scenes.map((sc) => {
+                const now = sc.frameId === (clip.frameId ?? scenes[0].frameId);
+                const fresh = oneFrameScript || !sc.scripted;
+                return (
+                  <button
+                    key={sc.frameId}
+                    type="button"
+                    disabled={now || Boolean(movingTo)}
+                    onClick={() => void moveScene(sc)}
+                    aria-pressed={now}
+                    aria-label={now ? `Clip ${clip.idx + 1} is in scene ${sc.number}` : `Move clip ${clip.idx + 1} to scene ${sc.number}${fresh ? ". Claude describes it for Kling first" : ""}`}
+                    title={`Scene ${sc.number}${sc.label ? ` · ${sc.label}` : ""}`}
+                    className={`w-12 shrink-0 overflow-hidden rounded-lg border-2 text-center ${now ? "border-blue-400" : "border-white/10 enabled:hover:border-white/30 disabled:opacity-40"}`}
+                  >
+                    {sc.url ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
+                      <img src={sc.url} alt="" className="w-full object-cover" style={{ aspectRatio: aspect }} />
+                    ) : (
+                      <span className="block w-full bg-white/5" style={{ aspectRatio: aspect }} />
+                    )}
+                    <span className="block py-0.5 text-[10px] font-bold text-white" style={NUM_FONT}>
+                      {sc.number}
+                      {now ? " · now" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {movingTo && (
+              <p className="flex items-center gap-2 text-[11px] text-blue-200" role="status">
+                <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-blue-300/30 border-t-blue-300" aria-hidden="true" />
+                {oneFrameScript || !movingTo.scripted ? `Claude is describing scene ${movingTo.number} for Kling (up to a minute)…` : `Moving it to scene ${movingTo.number}…`}
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
           {clip.videoUrl && (
             <SaveVideoLink

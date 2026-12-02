@@ -45,6 +45,9 @@ export function ScriptCard({
   const [copied, setCopied] = useState<string | null>(null);
   // Story videos: the clip whose scene picker is open.
   const [moving, setMoving] = useState<string | null>(null);
+  // A scene move in progress (Claude may be describing the scene first), and the last move's note.
+  const [describing, setDescribing] = useState<{ clipId: string; number: number; fresh: boolean } | null>(null);
+  const [moveNote, setMoveNote] = useState<{ clipId: string; text: string } | null>(null);
   // A reaction video is written as a one-scene story, but reads as hook → watch → react (no scenes to pick).
   const reaction = detail.reaction;
   // Clips on screen: also one scene (the presenter talking), with a clip shown on some lines.
@@ -52,6 +55,11 @@ export function ScriptCard({
   const story = detail.story && !reaction && !onscreen;
   const sceneOf = useMemo(() => new Map(detail.scenes.filter((sc) => sc.frameId).map((sc) => [sc.frameId as string, sc])), [detail.scenes]);
   const specOf = useMemo(() => new Map((p.frameSpec?.scenes ?? []).map((sc) => [sc.frameId, sc])), [p.frameSpec]);
+  // Every scene with a frame. Two or more = each clip's scene can be picked, scenes added after the script included.
+  const framed = detail.scenes.filter((sc) => sc.frameId);
+  const pickScenes = story || framed.length > 1;
+  // Scenes no clip is in yet (typically one added after the script was written).
+  const emptyScenes = framed.length > 1 ? framed.filter((sc) => !detail.clips.some((c) => (c.frameId ?? framed[0].frameId) === sc.frameId)) : [];
 
   useEffect(() => {
     if (locked) return;
@@ -72,11 +80,18 @@ export function ScriptCard({
     return { clips: detail.clips.length, seconds, minutesAfterTrims: Math.round(((seconds * 0.85) / 60) * 10) / 10, credits: seconds * CREDITS_PER_SECOND };
   }, [detail.clips, reaction]);
 
+  /** No Kling here: a scene the script doesn't describe yet is described by Claude first (up to a minute). */
   async function moveToScene(clipId: string, frameId: string) {
     setMoving(null);
-    const r = await send(api(`${p.id}/clips/${clipId}`), "PATCH", { frameId });
-    if (r.ok) onChange(r.data);
-    else onError(r.error);
+    setMoveNote(null);
+    const number = sceneOf.get(frameId)?.number ?? 0;
+    setDescribing({ clipId, number, fresh: !specOf.has(frameId) || !detail.story });
+    const r = await send(api(`${p.id}/clips/${clipId}/scene`), "POST", { frameId });
+    setDescribing(null);
+    if (!r.ok) return onError(r.error);
+    onChange(r.data);
+    const notes = (r.data as unknown as { sceneNotes?: string }).sceneNotes ?? "";
+    setMoveNote({ clipId, text: [`Now in scene ${number}: Kling makes it from that scene's frame.`, notes].filter(Boolean).join(" ") });
   }
   const rows = useMemo(
     () =>
@@ -173,11 +188,28 @@ export function ScriptCard({
           </div>
         )}
 
+        {!locked && emptyScenes.length > 0 && (
+          <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-blue-400/25 bg-blue-500/[0.07] px-3.5 py-2.5 text-xs leading-relaxed text-blue-100">
+            {emptyScenes[0].url && (
+              // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
+              <img src={emptyScenes[0].url} alt="" className="h-10 w-auto shrink-0 rounded-md border border-white/15 object-cover" style={{ aspectRatio: p.format === "vsl_16x9" ? "16 / 9" : "9 / 16" }} />
+            )}
+            <span>
+              {emptyScenes.length === 1
+                ? `Scene ${emptyScenes[0].number}${emptyScenes[0].label ? ` (${emptyScenes[0].label})` : ""} has no clips yet.`
+                : `Scenes ${emptyScenes.map((sc) => sc.number).join(", ")} have no clips yet.`}{" "}
+              Tap the <b>Scene ▾</b> chip on any clip below to move it there. Claude describes the new scene for Kling first; nothing goes to Kling until you approve.
+            </span>
+          </div>
+        )}
+
         <ol className="mt-4 space-y-1">
           {rows.map(({ clip, start, end, flags }, i) => {
             const newSection = i === 0 || rows[i - 1].clip.section !== clip.section;
             const scene = story && clip.frameId ? sceneOf.get(clip.frameId) : undefined;
             const newScene = story && (i === 0 || rows[i - 1].clip.frameId !== clip.frameId);
+            // The scene chip: the clip's scene (a one-frame script's clips are all in scene 1).
+            const chipScene = sceneOf.get(clip.frameId ?? "") ?? framed[0];
             const kind = (clip.kind ?? "to_camera") as ClipKind;
             // Someone other than the presenter talking: their short name from the scene description.
             const speakerName =
@@ -237,44 +269,52 @@ export function ScriptCard({
                         </p>
                       )}
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {story && (
+                        {pickScenes && (
                           <span className="relative">
                             <button
                               type="button"
                               onClick={() => !locked && setMoving(moving === clip.id ? null : clip.id)}
-                              disabled={locked}
+                              disabled={locked || Boolean(describing)}
                               aria-expanded={moving === clip.id}
-                              aria-label={`Clip ${clip.idx + 1} plays in scene ${scene?.number ?? 1}${locked ? "" : ". Move it to another scene"}`}
-                              className="inline-flex items-center gap-1 rounded-full border border-blue-400/30 bg-blue-500/10 py-0.5 pl-0.5 pr-2 text-[11px] font-semibold text-blue-200 enabled:hover:border-blue-300/60"
+                              aria-label={`Clip ${clip.idx + 1} plays in scene ${chipScene?.number ?? 1}${locked ? "" : ". Move it to another scene"}`}
+                              className="inline-flex min-h-7 items-center gap-1 rounded-full border border-blue-400/30 bg-blue-500/10 py-0.5 pl-0.5 pr-2 text-[11px] font-semibold text-blue-200 enabled:hover:border-blue-300/60 disabled:opacity-60"
                             >
-                              {scene?.url && (
+                              {chipScene?.url && (
                                 // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-                                <img src={scene.url} alt="" className="h-5 w-5 rounded-full object-cover" />
+                                <img src={chipScene.url} alt="" className="h-5 w-5 rounded-full object-cover" />
                               )}
-                              Scene {scene?.number ?? 1}
+                              Scene {chipScene?.number ?? 1}
                               {!locked && <span aria-hidden="true">▾</span>}
                             </button>
                             {moving === clip.id && (
-                              <span className="absolute left-0 top-full z-30 mt-1 flex w-max max-w-[80vw] gap-1.5 overflow-x-auto rounded-xl border border-white/15 bg-[#0b1220] p-2 shadow-2xl shadow-black/50">
-                                {detail.scenes
-                                  .filter((sc) => sc.frameId)
-                                  .map((sc) => (
-                                    <button
-                                      key={sc.id}
-                                      type="button"
-                                      // A scene the script hasn't described yet can't take clips (its prompt would describe another scene).
-                                      disabled={!specOf.has(sc.frameId as string)}
-                                      onClick={() => void moveToScene(clip.id, sc.frameId as string)}
-                                      className={`w-14 shrink-0 overflow-hidden rounded-lg border text-center disabled:opacity-35 ${sc.frameId === clip.frameId ? "border-blue-400" : "border-white/10 enabled:hover:border-white/30"}`}
-                                      aria-label={specOf.has(sc.frameId as string) ? `Move clip ${clip.idx + 1} to scene ${sc.number}` : `Scene ${sc.number} isn't in the script yet`}
-                                    >
-                                      {sc.url && (
-                                        // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
-                                        <img src={sc.url} alt="" className="w-full object-cover" style={{ aspectRatio: p.format === "vsl_16x9" ? "16 / 9" : "9 / 16" }} />
-                                      )}
-                                      <span className="block py-0.5 text-[10px] font-bold text-white">{sc.number}</span>
-                                    </button>
-                                  ))}
+                              <span className="absolute left-0 top-full z-30 mt-1 w-max max-w-[80vw] rounded-xl border border-white/15 bg-[#0b1220] p-2 shadow-2xl shadow-black/50">
+                                <span className="mb-1.5 block text-[10px] font-semibold text-neutral-400">Pick its scene. Nothing goes to Kling.</span>
+                                <span className="flex gap-1.5 overflow-x-auto">
+                                  {framed.map((sc) => {
+                                    const now = sc.frameId === (clip.frameId ?? framed[0].frameId);
+                                    const fresh = !specOf.has(sc.frameId as string) || !detail.story;
+                                    return (
+                                      <button
+                                        key={sc.id}
+                                        type="button"
+                                        disabled={now}
+                                        onClick={() => void moveToScene(clip.id, sc.frameId as string)}
+                                        title={`Scene ${sc.number}${sc.label ? ` · ${sc.label}` : ""}${fresh && !now ? " (Claude describes it for Kling first)" : ""}`}
+                                        className={`w-14 shrink-0 overflow-hidden rounded-lg border text-center ${now ? "border-blue-400" : "border-white/10 hover:border-white/30"}`}
+                                        aria-label={now ? `Clip ${clip.idx + 1} is in scene ${sc.number}` : `Move clip ${clip.idx + 1} to scene ${sc.number}${fresh ? ". Claude describes it for Kling first" : ""}`}
+                                      >
+                                        {sc.url && (
+                                          // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
+                                          <img src={sc.url} alt="" className="w-full object-cover" style={{ aspectRatio: p.format === "vsl_16x9" ? "16 / 9" : "9 / 16" }} />
+                                        )}
+                                        <span className="block py-0.5 text-[10px] font-bold text-white">
+                                          {sc.number}
+                                          {now ? " · now" : fresh ? " · new" : ""}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </span>
                               </span>
                             )}
                           </span>
@@ -283,6 +323,15 @@ export function ScriptCard({
                         {clip.register && kind !== "silent" && <Chip>🎙 {clip.register}</Chip>}
                         {clip.action && kind !== "silent" && <Chip>✋ {clip.action}</Chip>}
                       </div>
+                      {describing?.clipId === clip.id && (
+                        <p className="mt-1.5 flex items-center gap-2 text-[11px] text-blue-200" role="status">
+                          <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-blue-300/30 border-t-blue-300" aria-hidden="true" />
+                          {describing.fresh
+                            ? `Claude is describing scene ${describing.number} for Kling (up to a minute). No Kling credits.`
+                            : `Moving it to scene ${describing.number}…`}
+                        </p>
+                      )}
+                      {moveNote?.clipId === clip.id && !describing && <p className="mt-1.5 text-[11px] leading-relaxed text-blue-200/90">{moveNote.text}</p>}
                       {reaction && clip.watch && (
                         <WatchPart
                           projectId={p.id}
