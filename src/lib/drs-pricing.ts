@@ -153,6 +153,34 @@ export function netAttributedCents(collectedCents: number, adSpendCents: number)
   return Math.max(0, Math.round(collectedCents) - Math.max(0, Math.round(adSpendCents)));
 }
 
+/**
+ * The Book of Business Accelerator (Dec 3 2026, Marcel): an optional 90-day
+ * add-on to the $10,000/month pricing (AGENCY). Nexli works the firm's
+ * EXISTING clients — its book of business — for tax planning and CFO
+ * services and books the interested ones onto the firm's calendar; the firm
+ * sells to them. Paid monthly ($5,000 × 3, autopay that stops by itself) or
+ * up front ($12,000, i.e. $4,000 a month). Letter Section 15
+ * (drs-performance-letter.ts). Revenue from those clients is never
+ * Attributed Revenue, and the fee is never credited against Performance Pay.
+ */
+export const ACCELERATOR = {
+  MONTHLY_CENTS: 500_000, // $5,000.00 / month
+  MONTHS: 3, // three monthly payments, then it stops
+  UPFRONT_CENTS: 1_200_000, // $12,000.00 paid in full at signing ($4,000 a month)
+  DAYS: 90, // the Accelerator Period
+  LIST_DAYS: 10, // the period starts at the latest this many days after the first payment, list or not
+} as const;
+
+/** Three monthly payments less the up-front price: $3,000. */
+export const ACCELERATOR_UPFRONT_SAVING_CENTS = ACCELERATOR.MONTHLY_CENTS * ACCELERATOR.MONTHS - ACCELERATOR.UPFRONT_CENTS;
+
+/** How the Book of Business Accelerator is paid: three monthly payments, or in full up front. */
+export type AcceleratorBilling = "monthly" | "upfront";
+
+export function isAcceleratorBilling(v: unknown): v is AcceleratorBilling {
+  return v === "monthly" || v === "upfront";
+}
+
 /** What an annual client pays at signing for a given Setup Fee ($82,000 now, $74,000 original). */
 export function annualUpfrontCents(setupCents: number = DRS_PRICING.SETUP_FEE_CENTS): number {
   return setupCents + DRS_PRICING.ANNUAL_CENTS;
@@ -413,8 +441,10 @@ export function isAchOnlyInvoiceMeta(metadata: unknown): boolean {
  * arrives is matched like any other transfer (lib/mercury.ts). The monthly
  * Agency Fee is on autopay (card or ACH); the $50,000 prepayment is bank
  * transfer only (BANK_TRANSFER_DRS_ROLES).
+ * Dec 3 2026: the $12,000 up-front Book of Business Accelerator too (card,
+ * ACH or wire, letter 4(a)); its monthly version is on autopay.
  */
-export const WIRE_OPTION_DRS_ROLES = ["performance_pay"] as const;
+export const WIRE_OPTION_DRS_ROLES = ["performance_pay", "accelerator_upfront"] as const;
 
 export function isWireOptionInvoiceMeta(metadata: unknown): boolean {
   const role = ((metadata ?? {}) as { drsRole?: unknown }).drsRole;

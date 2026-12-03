@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { annualUpfrontCents, type BillingPlan } from "@/lib/drs-pricing";
 import { drsLetterTerms } from "@/lib/engagement-defaults";
-import { isPerformanceLetter, performanceLetterTerms } from "@/lib/drs-performance-letter";
+import { acceleratorOfLetter, isPerformanceLetter, performanceLetterTerms } from "@/lib/drs-performance-letter";
 import type { EnterpriseTier } from "@/lib/enterprise-pricing";
 import {
   ACCENT,
@@ -142,12 +142,17 @@ function SignedNextSteps({
   }
   // Nov 19 2026 pricing: no setup invoice. The first Agency Fee (or the six-month prepayment) is what's due.
   const agency = isPerformanceLetter(content) ? performanceLetterTerms(content) : null;
+  const accelerator = agency ? acceleratorOfLetter(content) : null;
   const dollars = (cents: number) => "$" + (cents / 100).toLocaleString("en-US");
   return (
     <>
       <p className="text-sm mt-2 text-neutral-300">
         {agency
-          ? `Next: your ${dollars(agency.prepayCents ?? agency.feeCents)} invoice is in your inbox.${agency.prepayCents ? " Pay it by bank transfer (ACH or wire)." : ""} Your Launch Pad opens the moment it's paid.`
+          ? `Next: your ${dollars(agency.prepayCents ?? agency.feeCents)} invoice is in your inbox.${agency.prepayCents ? " Pay it by bank transfer (ACH or wire)." : ""} Your Launch Pad opens the moment it's paid.${
+              accelerator
+                ? ` Your Book of Business Accelerator invoice (${dollars(accelerator.billing === "upfront" ? accelerator.upfrontCents ?? accelerator.totalCents : accelerator.monthlyCents)}) is there too; once it's paid, send us your client list.`
+                : ""
+            }`
           : plan === "annual"
             ? `Next: your ${dollars(annualUpfrontCents(drsLetterTerms(content).setupCents))} invoice is in your inbox. Your Launch Pad opens the moment it's paid.`
             : "Next: your setup invoice is in your inbox. Your Launch Pad opens the moment it's paid."}

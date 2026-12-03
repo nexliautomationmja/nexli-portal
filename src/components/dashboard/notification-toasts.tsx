@@ -39,6 +39,7 @@ const TYPE_ICONS: Record<string, string> = {
   bank_transfer_review: "\u{1F50E}",
   annual_term_ending: "\u{1F4C5}",
   performance_statement: "\u{1F4C8}",
+  accelerator_paid: "\u{1F4DA}",
 };
 
 export function NotificationToasts({

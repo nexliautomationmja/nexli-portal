@@ -18,6 +18,7 @@ type InvoiceKind =
   | "agency" // the monthly Agency Fee
   | "prepay" // the six-month prepayment
   | "performance" // a month's Performance Pay
+  | "accelerator" // the Book of Business Accelerator add-on (Dec 3 2026)
   | "other";
 
 function invoiceKind(meta: Record<string, unknown> | null): InvoiceKind {
@@ -38,6 +39,9 @@ function invoiceKind(meta: Record<string, unknown> | null): InvoiceKind {
       return "prepay";
     case "performance_pay":
       return "performance";
+    case "accelerator_monthly":
+    case "accelerator_upfront":
+      return "accelerator";
   }
   if (meta?.offer === "enterprise") return "enterprise";
   return "other";

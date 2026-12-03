@@ -28,6 +28,8 @@ import { NEXLI_LEGAL } from "@/lib/nexli-legal";
 import {
   autopayMetaOf,
   capAnnualAutopay,
+  capAutopayAfter,
+  isFixedAutopay,
   mergeAutopayEverywhere,
   type AutopayMeta,
   type AutopayMethod,
@@ -35,6 +37,7 @@ import {
 import { syncPaymentToAccounting } from "@/lib/accounting-sync";
 import { createNotification } from "@/lib/notifications";
 import { onDrsInvoicePaid } from "@/lib/digital-rainmaker";
+import { ACCELERATOR } from "@/lib/drs-pricing";
 import type Stripe from "stripe";
 
 /**
@@ -584,12 +587,16 @@ export async function handleAutopayCheckoutCompleted(session: Stripe.Checkout.Se
 
     // Annual plan without automatic renewal: the ad-budget autopay ends with
     // the Initial Term (letter Section 2(c)).
-    const drsMeta = (invoice.metadata ?? {}) as { drsRole?: unknown; engagementId?: unknown };
+    const drsMeta = (invoice.metadata ?? {}) as { drsRole?: unknown; engagementId?: unknown; months?: unknown };
     if (subscriptionId && drsMeta.drsRole === "ad_spend_monthly") {
       await capAnnualAutopay(
         subscriptionId,
         typeof drsMeta.engagementId === "string" ? drsMeta.engagementId : null
       );
+    }
+    // The Book of Business Accelerator paid monthly: its payments stop by themselves after the last one.
+    if (subscriptionId && drsMeta.drsRole === "accelerator_monthly") {
+      await capAutopayAfter(subscriptionId, typeof drsMeta.months === "number" ? drsMeta.months : ACCELERATOR.MONTHS);
     }
 
     const baseCents = Number(session.metadata?.baseAmountCents);
@@ -903,13 +910,18 @@ export async function handleAutopaySubscriptionChanged(
     };
     await mergeAutopayEverywhere(parent, patch);
 
+    // The Accelerator's run ending on its own schedule (cancel_at) is the plan, not a cancellation.
+    if (deleted && isFixedAutopay(parent) && sub.cancel_at && sub.ended_at && sub.ended_at >= sub.cancel_at - 60) return;
+
     if (deleted) {
       try {
         await createNotification({
           userId: parent.ownerId,
           type: "autopay_canceled",
           title: "Autopay canceled",
-          message: `${parent.clientName}'s Digital Rainmaker autopay subscription was canceled in Stripe — monthly charges have stopped.`,
+          message: isFixedAutopay(parent)
+            ? `${parent.clientName}'s Book of Business Accelerator autopay was canceled in Stripe before its last payment — the remaining payments won't be charged.`
+            : `${parent.clientName}'s Digital Rainmaker autopay subscription was canceled in Stripe — monthly charges have stopped.`,
           metadata: {
             invoiceId: parent.id,
             invoiceNumber: parent.invoiceNumber,

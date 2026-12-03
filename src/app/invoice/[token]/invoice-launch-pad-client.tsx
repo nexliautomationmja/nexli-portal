@@ -15,7 +15,7 @@
 // ══════════════════════════════════════════════════════════
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { cardPriceCents } from "@/lib/drs-pricing";
+import { ACCELERATOR, cardPriceCents } from "@/lib/drs-pricing";
 import {
   LaunchPadShell,
   LpMessage,
@@ -467,6 +467,7 @@ export function InvoiceLaunchPadClient({ token }: { token: string }) {
           achOnly={inv.achOnly}
           chargebackWaived={Boolean(inv.chargebackWaived)}
           autopay={autopayEligible}
+          autopayPayments={inv.kind === "accelerator" && autopayEligible ? ACCELERATOR.MONTHS : undefined}
           currency={currency}
           paying={paying}
           onPay={handlePay}

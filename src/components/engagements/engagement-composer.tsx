@@ -13,6 +13,8 @@ import { generateDrsContent, fillClientPlaceholder } from "@/lib/engagement-defa
 import { generateDrsPerformanceContent, isPerformanceTemplateName } from "@/lib/drs-performance-letter";
 import { generateEnterpriseContent } from "@/lib/enterprise-engagement";
 import {
+  ACCELERATOR,
+  ACCELERATOR_UPFRONT_SAVING_CENTS,
   AGENCY,
   AGENCY_PREPAY_SAVING_CENTS,
   DRS_PRICING,
@@ -22,6 +24,7 @@ import {
   TERM_MONTHS,
   TOTAL_MONTHLY_CENTS,
   annualUpfrontCents,
+  type AcceleratorBilling,
   type AgencyBilling,
   type BillingPlan,
   type DrsSetupPricing,
@@ -81,6 +84,8 @@ export function EngagementComposer() {
   // Previous pricing's setup fee: $40,000, or the original $32,000.
   const [pricing, setPricing] = useState<DrsSetupPricing>("current");
   const setupCents = DRS_SETUP_FEES[pricing];
+  // New pricing's optional add-on (Dec 3 2026): the Book of Business Accelerator, monthly or up front.
+  const [accelerator, setAccelerator] = useState<AcceleratorBilling | null>(null);
   const [content, setContent] = useState("");
   const [contentTouched, setContentTouched] = useState(false);
   const [subjectText, setSubjectText] = useState("");
@@ -157,12 +162,13 @@ export function EngagementComposer() {
   const firm = company.trim() || signers[0]?.name.trim() || "";
   const subject = subjectTouched ? subjectText : autoSubject(offer, tier, firm, saved.find((t) => `tpl:${t.id}` === offer)?.name);
 
-  const offerSummary = useMemo(() => {
+  const offerSummary = useMemo((): { title: string; price: string; addOn?: string } | null => {
     const performance = `${AGENCY.PERFORMANCE_PERCENT}% performance pay · ad budget paid to Meta`;
+    const addOn = accelerator ? `+ Book of Business Accelerator · ${acceleratorPrice(accelerator)}` : undefined;
     if (offer === "drs_agency_monthly")
-      return { title: "Digital Rainmaker · Monthly", price: `${fmtWhole(AGENCY.FEE_MONTHLY_CENTS)}/mo from signing + ${performance}` };
+      return { title: "Digital Rainmaker · Monthly", price: `${fmtWhole(AGENCY.FEE_MONTHLY_CENTS)}/mo from signing + ${performance}`, addOn };
     if (offer === "drs_agency_prepay")
-      return { title: "Digital Rainmaker · Prepaid", price: `${fmtWhole(AGENCY.PREPAY_CENTS)} at signing by ACH or wire, for ${AGENCY.TERM_MONTHS} months + ${performance}` };
+      return { title: "Digital Rainmaker · Prepaid", price: `${fmtWhole(AGENCY.PREPAY_CENTS)} at signing by ACH or wire, for ${AGENCY.TERM_MONTHS} months + ${performance}`, addOn };
     const version = pricing === "original" ? " (original pricing)" : " (previous pricing)";
     if (offer === "drs_monthly")
       return {
@@ -177,15 +183,15 @@ export function EngagementComposer() {
     if (offer === "enterprise") return { title: `Nexli Enterprise · ${ENTERPRISE_TIERS[tier].label}`, price: fmtWhole(ENTERPRISE_TIERS[tier].priceCents) };
     const t = saved.find((x) => `tpl:${x.id}` === offer);
     return t ? { title: t.name, price: "Your template" } : null;
-  }, [offer, tier, saved, pricing, setupCents]);
+  }, [offer, tier, saved, pricing, setupCents, accelerator]);
 
   function chooseOffer(next: Offer, nextTier: EnterpriseTier = tier) {
     if (contentTouched && (next !== offer || nextTier !== tier) && !confirm("Switching replaces the letter text you edited. Continue?")) return;
     setOffer(next);
     setTier(nextTier);
     setContentTouched(false);
-    if (next === "drs_agency_monthly") setContent(generateDrsPerformanceContent("monthly"));
-    else if (next === "drs_agency_prepay") setContent(generateDrsPerformanceContent("prepay"));
+    if (next === "drs_agency_monthly") setContent(generateDrsPerformanceContent("monthly", accelerator));
+    else if (next === "drs_agency_prepay") setContent(generateDrsPerformanceContent("prepay", accelerator));
     else if (next === "drs_monthly") setContent(generateDrsContent("monthly", setupCents));
     else if (next === "drs_annual") setContent(generateDrsContent("annual", setupCents));
     else if (next === "enterprise") setContent(generateEnterpriseContent(nextTier));
@@ -202,6 +208,18 @@ export function EngagementComposer() {
       setOffer(null);
       setContent("");
       setContentTouched(false);
+    }
+  }
+
+  // New pricing's add-on: none, monthly or up front. Rewrites a new-pricing letter that's already chosen.
+  function chooseAccelerator(next: AcceleratorBilling | null) {
+    if (next === accelerator) return;
+    const rewrites = isAgencyOffer(offer);
+    if (rewrites && contentTouched && !confirm("Switching replaces the letter text you edited. Continue?")) return;
+    setAccelerator(next);
+    if (rewrites) {
+      setContentTouched(false);
+      setContent(generateDrsPerformanceContent(offer === "drs_agency_prepay" ? "prepay" : "monthly", next));
     }
   }
 
@@ -287,6 +305,7 @@ export function EngagementComposer() {
     setSigners([{ name: "", email: "" }]);
     setCompany("");
     setOffer(null);
+    setAccelerator(null);
     setContent("");
     setContentTouched(false);
     setSubjectText("");
@@ -318,7 +337,7 @@ export function EngagementComposer() {
 
   const stepSummary = [
     whoValid ? `${signers[0].name}${signers.length > 1 ? ` +${signers.length - 1}` : ""}${company.trim() ? ` · ${company.trim()}` : ""}` : "",
-    offerSummary ? offerSummary.title : "",
+    offerSummary ? `${offerSummary.title}${offerSummary.addOn ? " + Accelerator" : ""}` : "",
     "",
   ];
 
@@ -640,6 +659,7 @@ export function EngagementComposer() {
                     bonus={`+ ${AGENCY.PERFORMANCE_PERCENT}% performance pay · each prepaid month counts as ${fmtWhole(AGENCY.FEE_MONTHLY_CENTS)}`}
                   />
                 )}
+                {shownTab === "new" && hasNewPricing && <AcceleratorPicker value={accelerator} onChange={chooseAccelerator} />}
                 {shownTab === "previous" && hasPreviousPricing && (
                   <div className="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">Setup fee</p>
@@ -796,6 +816,11 @@ export function EngagementComposer() {
                     <p className="text-xs text-cyan-200" style={NUM_FONT}>
                       {offerSummary?.price}
                     </p>
+                    {offerSummary?.addOn && (
+                      <p className="mt-1 text-xs font-semibold text-amber-200" style={NUM_FONT}>
+                        {offerSummary.addOn}
+                      </p>
+                    )}
                     <p className="mt-1 text-[11px] text-neutral-400">Expires {expiresInDays} days after sending</p>
                   </div>
 
@@ -953,6 +978,76 @@ function OfferCard({
       )}
       {on && <span className="absolute right-4 top-4 flex h-6 w-6 items-center justify-center rounded-full bg-cyan-400 text-xs font-black text-[#020617]">✓</span>}
     </button>
+  );
+}
+
+/** "$5,000/mo × 3" or "$12,000 up front". */
+function acceleratorPrice(billing: AcceleratorBilling): string {
+  return billing === "upfront" ? `${fmtWhole(ACCELERATOR.UPFRONT_CENTS)} up front` : `${fmtWhole(ACCELERATOR.MONTHLY_CENTS)}/mo × ${ACCELERATOR.MONTHS}`;
+}
+
+/**
+ * The new pricing's add-on (Dec 3 2026): the Book of Business Accelerator —
+ * 90 days working the firm's existing clients for tax planning and CFO
+ * services, booked onto their calendar. Off by default; its own Section 15
+ * goes into the letter when picked.
+ */
+export function AcceleratorPicker({ value, onChange }: { value: AcceleratorBilling | null; onChange: (next: AcceleratorBilling | null) => void }) {
+  const options: { v: AcceleratorBilling | null; label: string; price: string; sub: string }[] = [
+    { v: null, label: "No add-on", price: "—", sub: "Just the Digital Rainmaker System" },
+    {
+      v: "monthly",
+      label: "Monthly",
+      price: `${fmtWhole(ACCELERATOR.MONTHLY_CENTS)}/mo`,
+      sub: `${ACCELERATOR.MONTHS} payments, first at signing, then autopay · stops by itself`,
+    },
+    {
+      v: "upfront",
+      label: "Up front",
+      price: fmtWhole(ACCELERATOR.UPFRONT_CENTS),
+      sub: `Paid at signing · saves ${fmtWhole(ACCELERATOR_UPFRONT_SAVING_CENTS)} (${fmtWhole(ACCELERATOR.UPFRONT_CENTS / ACCELERATOR.MONTHS)}/mo)`,
+    },
+  ];
+  return (
+    <div className={`rounded-3xl border p-4 transition sm:col-span-2 sm:p-5 ${value ? "border-amber-300/50 bg-amber-400/[0.06] shadow-xl shadow-amber-500/10" : "border-white/10 bg-white/[0.03]"}`}>
+      <div className="flex items-start gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400/30 to-orange-500/10 text-xl">📈</span>
+        <div className="min-w-0">
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300/90">Add-on · {ACCELERATOR.DAYS} days</p>
+          <p className="text-sm font-bold text-white">Book of Business Accelerator</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-neutral-400">
+            We work their existing clients for tax planning and CFO services and book the interested ones on their calendar. They sell. On top of the monthly fee and performance pay; their book never counts toward the {AGENCY.PERFORMANCE_PERCENT}%.
+          </p>
+        </div>
+      </div>
+      <div role="radiogroup" aria-label="Book of Business Accelerator" className="mt-3 grid gap-2 sm:grid-cols-3">
+        {options.map((o) => {
+          const on = value === o.v;
+          return (
+            <button
+              key={o.label}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange(o.v)}
+              className={`min-h-11 rounded-2xl border p-3 text-left transition ${
+                on ? (o.v ? "border-amber-300/70 bg-amber-400/15" : "border-white/30 bg-white/10") : "border-white/10 bg-white/[0.03] hover:border-amber-300/40"
+              }`}
+            >
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="text-xs font-bold text-white">{o.label}</span>
+                {o.v && (
+                  <span className="text-lg font-bold text-white" style={BIG_NUM}>
+                    {o.price}
+                  </span>
+                )}
+              </span>
+              <span className="mt-0.5 block text-[10px] leading-snug text-neutral-400">{o.sub}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

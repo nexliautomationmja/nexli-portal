@@ -29,7 +29,20 @@ import { isOneTimeLine } from "@/lib/recurring-copy";
 
 // "agency_monthly": the Nov 19 2026 pricing's $10,000 Agency Fee — its first
 // invoice goes out at signing, and paying it starts the subscription.
-export const AUTOPAY_ROLES = ["platform_monthly", "ad_spend_monthly", "agency_monthly"] as const;
+// "accelerator_monthly" (Dec 3 2026): the Book of Business Accelerator's
+// $5,000 × 3 — its own subscription, capped after the third charge
+// (capAutopayAfter), and never mirrored onto the engagement, whose
+// metadata.autopay stays the Agency Fee's (non-renewal stops THAT one).
+export const AUTOPAY_ROLES = ["platform_monthly", "ad_spend_monthly", "agency_monthly", "accelerator_monthly"] as const;
+
+/** Autopay roles whose subscription is a fixed number of payments, not the engagement's ongoing fee. */
+const FIXED_AUTOPAY_ROLES: readonly string[] = ["accelerator_monthly"];
+
+/** True for an invoice whose autopay is a fixed run of payments (the Accelerator), not the engagement's fee. */
+export function isFixedAutopay(invoice: Pick<InvoiceRow, "metadata">): boolean {
+  const role = metaOf(invoice).drsRole;
+  return typeof role === "string" && FIXED_AUTOPAY_ROLES.includes(role);
+}
 export type AutopayRole = (typeof AUTOPAY_ROLES)[number];
 export type AutopayMethod = "ach" | "card";
 
@@ -202,7 +215,10 @@ export async function createAutopayCheckout(params: {
     metadata,
     subscription_data: {
       metadata,
-      description: "Digital Rainmaker System — monthly autopay",
+      description:
+        meta.drsRole === "accelerator_monthly"
+          ? "Book of Business Accelerator — monthly payments (stops by itself)"
+          : "Digital Rainmaker System — monthly autopay",
     },
     success_url: params.successUrl,
     cancel_url: params.cancelUrl,
@@ -271,7 +287,8 @@ export async function mergeAutopayEverywhere(
   try {
     await mergeInvoiceAutopay(invoice.id, patch);
     const engagementId = metaOf(invoice).engagementId;
-    if (typeof engagementId === "string" && engagementId) {
+    // The engagement's autopay is its ongoing fee's; a fixed run (the Accelerator) stays on its own invoice.
+    if (typeof engagementId === "string" && engagementId && !isFixedAutopay(invoice)) {
       await mergeEngagementAutopay(engagementId, patch);
     }
   } catch (err) {
@@ -296,6 +313,28 @@ export async function setAutopayEnd(subscriptionId: string, endsAt: Date | null)
   } catch (err) {
     console.error(`Autopay: could not set the end date on subscription ${subscriptionId}:`, err);
     return false;
+  }
+}
+
+/**
+ * A fixed run of monthly payments (the Book of Business Accelerator, Dec 3
+ * 2026: three): once the subscription exists, set cancel_at at the end of
+ * its Nth monthly period, with no proration — Stripe charges N times and
+ * stops. Same approach as capAnnualAutopay. Never throws.
+ */
+export async function capAutopayAfter(subscriptionId: string, months: number): Promise<void> {
+  if (!Number.isFinite(months) || months < 1) return;
+  try {
+    const stripe = getStripe();
+    const sub = await stripe.subscriptions.retrieve(subscriptionId);
+    if (sub.cancel_at || sub.status === "canceled") return;
+    const cancelAt = addMonthsClampedUtc(new Date(sub.billing_cycle_anchor * 1000), months);
+    await stripe.subscriptions.update(subscriptionId, {
+      cancel_at: Math.floor(cancelAt.getTime() / 1000),
+      proration_behavior: "none",
+    });
+  } catch (err) {
+    console.error(`Autopay: could not cap subscription ${subscriptionId} after ${months} payments:`, err);
   }
 }
 

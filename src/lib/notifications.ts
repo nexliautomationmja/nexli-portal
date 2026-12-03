@@ -26,7 +26,8 @@ export type NotificationType =
   | "bank_transfer_sent"
   | "bank_transfer_review"
   | "annual_term_ending"
-  | "performance_statement";
+  | "performance_statement"
+  | "accelerator_paid";
 
 interface CreateNotificationParams {
   userId: string;
@@ -67,6 +68,7 @@ const TYPE_CONFIG: Record<
   bank_transfer_review: { emoji: "\u{1F50E}", color: "#F59E0B" },
   annual_term_ending: { emoji: "\u{1F4C5}", color: "#F59E0B" },
   performance_statement: { emoji: "\u{1F4C8}", color: "#10B981" },
+  accelerator_paid: { emoji: "\u{1F4DA}", color: "#F59E0B" },
 };
 
 /** Where tapping the phone notification opens. */
@@ -80,6 +82,7 @@ const PUSH_URL: Record<NotificationType, string> = {
   autopay_failed: "/dashboard/invoices",
   autopay_canceled: "/dashboard/invoices",
   performance_statement: "/dashboard/invoices",
+  accelerator_paid: "/dashboard/engagements",
   annual_term_ending: "/dashboard/engagements",
   engagement_signed: "/dashboard/engagements",
   esign_completed: "/dashboard/engagements",

@@ -2,7 +2,7 @@ import { oneTimeCentsOf } from "@/lib/recurring-copy";
 import { db } from "@/db";
 import { invoices, engagements, engagementSigners } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
-import { AGENCY, DRS_PRICING } from "@/lib/drs-pricing";
+import { ACCELERATOR, AGENCY, DRS_PRICING } from "@/lib/drs-pricing";
 
 /**
  * Book of business for any tenant: signed engagements + paid invoices owned
@@ -282,6 +282,14 @@ export async function getBookOfBusiness(
       const prepaidEnd = addMonths(new Date(r.paidAt), AGENCY.TERM_MONTHS).getTime();
       if (now < prepaidEnd) {
         roll.mrr += Math.round(total / AGENCY.TERM_MONTHS);
+      }
+    }
+    // The Book of Business Accelerator paid up front (Dec 3 2026) counts like
+    // its monthly version would: spread over its three months. (Paid monthly,
+    // its recurring parent already counts until its recurringEndDate.)
+    if (drsRole === "accelerator_upfront" && r.status === "paid" && r.paidAt) {
+      if (now < addMonths(new Date(r.paidAt), ACCELERATOR.MONTHS).getTime()) {
+        roll.mrr += Math.round(total / ACCELERATOR.MONTHS);
       }
     }
     invoiceMap.set(key, roll);

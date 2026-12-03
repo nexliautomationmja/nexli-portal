@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildDrsTemplate, fillClientPlaceholder } from "@/lib/engagement-defaults";
-import { AGENCY, DRS_PRICING_LABEL, DRS_SETUP_FEES, type AgencyBilling, type BillingPlan, type DrsPricing } from "@/lib/drs-pricing";
+import { AGENCY, DRS_PRICING_LABEL, DRS_SETUP_FEES, type AcceleratorBilling, type AgencyBilling, type BillingPlan, type DrsPricing } from "@/lib/drs-pricing";
 import { buildDrsPerformanceLetter, performanceLetterTerms } from "@/lib/drs-performance-letter";
 import {
   ACCENT,
@@ -57,12 +57,14 @@ export function EngagePreviewClient() {
   const [pricing, setPricing] = useState<DrsPricing>("performance");
   const [plan, setPlan] = useState<BillingPlan>("monthly"); // previous pricing: monthly | annual
   const [billing, setBilling] = useState<AgencyBilling>("monthly"); // new pricing: monthly | prepaid
+  // New pricing's Book of Business Accelerator add-on (Section 15): none, monthly or up front.
+  const [accelerator, setAccelerator] = useState<AcceleratorBilling | null>(null);
   const isNew = pricing === "performance";
   const setupCents = DRS_SETUP_FEES[pricing === "performance" ? "current" : pricing];
   const figures = drsFigures(setupCents);
   const letter = useMemo(
-    () => fillClientPlaceholder(isNew ? buildDrsPerformanceLetter(billing) : buildDrsTemplate(plan, setupCents), SAMPLE_FIRM),
-    [isNew, billing, plan, setupCents]
+    () => fillClientPlaceholder(isNew ? buildDrsPerformanceLetter(billing, accelerator) : buildDrsTemplate(plan, setupCents), SAMPLE_FIRM),
+    [isNew, billing, accelerator, plan, setupCents]
   );
   const agency = useMemo(() => (isNew ? agencyFigures(performanceLetterTerms(letter)) : null), [isNew, letter]);
   const { sections } = useMemo(() => parseLetter(letter), [letter]);
@@ -140,6 +142,27 @@ export function EngagePreviewClient() {
             </button>
           ))}
         </div>
+        {isNew && (
+          <div
+            role="group"
+            aria-label="Preview Book of Business Accelerator"
+            className="inline-flex self-start rounded-full p-1 bg-white/5 border border-white/10"
+          >
+            {([null, "monthly", "upfront"] as const).map((v) => (
+              <button
+                key={v ?? "none"}
+                type="button"
+                onClick={() => setAccelerator(v)}
+                aria-pressed={accelerator === v}
+                className={`min-h-11 sm:min-h-0 px-3 sm:px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+                  accelerator === v ? "bg-amber-500 text-white shadow-lg shadow-amber-500/30" : "text-neutral-400 hover:text-white"
+                }`}
+              >
+                {v === null ? "No add-on" : v === "monthly" ? "Accelerator · monthly" : "Accelerator · up front"}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* ─── Hero ─── */}

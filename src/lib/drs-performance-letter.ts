@@ -39,10 +39,13 @@
  */
 
 import {
+  ACCELERATOR,
+  ACCELERATOR_UPFRONT_SAVING_CENTS,
   AGENCY,
   AGENCY_PREPAY_SAVING_CENTS,
   LAUNCH_TARGET_DAYS,
   SETUP_SCOPE,
+  type AcceleratorBilling,
   type AgencyBilling,
 } from "./drs-pricing";
 import { CLIENT_PLACEHOLDER } from "./engagement-defaults";
@@ -53,7 +56,7 @@ function fmt(cents: number): string {
 }
 
 const WORDS: Record<number, string> = {
-  5: "five", 6: "six", 7: "seven", 10: "ten", 12: "twelve", 21: "twenty-one", 30: "thirty", 72: "seventy-two", 90: "ninety",
+  3: "three", 5: "five", 6: "six", 7: "seven", 10: "ten", 12: "twelve", 21: "twenty-one", 30: "thirty", 72: "seventy-two", 90: "ninety",
 };
 
 /** "six (6)" */
@@ -101,6 +104,57 @@ export function performanceLine(percent: number = AGENCY.PERFORMANCE_PERCENT): s
   return `) Performance Pay: ${percent}% of Net Attributed Revenue`;
 }
 
+// ── Book of Business Accelerator (Dec 3 2026 add-on) ────
+
+/** The add-on's own section (Section 15 when chosen; Electronic Signatures moves to 16). */
+export const ACCELERATOR_SECTION_HEADING = "BOOK OF BUSINESS ACCELERATOR";
+const ACCELERATOR_SECTION_NUM = 15;
+
+/** Section 2's add-on line — where billing reads how the Accelerator is paid and what it costs. */
+export function acceleratorFeeLine(billing: AcceleratorBilling): string {
+  return billing === "upfront"
+    ? `) Book of Business Accelerator: ${fmt(ACCELERATOR.UPFRONT_CENTS)} USD, one-time`
+    : `) Book of Business Accelerator: ${fmt(ACCELERATOR.MONTHLY_CENTS)} USD/month for ${n(ACCELERATOR.MONTHS)} months`;
+}
+
+// Phrases the shipped Accelerator section contains (add one when it's reworded).
+const ACCELERATOR_REVISION_MARKERS = [
+  "Section 7216 of the Internal Revenue Code", // 15(b): the client's permission to share and contact
+  "No person or business on the Client List is an Attributed Client", // 15(e): no Performance Pay on the book
+  "does not renew; another Accelerator requires a separate written agreement", // 15(c)
+];
+
+/** Section 2's clause for the add-on (its letter comes after the Initial Term's). */
+function acceleratorFeeClause(letter: string, billing: AcceleratorBilling): string {
+  const monthly = fmt(ACCELERATOR.MONTHLY_CENTS);
+  const months = n(ACCELERATOR.MONTHS);
+  return billing === "upfront"
+    ? `${letter}${acceleratorFeeLine("upfront")} — An add-on Client has chosen, set out in Section 15: ninety (90) days working Client's existing clients for its tax planning and CFO services. Paid in full upon execution of this Agreement, in place of ${months} monthly payments of ${monthly} USD (a saving of ${fmt(ACCELERATOR_UPFRONT_SAVING_CENTS)} USD). It is in addition to the Agency Fee and Performance Pay.`
+    : `${letter}${acceleratorFeeLine("monthly")} — An add-on Client has chosen, set out in Section 15: ninety (90) days working Client's existing clients for its tax planning and CFO services. Paid in ${months} monthly payments (${fmt(ACCELERATOR.MONTHLY_CENTS * ACCELERATOR.MONTHS)} USD in total): the first is due upon execution of this Agreement and the other two are charged automatically (autopay), after which the Accelerator Fee stops. It is in addition to the Agency Fee and Performance Pay.`;
+}
+
+/** Section 15, only in letters where the client chose the Accelerator. */
+function acceleratorSection(billing: AcceleratorBilling): string {
+  const monthly = fmt(ACCELERATOR.MONTHLY_CENTS);
+  const months = n(ACCELERATOR.MONTHS);
+  const days = n(ACCELERATOR.DAYS);
+  const fee =
+    billing === "upfront"
+      ? `${fmt(ACCELERATOR.UPFRONT_CENTS)} USD, paid in full upon execution of this Agreement, in place of ${months} monthly payments of ${monthly} USD (a saving of ${fmt(ACCELERATOR_UPFRONT_SAVING_CENTS)} USD). It may be paid by credit or debit card, ACH bank transfer or wire (Section 4(a)).`
+      : `${monthly} USD/month for ${months} months (${fmt(ACCELERATOR.MONTHLY_CENTS * ACCELERATOR.MONTHS)} USD in total). The first payment is due upon execution of this Agreement. Client pays it once, by credit or debit card or ACH bank transfer, and the second and third payments are then charged automatically to that payment method (autopay), one and two months after the first; no further Accelerator payment is charged after the third.`;
+  return `a) What It Is: For ${days} days, Provider works Client's existing book of business — the clients Client already serves — to book conversations about Client's tax planning and CFO (outsourced financial officer and advisory) services. Provider writes and sends the outreach in Client's name, by email and text message and through any other channel Client approves in writing, using the system Provider builds for Client; follows up with the clients who respond; and books the interested ones directly onto Client's calendar. Client holds those conversations and sells and delivers its own services. Provider does not advise Client's clients, quote Client's prices, or sell or deliver Client's services.
+
+b) Client List: Client will give Provider a list of the existing and former clients it wants contacted (the "Client List"), with each one's name, email address and phone number and, if Client wishes, the services each one uses today. The Client List must not include Social Security numbers, tax returns, or bank or other financial account details. Client confirms that it is permitted to share the Client List with Provider and to have Provider contact each person on it, by the channels above, on Client's behalf, including any consent its clients must give under Section 7216 of the Internal Revenue Code, Client's professional rules, and the laws governing marketing emails and text messages, and Client is responsible for obtaining any such consent. The Client List is Client Data (Section 10(b)). Provider uses it only to provide the services under this Agreement, honors every opt-out, and stops contacting anyone who asks.
+
+c) Accelerator Period: Provider begins once it has received both the first Accelerator payment (or the Accelerator paid in full) and the Client List, and the Accelerator runs for ${days} days from that day (the "Accelerator Period"). If Client has not delivered the Client List within ${n(ACCELERATOR.LIST_DAYS)} days after that payment, the Accelerator Period begins on that ${ACCELERATOR.LIST_DAYS === 10 ? "tenth" : `${ACCELERATOR.LIST_DAYS}th`} day. Email outreach may begin before Client's text-message registration (Section 1) is approved; text messages are sent once it is. The Accelerator ends at the end of the Accelerator Period and does not renew; another Accelerator requires a separate written agreement.
+
+d) Accelerator Fee: ${fee} The Accelerator Fee is non-refundable (Section 4(b)), and it is not reduced if Client delivers the Client List late, chooses not to contact part of it, or holds fewer conversations than Provider books.
+
+e) Separate from the Agency Fee and Performance Pay: The Accelerator Fee is in addition to the Agency Fee and Performance Pay. It is not credited against Performance Pay, and the Agency Fee is not credited against it. No person or business on the Client List is an Attributed Client (Section 3(d)), so amounts Client receives from them are never Attributed Revenue.
+
+f) No Guarantee: Provider does not guarantee any number of responses, booked conversations or sales (Section 8(c)). Whether a client buys is up to that client and to Client.`;
+}
+
 // Phrases every currently shipped performance letter contains. ADD ONE
 // whenever a clause is rewritten, so the signing page's summaries (which
 // describe this revision) hide on letters that say something else.
@@ -122,8 +176,13 @@ const PERFORMANCE_REVISION_MARKERS = [
  * Builds the letter for the chosen way of paying the Agency Fee. Section
  * numbering and headings are identical for both — the signing page maps its
  * summaries by heading.
+ *
+ * `accelerator` adds the Book of Business Accelerator (Dec 3 2026): a line
+ * in Section 1, the last clause of Section 2, and its own Section 15, with
+ * Electronic Signatures moving to 16. Nothing else changes, so every
+ * "Section N" reference and revision marker still holds.
  */
-export function buildDrsPerformanceLetter(billing: AgencyBilling = "monthly"): string {
+export function buildDrsPerformanceLetter(billing: AgencyBilling = "monthly", accelerator: AcceleratorBilling | null = null): string {
   const prepaid = billing === "prepay";
   const fee = fmt(AGENCY.FEE_MONTHLY_CENTS);
   const prepay = fmt(AGENCY.PREPAY_CENTS);
@@ -157,7 +216,9 @@ export function buildDrsPerformanceLetter(billing: AgencyBilling = "monthly"): s
     "The fee is for the complete system: parts of it cannot be removed, paused or priced separately, and the fee is not reduced if Client chooses not to use part of it.";
 
   // Section 2's clauses are lettered in order; the prepaid letter has one more.
-  const letters = prepaid ? { performance: "c", budget: "d", term: "e" } : { performance: "b", budget: "c", term: "d" };
+  const letters = prepaid
+    ? { performance: "c", budget: "d", term: "e", accelerator: "f" }
+    : { performance: "b", budget: "c", term: "d", accelerator: "e" };
 
   const feeClauses = prepaid
     ? `${agencyPrepayLine()} — Due upon execution of this Agreement, in place of the ${n(AGENCY.TERM_MONTHS)} monthly Agency Fees of ${fee} USD for the Initial Term (a saving of ${saving} USD). It pays for the complete Phase 1 build itemized in Section 1 and for the Phase 2 ongoing operation of all of it — ${upkeepScope} — for the Initial Term. There is no separate setup fee. ${oneSystem} ${PREPAY_BANK_ONLY} The Six-Month Prepayment is non-refundable, in whole and in part.
@@ -171,7 +232,16 @@ ${letters.performance}${performanceLine()} for each Month, with the Agency Fee f
 
 ${letters.budget}) Advertising Budget: at least ${minBudget} USD/month — Client's advertising budget is separate from Provider's fees. It is paid by Client directly to the advertising platform (Meta, Google, etc.), on Client's own payment method and in Client's own advertising account. Provider does not collect, hold, place or invoice it, and cannot refund it. Client approves its monthly budget in writing (email is sufficient); Provider manages Client's campaigns within the approved budget and does not exceed it without Client's written approval. Client keeps a valid payment method on its advertising account so the campaigns can run, and no fee under this Agreement is reduced or paused if Client lowers or pauses its budget.
 
-${letters.term}) Initial Term: ${term} months from the date of last signature below, renewing for successive terms of ${term} months, as set out in Section 4(d).`;
+${letters.term}) Initial Term: ${term} months from the date of last signature below, renewing for successive terms of ${term} months, as set out in Section 4(d).${
+    accelerator ? `\n\n${acceleratorFeeClause(letters.accelerator, accelerator)}` : ""
+  }`;
+
+  // The add-on, when chosen: a pointer in Section 1, then its own Section 15.
+  const acceleratorScope = accelerator
+    ? `\n\nBook of Business Accelerator (add-on). Client has also chosen the Book of Business Accelerator: for ${n(ACCELERATOR.DAYS)} days Provider works Client's existing clients for Client's tax planning and CFO services and books the interested ones onto Client's calendar. It is set out in Section 15 and paid for separately (Section 2).`
+    : "";
+  const acceleratorBlock = accelerator ? `${ACCELERATOR_SECTION_NUM}. ${ACCELERATOR_SECTION_HEADING}\n\n${acceleratorSection(accelerator)}\n\n` : "";
+  const signaturesNum = accelerator ? ACCELERATOR_SECTION_NUM + 1 : ACCELERATOR_SECTION_NUM;
 
   const prepaidCredit = prepaid
     ? ` For each Month of a term that Client has prepaid, the Agency Fee for that Month (${fee} USD) is treated as paid and is credited in the same way.`
@@ -202,7 +272,7 @@ Phase 1 — Build (included in the Agency Fee; no setup fee). The build takes ab
 
 ${scopeText}
 
-Phase 2 — Ongoing Operation (included in the Agency Fee). For the term of this Agreement, Provider will maintain, update and support everything delivered in Phase 1 — Client's website, client portal and dashboard, funnel and automations; manage and optimize Client's advertising campaigns, including continued creative production; provide technical support; deliver weekly updates and performance reporting; and cover the AI usage required to operate the system.
+Phase 2 — Ongoing Operation (included in the Agency Fee). For the term of this Agreement, Provider will maintain, update and support everything delivered in Phase 1 — Client's website, client portal and dashboard, funnel and automations; manage and optimize Client's advertising campaigns, including continued creative production; provide technical support; deliver weekly updates and performance reporting; and cover the AI usage required to operate the system.${acceleratorScope}
 
 Launch: "Launch" means the day the Phase 1 build is complete (or deemed complete under Section 5(c)) and Client's advertising goes live. Billing and the Initial Term begin at signing, not at Launch: the build runs inside the first month.
 
@@ -310,7 +380,7 @@ This Agreement shall be governed by and construed in accordance with the laws of
 
 This Agreement constitutes the entire agreement between the parties and supersedes all prior or contemporaneous negotiations, representations, warranties, and agreements, whether written or oral. This Agreement may not be amended except in writing signed by both parties.
 
-15. ELECTRONIC SIGNATURES
+${acceleratorBlock}${signaturesNum}. ELECTRONIC SIGNATURES
 
 The parties agree that electronic signatures are legally binding and this Agreement may be executed electronically in compliance with the ESIGN Act (15 U.S.C. § 7001) and the Uniform Electronic Transactions Act (UETA).`;
 }
@@ -383,11 +453,56 @@ export function isCurrentPerformanceRevision(content: string, billing: AgencyBil
     content.includes(performanceLine()) &&
     PERFORMANCE_REVISION_MARKERS.every((m) => content.includes(m)) &&
     // The prepaid letter's bank-transfer-only clause (Nov 19 2026, later the same day).
-    (billing !== "prepay" || content.includes(PREPAY_BANK_ONLY))
+    (billing !== "prepay" || content.includes(PREPAY_BANK_ONLY)) &&
+    isCurrentAcceleratorRevision(content)
   );
 }
 
-/** Generates the letter the composer sends for the chosen billing. */
-export function generateDrsPerformanceContent(billing: AgencyBilling = "monthly"): string {
-  return buildDrsPerformanceLetter(billing);
+// ── Readers: the Book of Business Accelerator ───────────
+
+/** The Accelerator a signed letter includes, read from its own text. */
+export interface AcceleratorTerms {
+  billing: AcceleratorBilling;
+  /** Each monthly payment, in cents (also what the up-front price is compared with). */
+  monthlyCents: number;
+  /** How many monthly payments (monthly) or months it replaces (up front). */
+  months: number;
+  /** The up-front price, in cents (up-front letters only). */
+  upfrontCents: number | null;
+  /** Everything the client pays for it, in cents. */
+  totalCents: number;
+}
+
+const ACCELERATOR_HEADING_RE = new RegExp(`^\\d+\\. ${ACCELERATOR_SECTION_HEADING}$`, "m");
+
+/**
+ * The Accelerator this letter includes, or null when it has none. Amounts
+ * come from its Section 2 line; anything a hand-edited letter doesn't state
+ * falls back to today's constants.
+ */
+export function acceleratorOfLetter(content: string | null | undefined): AcceleratorTerms | null {
+  const text = content ?? "";
+  if (!ACCELERATOR_HEADING_RE.test(text)) return null;
+  const upfront = /\) Book of Business Accelerator: \$([\d,]+(?:\.\d{1,2})?) USD, one-time/.exec(text);
+  const monthly = /\) Book of Business Accelerator: \$([\d,]+(?:\.\d{1,2})?) USD\/month for [a-z-]+ \((\d+)\) months/.exec(text);
+  if (upfront || (!monthly && text.includes("USD, paid in full upon execution of this Agreement, in place of"))) {
+    const upfrontCents = centsOf(upfront?.[1]) ?? ACCELERATOR.UPFRONT_CENTS;
+    return { billing: "upfront", monthlyCents: ACCELERATOR.MONTHLY_CENTS, months: ACCELERATOR.MONTHS, upfrontCents, totalCents: upfrontCents };
+  }
+  const monthlyCents = centsOf(monthly?.[1]) ?? ACCELERATOR.MONTHLY_CENTS;
+  const count = monthly ? Number(monthly[2]) : NaN;
+  const months = Number.isFinite(count) && count > 0 && count <= 12 ? count : ACCELERATOR.MONTHS;
+  return { billing: "monthly", monthlyCents, months, upfrontCents: null, totalCents: monthlyCents * months };
+}
+
+/** A letter without the Accelerator, or one whose Accelerator is today's wording (summaries show only then). */
+function isCurrentAcceleratorRevision(content: string): boolean {
+  const acc = acceleratorOfLetter(content);
+  if (!acc) return true;
+  return content.includes(acceleratorFeeLine(acc.billing)) && ACCELERATOR_REVISION_MARKERS.every((m) => content.includes(m));
+}
+
+/** Generates the letter the composer sends for the chosen billing (and the add-on, when chosen). */
+export function generateDrsPerformanceContent(billing: AgencyBilling = "monthly", accelerator: AcceleratorBilling | null = null): string {
+  return buildDrsPerformanceLetter(billing, accelerator);
 }

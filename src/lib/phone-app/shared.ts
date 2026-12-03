@@ -16,6 +16,7 @@ export const PUSH_KINDS = [
   { id: "autopay_failed", label: "Autopay failed", group: "Money", on: true },
   { id: "autopay_canceled", label: "Autopay canceled", group: "Money", on: true },
   { id: "performance_statement", label: "Performance statements", group: "Money", on: true },
+  { id: "accelerator_paid", label: "Book of Business Accelerator paid", group: "Money", on: true },
   { id: "annual_term_ending", label: "Terms ending", group: "Money", on: true },
   { id: "invoice_sent", label: "Invoices sent", group: "Money", on: false },
   { id: "portal_message", label: "Client messages", group: "Clients", on: true },

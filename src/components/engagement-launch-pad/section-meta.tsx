@@ -5,6 +5,7 @@
 
 import { PATHS, type Accent } from "@/components/launch-pad";
 import {
+  ACCELERATOR,
   AGENCY,
   DRS_PRICING,
   FIRST_MONTH_AD_BONUS_CENTS,
@@ -20,7 +21,7 @@ import {
   renewalCents,
   type EnterpriseTier,
 } from "@/lib/enterprise-pricing";
-import { performanceLetterTerms, type PerformanceLetterTerms } from "@/lib/drs-performance-letter";
+import { performanceLetterTerms, type AcceleratorTerms, type PerformanceLetterTerms } from "@/lib/drs-performance-letter";
 import { LETTER_ICONS as X } from "./icons";
 import { usd } from "./parse";
 
@@ -35,6 +36,8 @@ export interface SummaryContext {
   bonus: boolean;
   /** DRS on the Nov 19 2026 pricing: the letter's own fee, percentage and billing. */
   agency?: PerformanceLetterTerms;
+  /** That letter's Book of Business Accelerator add-on (Section 15), when it has one. */
+  accelerator?: AcceleratorTerms;
 }
 
 export interface SectionMeta {
@@ -221,7 +224,8 @@ export const DRS_PERFORMANCE_SECTION_META: Record<string, SectionMeta> = {
       const fee = f.prepay
         ? `${f.prepay} is due at signing, paid by bank transfer (ACH or wire), and covers your first ${f.term} months, in place of ${f.term} monthly fees of ${f.fee} (you save ${f.saving}). Later terms are billed ${f.fee} a month on autopay unless you prepay again.`
         : `${f.fee} a month. The first ${f.fee} is due at signing, and each month after is charged automatically.`;
-      return `${fee} On top of that comes ${f.percent} performance pay (Section 3): ${f.prepay ? `each prepaid month counts as ${f.fee} toward it` : `your ${f.fee} for the month counts toward it`}, so you're only invoiced the difference. Your ad budget, at least ${f.minBudget} a month, isn't paid to Nexli: you pay the ad platform directly on your own card, within the budget you approve. Initial term: ${f.term} months from signing, renewing ${f.term} months at a time.`;
+      const acc = ctx.accelerator ? ` You also chose the Book of Business Accelerator add-on: ${acceleratorPriceText(ctx.accelerator)} (Section 15).` : "";
+      return `${fee} On top of that comes ${f.percent} performance pay (Section 3): ${f.prepay ? `each prepaid month counts as ${f.fee} toward it` : `your ${f.fee} for the month counts toward it`}, so you're only invoiced the difference. Your ad budget, at least ${f.minBudget} a month, isn't paid to Nexli: you pay the ad platform directly on your own card, within the budget you approve. Initial term: ${f.term} months from signing, renewing ${f.term} months at a time.${acc}`;
     },
   },
   "PERFORMANCE PAY": {
@@ -289,8 +293,23 @@ export const DRS_PERFORMANCE_SECTION_META: Record<string, SectionMeta> = {
   },
   "GOVERNING LAW": DRS_SECTION_META["GOVERNING LAW"],
   "ENTIRE AGREEMENT": DRS_SECTION_META["ENTIRE AGREEMENT"],
+  "BOOK OF BUSINESS ACCELERATOR": {
+    icon: X.calendar,
+    accent: "amber",
+    summary: (ctx) => {
+      const price = ctx.accelerator ? acceleratorPriceText(ctx.accelerator) : `${usd(ACCELERATOR.MONTHLY_CENTS)} a month for ${ACCELERATOR.MONTHS} months`;
+      return `An add-on you chose. For ${ACCELERATOR.DAYS} days Nexli reaches out to your existing clients, by email and text in your firm's name, about your tax planning and CFO services, follows up, and books the interested ones onto your calendar. You hold those conversations and sell your own services. It costs ${price}, on top of your monthly fee and performance pay, and it's non-refundable. The ${ACCELERATOR.DAYS} days start once Nexli has your payment and your client list (or ${ACCELERATOR.LIST_DAYS} days after the payment if the list hasn't arrived). Send names, emails and phone numbers only: no Social Security numbers, returns or account details. Sharing the list and having Nexli contact those clients must be allowed for your firm, including any client consent the IRS's Section 7216 rules, your professional rules or email and texting laws require; getting it is up to you. Money you collect from clients on your list never counts toward performance pay. No number of bookings or sales is guaranteed, and it doesn't renew.`;
+    },
+  },
   "ELECTRONIC SIGNATURES": DRS_SECTION_META["ELECTRONIC SIGNATURES"],
 };
+
+/** "$5,000 a month for 3 months ($15,000), the first at signing and the rest on autopay" / "$12,000 paid in full at signing …". */
+export function acceleratorPriceText(a: AcceleratorTerms): string {
+  return a.billing === "upfront"
+    ? `${usd(a.upfrontCents ?? a.totalCents)} paid in full at signing, instead of ${a.months} payments of ${usd(a.monthlyCents)} (you save ${usd(Math.max(0, a.monthlyCents * a.months - (a.upfrontCents ?? a.totalCents)))})`
+    : `${usd(a.monthlyCents)} a month for ${a.months} months (${usd(a.totalCents)}), the first at signing and the rest on autopay, then it stops`;
+}
 
 // ─── Nexli Enterprise License ──────────────────────────────
 

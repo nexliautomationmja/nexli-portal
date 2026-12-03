@@ -4,13 +4,20 @@
 
 import { ACCENT, Icon, IconChip, LpCard, PATHS, SYNE, labelCls, type Accent } from "@/components/launch-pad";
 import {
+  ACCELERATOR,
   DRS_PRICING,
   TERM_MONTHS,
   LAUNCH_TARGET_DAYS,
   type BillingPlan,
 } from "@/lib/drs-pricing";
 import { drsLetterTerms } from "@/lib/engagement-defaults";
-import { isPerformanceLetter, performanceLetterTerms, type PerformanceLetterTerms } from "@/lib/drs-performance-letter";
+import {
+  acceleratorOfLetter,
+  isPerformanceLetter,
+  performanceLetterTerms,
+  type AcceleratorTerms,
+  type PerformanceLetterTerms,
+} from "@/lib/drs-performance-letter";
 import {
   ENTERPRISE,
   ENTERPRISE_TIERS,
@@ -175,7 +182,7 @@ export function DrsAtAGlance({
 }
 
 /** The Nov 19 2026 pricing: Agency Fee (or the six months prepaid) + Performance Pay, ad budget paid to the platform. */
-export function DrsPerformanceAtAGlance({ terms }: { terms: PerformanceLetterTerms }) {
+export function DrsPerformanceAtAGlance({ terms, accelerator = null }: { terms: PerformanceLetterTerms; accelerator?: AcceleratorTerms | null }) {
   const f = agencyFigures(terms);
   const tiles: Tile[] = [
     f.prepay
@@ -208,13 +215,31 @@ export function DrsPerformanceAtAGlance({ terms }: { terms: PerformanceLetterTer
   const steps: Step[] = [
     {
       n: 1,
-      title: "Pay the first invoice",
-      sub: f.prepay ? `${f.prepay} at signing · ACH or wire` : `${f.fee} at signing · card or ACH`,
+      title: accelerator ? "Pay the first invoices" : "Pay the first invoice",
+      sub: `${f.prepay ? `${f.prepay} at signing · ACH or wire` : `${f.fee} at signing · card or ACH`}${
+        accelerator ? ` · + ${usd(accelerator.billing === "upfront" ? accelerator.upfrontCents ?? accelerator.totalCents : accelerator.monthlyCents)} Accelerator` : ""
+      }`,
     },
     { n: 2, title: "Launch Pad opens, build begins", sub: "Opens once paid · submit your items within 5 days" },
     { n: 3, title: "Launch: your ads go live", sub: `About ${LAUNCH_TARGET_DAYS} days after your materials` },
   ];
-  return <GlanceCard tiles={tiles} steps={steps} />;
+  // The Book of Business Accelerator add-on (Section 15), in the gold band.
+  const addOn: Bonus | undefined = accelerator
+    ? accelerator.billing === "upfront"
+      ? {
+          eyebrow: "Add-on · Book of Business Accelerator",
+          value: usd(accelerator.upfrontCents ?? accelerator.totalCents),
+          rest: "paid in full",
+          note: `${ACCELERATOR.DAYS} days working your existing clients for tax planning and CFO services, booked onto your calendar · saves ${usd(Math.max(0, accelerator.monthlyCents * accelerator.months - (accelerator.upfrontCents ?? accelerator.totalCents)))} vs monthly`,
+        }
+      : {
+          eyebrow: "Add-on · Book of Business Accelerator",
+          value: `${usd(accelerator.monthlyCents)}/mo`,
+          rest: `for ${accelerator.months} months`,
+          note: `${ACCELERATOR.DAYS} days working your existing clients for tax planning and CFO services, booked onto your calendar · autopay, stops by itself`,
+        }
+    : undefined;
+  return <GlanceCard tiles={tiles} steps={steps} bonus={addOn} />;
 }
 
 export function EnterpriseAtAGlance({ tier }: { tier: EnterpriseTier }) {
@@ -264,7 +289,7 @@ export function LetterAtAGlance({
   content?: string;
 }) {
   if (kind === "drs") {
-    if (isPerformanceLetter(content)) return <DrsPerformanceAtAGlance terms={performanceLetterTerms(content)} />;
+    if (isPerformanceLetter(content)) return <DrsPerformanceAtAGlance terms={performanceLetterTerms(content)} accelerator={acceleratorOfLetter(content)} />;
     const terms = drsLetterTerms(content);
     return <DrsAtAGlance plan={plan} setupCents={terms.setupCents} bonus={terms.bonus} />;
   }

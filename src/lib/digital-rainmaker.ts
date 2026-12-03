@@ -82,6 +82,15 @@
  *      non-renewal was recorded (metadata.cancellation).
  * The ad budget never appears on any of these invoices: the client pays the
  * platform directly.
+ *
+ * ── Book of Business Accelerator (Dec 3 2026 add-on, letter Section 15) ──
+ * A new-pricing letter can include it. At SIGNING it is invoiced next to the
+ * first Agency Fee, on its own invoice: "accelerator_upfront" ($12,000,
+ * one-time; card, ACH or wire) or "accelerator_monthly" ($5,000, recurring
+ * three times — its autopay subscription is capped after the third charge,
+ * lib/autopay.ts, and recurringEndDate stops the cron and MRR). Paying it
+ * never opens onboarding or turns the lead Won; Marcel is told to ask for
+ * the client list.
  */
 
 import { db } from "@/db";
@@ -128,7 +137,13 @@ import {
   type BillingPlan,
 } from "./drs-pricing";
 import { drsAnnualAutoRenews, drsHasFirstMonthBonus, drsTermRunsFromLaunch, setupFeeOfLetter } from "./engagement-defaults";
-import { isPerformanceLetter, performanceLetterTerms, type PerformanceLetterTerms } from "./drs-performance-letter";
+import {
+  acceleratorOfLetter,
+  isPerformanceLetter,
+  performanceLetterTerms,
+  type AcceleratorTerms,
+  type PerformanceLetterTerms,
+} from "./drs-performance-letter";
 import { NEXLI_LEGAL } from "./nexli-legal";
 import { avatarPickOf, type AvatarStateLike } from "./ai-avatar-choice";
 import { getNexliAdminId } from "./foundation-project";
@@ -147,7 +162,10 @@ export type DrsRole =
   | "agency_monthly" // $10,000 monthly Agency Fee (recurring; autopay after the first payment)
   | "agency_prepay" // $50,000 six-month prepayment (one-time)
   | "performance_pay" // a month's Performance Pay, sent from its statement (lib/performance)
-  | "ai_avatar"; // the $2,500 AI avatar pick, on its own invoice at Build complete
+  | "ai_avatar" // the $2,500 AI avatar pick, on its own invoice at Build complete
+  // Dec 3 2026 add-on (letter Section 15):
+  | "accelerator_monthly" // $5,000 × 3, the Book of Business Accelerator paid monthly (autopay, capped)
+  | "accelerator_upfront"; // $12,000, the Book of Business Accelerator paid in full at signing
 
 /** Up-front invoice roles (sent at signing; paying one opens onboarding). */
 const SETUP_ROLES: DrsRole[] = ["setup_fee", "setup_annual"];
@@ -155,6 +173,8 @@ const SETUP_ROLES: DrsRole[] = ["setup_fee", "setup_annual"];
 const LAUNCH_ROLES: DrsRole[] = ["platform_monthly", "ad_spend_monthly"];
 /** Nov 19 2026 pricing: the Agency Fee invoices (the first one, sent at signing, opens onboarding when paid). */
 export const AGENCY_ROLES: DrsRole[] = ["agency_monthly", "agency_prepay"];
+/** The Book of Business Accelerator add-on's invoices (sent at signing next to the first Agency Fee). */
+export const ACCELERATOR_ROLES: DrsRole[] = ["accelerator_monthly", "accelerator_upfront"];
 
 interface DrsMetadata {
   engagementId: string;
@@ -180,6 +200,8 @@ interface DrsMetadata {
   monthIndex?: number;
   /** performance_pay only: the Month's statement totals, shown on the invoice page. */
   statement?: Record<string, unknown>;
+  /** accelerator_monthly only: how many monthly payments (autopay stops after this many). */
+  months?: number;
 }
 
 interface EngagementMeta {
@@ -381,6 +403,8 @@ interface DrsInvoiceSpec {
   unique?: Record<string, string | number>;
   /** Extra tags written to the invoice metadata (Performance Pay: the statement totals). */
   meta?: Record<string, unknown>;
+  /** Recurring only: the series ends here (the cron makes no copy after it; MRR stops counting it). */
+  recurringEndDate?: Date;
 }
 
 function setupLine(setupCents: number) {
@@ -550,6 +574,63 @@ export function drsAvatarInvoiceSpec(avatar: { slug: string; name: string; feeCe
 }
 
 /**
+ * Dec 3 2026 add-on — the Book of Business Accelerator, invoiced at signing
+ * next to the first Agency Fee, at the letter's own amounts (Section 2 and
+ * Section 15(d)). Up front: one $12,000 invoice (card, ACH or wire — it is a
+ * WIRE_OPTION role). Monthly: the first $5,000 of three; paying it starts an
+ * autopay subscription that stops after the third charge (lib/autopay.ts),
+ * and the series ends after three months for the cron and MRR too.
+ */
+export function drsAcceleratorSpecs(acc: AcceleratorTerms, now: Date = new Date()): DrsInvoiceSpec[] {
+  const what = "the Book of Business Accelerator: ninety days working your existing clients for your tax planning and CFO services, booked onto your calendar";
+  const separate = "It is in addition to your Agency Fee and Performance Pay, and payments from the clients on your list never count toward Performance Pay.";
+  const listAsk = "Once it's paid, send us your client list (names, emails and phones only) and we start.";
+  if (acc.billing === "upfront") {
+    const total = acc.upfrontCents ?? acc.totalCents;
+    return [
+      {
+        role: "accelerator_upfront",
+        recurring: false,
+        interval: "monthly",
+        totalCents: total,
+        adSpendCents: 0,
+        label: "Book of Business Accelerator",
+        notes: `Paid in full: ${what} (Section 15 of your engagement letter), in place of ${acc.months} monthly payments of ${formatCurrency(acc.monthlyCents, "usd")}. Due at signing. Non-refundable. ${listAsk} ${separate}`,
+        lines: [
+          {
+            description: `Book of Business Accelerator — 90 days, paid in full`,
+            amountCents: total,
+            billingType: "one_time",
+          },
+        ],
+      },
+    ];
+  }
+  // The series' last month starts (months - 1) months after the first; end just before the next would.
+  const end = new Date(addMonthsClampedUtc(now, acc.months).getTime() - DAY_MS);
+  return [
+    {
+      role: "accelerator_monthly",
+      recurring: true,
+      interval: "monthly",
+      totalCents: acc.monthlyCents,
+      adSpendCents: 0,
+      label: "Book of Business Accelerator (month 1)",
+      notes: `Payment 1 of ${acc.months} for ${what} (Section 15 of your engagement letter). Due at signing. Pay once, by card or bank (ACH): payments 2 and ${acc.months} are then charged automatically a month apart, and nothing is charged after that. Non-refundable. ${listAsk} ${separate}`,
+      recurringEndDate: end,
+      meta: { months: acc.months },
+      lines: [
+        {
+          description: `Book of Business Accelerator — monthly (${acc.months} payments)`,
+          amountCents: acc.monthlyCents,
+          billingType: "monthly",
+        },
+      ],
+    },
+  ];
+}
+
+/**
  * The first recurring invoice, sent when the admin marks the build complete
  * (due immediately; the cron bills it monthly from there). Monthly plan:
  * $9,997 (platform + ad budget). Annual plan: the $5,000 ad budget. Letters
@@ -692,6 +773,7 @@ export async function createDrsInvoices(args: {
         isRecurring: spec.recurring,
         recurringInterval: spec.recurring ? spec.interval : null,
         nextRecurrenceDate: spec.recurring ? nextRecurrence : null,
+        ...(spec.recurring && spec.recurringEndDate ? { recurringEndDate: spec.recurringEndDate } : {}),
         dueDate,
         notes: spec.notes,
         status: "sent",
@@ -768,10 +850,12 @@ export async function triggerDrsPostSign(args: PostSignTriggerArgs) {
   if (isPerformanceEngagement(engagement)) {
     const terms = agencyTermsOf(engagement);
     await stampAgencyTerm(engagement.id, terms.termMonths);
+    // The Book of Business Accelerator add-on (Section 15), on its own invoice right after.
+    const accelerator = acceleratorOfLetter(engagement.content);
     const created = await createDrsInvoices({
       engagement,
       signer: primarySigner,
-      specs: drsAgencySigningSpecs(terms),
+      specs: [...drsAgencySigningSpecs(terms), ...(accelerator ? drsAcceleratorSpecs(accelerator) : [])],
     });
     return created[0] ?? null;
   }
@@ -1699,6 +1783,33 @@ export async function onDrsInvoicePaid(invoiceId: string): Promise<void> {
         });
       } catch (err) {
         console.error("DRS: first-payment notification failed:", err);
+      }
+      return;
+    }
+
+    // The Book of Business Accelerator add-on: nothing opens; Marcel gets the
+    // to-do. Only its first payment (autopay receipts for months 2 and 3
+    // carry the same role, as copies of it).
+    if (ACCELERATOR_ROLES.includes(role)) {
+      const receipt = Boolean((meta as { autopayCharge?: unknown }).autopayCharge) || Boolean(invoice.recurringParentId);
+      if (receipt) return;
+      try {
+        await createNotification({
+          userId: engagement.ownerId,
+          type: "accelerator_paid",
+          title: "Book of Business Accelerator paid",
+          message: `${invoice.clientName} paid ${formatCurrency(invoice.total, invoice.currency)} for the Book of Business Accelerator${
+            role === "accelerator_monthly" ? " (payment 1 of 3, then autopay)" : " (in full)"
+          }. Get their client list: the 90 days start when it arrives, or 10 days from now at the latest (Section 15(c)).`,
+          metadata: {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoiceNumber,
+            engagementId,
+            drsRole: role,
+          },
+        });
+      } catch (err) {
+        console.error("DRS: accelerator_paid notification failed:", err);
       }
       return;
     }

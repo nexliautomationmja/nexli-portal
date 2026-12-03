@@ -11,7 +11,7 @@ import {
 import { and, eq, desc, inArray, isNull } from "drizzle-orm";
 import { ensurePipelineTable } from "@/lib/pipeline-table";
 import { type BillingPlan, DRS_SETUP_FEES, TERM_MONTHS, isDrsSetupPricing } from "@/lib/drs-pricing";
-import { isPerformanceLetter, performanceLetterTerms } from "@/lib/drs-performance-letter";
+import { acceleratorOfLetter, isPerformanceLetter, performanceLetterTerms } from "@/lib/drs-performance-letter";
 import { ENTERPRISE, isEnterpriseTier, isEnterpriseTemplateName } from "@/lib/enterprise-pricing";
 import { createEngagement } from "@/lib/engagements";
 import { fillClientPlaceholder, setupFeeOfLetter } from "@/lib/engagement-defaults";
@@ -187,6 +187,8 @@ export async function POST(req: NextRequest) {
       // setupFeeCents whatever the request said. Billing reads the signed
       // letter first (lib/digital-rainmaker.ts).
       const terms = performanceLetterTerms(content);
+      // The Book of Business Accelerator add-on, when the letter has it (Section 15).
+      const accelerator = acceleratorOfLetter(content);
       engagementMetadata = {
         billingPlan: "monthly",
         termMonths: terms.termMonths,
@@ -195,6 +197,7 @@ export async function POST(req: NextRequest) {
         agencyFeeCents: terms.feeCents,
         ...(terms.prepayCents ? { prepayCents: terms.prepayCents } : {}),
         performancePercent: terms.percent,
+        ...(accelerator ? { accelerator: { billing: accelerator.billing, totalCents: accelerator.totalCents } } : {}),
         clientCompany,
       };
     } else if (isDrsLetter || letterFee) {

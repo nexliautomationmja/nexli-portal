@@ -408,6 +408,7 @@ export function PayCard({
   achOnly,
   chargebackWaived = false,
   autopay,
+  autopayPayments,
   currency,
   paying,
   onPay,
@@ -422,6 +423,8 @@ export function PayCard({
   chargebackWaived?: boolean;
   /** Autopay-eligible: amounts are per month and paying turns on autopay. */
   autopay: boolean;
+  /** Autopay that stops by itself after this many payments (the Book of Business Accelerator). */
+  autopayPayments?: number;
   currency?: string;
   paying: PayMethod | null;
   onPay: (method: PayMethod) => void;
@@ -437,10 +440,12 @@ export function PayCard({
       <CardHeader
         accent="emerald"
         icon={autopay ? P.repeat : PATHS.lock}
-        title={autopay ? "Start your monthly service" : "Pay this invoice"}
+        title={autopay ? (autopayPayments ? "Start your Accelerator" : "Start your monthly service") : "Pay this invoice"}
         sub={
           autopay
-            ? "Pay today and you're set: we'll charge the same method automatically each month — no invoice to chase."
+            ? autopayPayments
+              ? `Pay today and you're set: we charge the same method automatically for the other ${autopayPayments - 1} payments, a month apart, and then it stops.`
+              : "Pay today and you're set: we'll charge the same method automatically each month — no invoice to chase."
             : achOnly
               ? "Bank transfer (ACH) or wire only."
               : "Choose how you'd like to pay."
@@ -989,6 +994,8 @@ function nextSteps(kind: InvoiceKind, autopay: boolean, bankTransfer: boolean, f
         : [bankTransfer ? "Send the bank transfer" : "Pay this invoice", "We confirm it landed", "Your next six months are covered"];
     case "performance":
       return ["Pay this invoice", "Receipt emailed to you", "Next statement after your next month"];
+    case "accelerator":
+      return [autopay ? "Pay & turn on autopay" : "Pay this invoice", "Send us your client list", "We book them on your calendar"];
   }
   if (bankTransfer) {
     switch (kind) {
