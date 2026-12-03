@@ -2,6 +2,7 @@ import React from "react";
 import { AbsoluteFill, interpolate, random, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { ICON_KINDS, type IconFx } from "../types";
 import { FxIcon, ICON_INFO } from "./fx-icons";
+import { useStage } from "../stage";
 
 /**
  * Animated icons with a text box (edit card ✎ → Animated icons).
@@ -71,7 +72,10 @@ export const IconsAround: React.FC<{ fx: IconFx | undefined; start: number; size
 /** A sibling of the card's Pop: a full-frame layer. */
 export const IconRain: React.FC<{ fx: IconFx | undefined; start: number; end: number; vertical: boolean }> = ({ fx, start, end, vertical }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps } = useVideoConfig();
+  // The part of the frame that's seen (all of it, except on a feed version).
+  const { width, top, bottom } = useStage();
+  const height = bottom - top;
   if (!valid(fx)) return null;
   const t = frame / fps;
   const SPAWN = 1.6;
@@ -94,7 +98,7 @@ export const IconRain: React.FC<{ fx: IconFx | undefined; start: number; end: nu
         // Spread across the frame in lanes, jittered, with a little sway.
         const x = ((i * 0.618) % 1) * 0.86 + 0.07 + (r("x") - 0.5) * 0.06;
         const sway = Math.sin(local * Math.PI * 2 * (0.5 + r("w") * 0.5) + i) * width * 0.02;
-        const y = -size + p * (height + size * 2);
+        const y = top - size + p * (height + size * 2);
         const spin = (r("r") - 0.5) * 50 + local * (r("v") > 0.5 ? 110 : -110);
         const fade = interpolate(p, [0, 0.08, 0.85, 1], [0, 1, 1, 0]);
         return (

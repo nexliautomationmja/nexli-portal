@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { Player, type PlayerRef } from "@remotion/player";
-import { RIGS } from "@/remotion/Root";
+import { RIGS, frameSize } from "@/remotion/Root";
 import { FPS, type EditProps } from "@/remotion/types";
 
 /**
@@ -25,7 +25,8 @@ export default function EditPreview({
   onPlayer?: (now: () => number) => void;
 }) {
   const ref = useRef<PlayerRef>(null);
-  const vertical = props.format !== "vsl_16x9";
+  // 9:16, its 4:5 feed version (props.feed), or 16:9.
+  const { width, height } = frameSize(props);
 
   useEffect(() => {
     onPlayer?.(() => (ref.current?.getCurrentFrame() ?? 0) / FPS);
@@ -45,13 +46,13 @@ export default function EditPreview({
       inputProps={props}
       durationInFrames={Math.max(1, Math.round(FPS * props.durationS))}
       fps={FPS}
-      compositionWidth={vertical ? 1080 : 1920}
-      compositionHeight={vertical ? 1920 : 1080}
+      compositionWidth={width}
+      compositionHeight={height}
       controls={interactive}
       clickToPlay={interactive}
       doubleClickToFullscreen={interactive}
       spaceKeyToPlayOrPause={interactive}
-      style={{ width: "100%", aspectRatio: vertical ? "9 / 16" : "16 / 9", backgroundColor: "#000" }}
+      style={{ width: "100%", aspectRatio: `${width} / ${height}`, backgroundColor: "#000" }}
     />
   );
 }

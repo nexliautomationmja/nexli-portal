@@ -4,6 +4,7 @@ import type { Anchor, LadderRung, TimedText, VslCard } from "../types";
 import { BRAND, FB_SAFE_TOP, JAKARTA, OUTFIT, isMoney } from "../theme";
 import { Pop } from "./Pop";
 import { IconRain, IconsAround } from "./IconFx";
+import { useStage } from "../stage";
 
 /**
  * A hand-placed element: a `box`-wide row centred on the anchor, the element
@@ -57,7 +58,7 @@ const Rich: React.FC<{ text: string; plain?: boolean }> = ({ text, plain }) =>
 
 /** Solo / ladder: the one title banner, at the top of the safe band. */
 export const TitleBanner: React.FC<{ title: TimedText; vertical: boolean; at?: Anchor; scale?: number }> = ({ title, vertical, at, scale }) => {
-  const { width, height } = useVideoConfig();
+  const { width, height, titleTop } = useStage();
   const bg = pick(title.colors?.bg);
   const ink = pick(title.colors?.text);
   return (
@@ -72,7 +73,7 @@ export const TitleBanner: React.FC<{ title: TimedText; vertical: boolean; at?: A
         ? placed(at, width, width, height)
         : {
             position: "absolute",
-            top: vertical ? FB_SAFE_TOP + 18 : 40,
+            top: vertical ? titleTop : 40,
             left: 0,
             right: 0,
             display: "flex",
@@ -109,7 +110,7 @@ export const TitleBanner: React.FC<{ title: TimedText; vertical: boolean; at?: A
 
 /** Red qualifier band — bottom chrome slot (above the captions). */
 export const QualifierBand: React.FC<{ q: TimedText; vertical: boolean; at?: Anchor; scale?: number }> = ({ q, vertical, at, scale }) => {
-  const { width, height } = useVideoConfig();
+  const { width, height } = useStage();
   const bg = pick(q.colors?.bg);
   const ink = pick(q.colors?.text);
   return (
@@ -145,7 +146,8 @@ export const QualifierBand: React.FC<{ q: TimedText; vertical: boolean; at?: Anc
 /** CTA with a directional cue instead of a redundant subline. */
 export const CtaCard: React.FC<{ cta: TimedText; vertical: boolean; at?: Anchor; scale?: number }> = ({ cta, vertical, at, scale }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps } = useVideoConfig();
+  const { width, height } = useStage();
   const bob = Math.sin((frame / fps) * Math.PI * 2 * 1.2) * 8;
   const bg = pick(cta.colors?.bg);
   const ink = pick(cta.colors?.text);
@@ -181,7 +183,7 @@ const centredOn = (at: Anchor, width: number, height: number): React.CSSProperti
  * where they were placed by hand). A pill or tag taken off (empty) isn't drawn.
  */
 export const LadderRungs: React.FC<{ rungs: LadderRung[]; width: number }> = ({ rungs, width }) => {
-  const { height } = useVideoConfig();
+  const { height } = useStage();
   const count = rungs.length >= 3 ? 3 : 2;
   return (
     <>
@@ -214,7 +216,7 @@ export const LadderRungs: React.FC<{ rungs: LadderRung[]; width: number }> = ({ 
 
 /** POV: Instagram's own white text-sticker idiom — no brand palette, no dark glass. */
 export const PovSticker: React.FC<{ s: TimedText; at?: Anchor; scale?: number }> = ({ s, at, scale }) => {
-  const { width, height } = useVideoConfig();
+  const { width, height } = useStage();
   const bg = pick(s.colors?.bg);
   const ink = pick(s.colors?.text);
   return (
@@ -233,7 +235,8 @@ export const PovSticker: React.FC<{ s: TimedText; at?: Anchor; scale?: number }>
 /** VSL left column: one slot, cards sequenced; fit-content with a 500px ceiling. */
 export const VslCardView: React.FC<{ card: VslCard; at?: Anchor; scale?: number }> = ({ card, at, scale }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps } = useVideoConfig();
+  const { width, height } = useStage();
   const t = frame / fps;
   const glow = interpolate(Math.sin(t * 3), [-1, 1], [0.35, 0.6]);
   const base: React.CSSProperties = {

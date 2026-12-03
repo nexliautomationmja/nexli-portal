@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { creativeClips, creativeEdits, creativeProjects, ensureCreativeStudioTables } from "@/lib/creative-studio/tables";
 import { pollClips } from "@/lib/creative-studio/render";
 import { pollEditRender } from "@/lib/creative-studio/edit-poll";
+import { pollFeedRenders, projectsWithFeedsRendering } from "@/lib/creative-studio/feed-render";
 import { accessToken, KlingNotConnectedError, KlingToolError } from "@/lib/creative-studio/kling-mcp";
 import { ensureYoutubeTables, youtubeVideos } from "@/lib/youtube-studio/tables";
 import { feedVideo } from "@/lib/youtube-studio/kling-feed";
@@ -20,7 +21,8 @@ const KLING_BUDGET_MS = 160_000;
  * Every 5 minutes (Nov 29 2026): what the video pages do while they're open,
  * done with them closed. Checks Kling for every video with clips rendering
  * and saves the finished ones before Kling's links expire (~24 h), then checks
- * Lambda renders (starts ones waiting for a slot, saves finished ones). Each
+ * Lambda renders and their 4:5 feed versions (starts ones waiting for a
+ * slot, saves finished ones). Each
  * video is claimed for its turn, so a page open at the same time never
  * checks or saves alongside it.
  */
@@ -31,7 +33,12 @@ export async function GET(req: NextRequest) {
   const started = Date.now();
   await ensureCreativeStudioTables();
   await ensureYoutubeTables();
-  const out = { kling: { videos: 0, finished: 0, busy: 0, skipped: 0 }, youtube: { videos: 0, sent: 0 }, renders: { videos: 0, failed: 0 } };
+  const out = {
+    kling: { videos: 0, finished: 0, busy: 0, skipped: 0 },
+    youtube: { videos: 0, sent: 0 },
+    renders: { videos: 0, failed: 0 },
+    feeds: { videos: 0, failed: 0 },
+  };
 
   // Kling: videos with clips rendering, touched in the last 3 days, oldest-checked first.
   const rendering = await db
@@ -106,6 +113,20 @@ export async function GET(req: NextRequest) {
     } catch (err) {
       out.renders.failed++;
       console.error("[cron/creative-studio] render check failed:", err instanceof Error ? err.message : err);
+    }
+  }
+
+  // 4:5 feed versions on their way (feed-render.ts): start waiting ones, save finished ones.
+  const feedIds = await projectsWithFeedsRendering();
+  const feedProjects = feedIds.length ? await db.select().from(creativeProjects).where(inArray(creativeProjects.id, feedIds)) : [];
+  for (const project of feedProjects) {
+    if (BUDGET_MS - (Date.now() - started) < 30_000) break;
+    try {
+      await pollFeedRenders(project);
+      out.feeds.videos++;
+    } catch (err) {
+      out.feeds.failed++;
+      console.error("[cron/creative-studio] feed check failed:", err instanceof Error ? err.message : err);
     }
   }
   return NextResponse.json({ ...out, ms: Date.now() - started });

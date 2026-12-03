@@ -238,9 +238,18 @@ export type EditProps = {
    * Custom rig only. Absence = fill the frame, exactly as before.
    */
   fit?: "contain";
+  /**
+   * The feed version (stage.tsx): the same vertical edit as a 1080×1350 (4:5)
+   * video for Meta's feed. Absence = the edit's own frame, exactly as before.
+   */
+  feed?: boolean;
 };
 
 export const FPS = 60;
+
+/** The feed version's frame (stage.tsx): 4:5, the middle of the 9:16. */
+export const FEED_WIDTH = 1080;
+export const FEED_HEIGHT = 1350;
 
 export const EMPTY_OVERLAYS: EditOverlays = {
   title: null,

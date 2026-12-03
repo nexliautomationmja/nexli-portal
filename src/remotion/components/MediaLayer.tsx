@@ -3,6 +3,7 @@ import { AbsoluteFill, Freeze, interpolate, OffthreadVideo, Sequence, useCurrent
 import type { MediaCue, MediaTrack } from "../types";
 import { FB_SAFE_TOP } from "../theme";
 import { windowRect } from "../media-box";
+import { intoBand, useStage } from "../stage";
 
 /**
  * Clips on screen: each cue shows one uploaded clip over the plate while the
@@ -50,14 +51,19 @@ const PresenterCopy: React.FC<{ src: string; startFrame: number; style: React.CS
 
 const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: boolean; total: number }> = ({ cue, src, plateSrc, vertical, total }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps } = useVideoConfig();
+  const stage = useStage();
+  const { width, height } = stage;
+  // The part of the frame that's seen: all of it, except on a feed version (its 4:5 window).
+  const bandTop = stage.top;
+  const band = stage.bottom - stage.top;
   const ease = Math.max(1, Math.round(EASE * fps));
   const opacity = total > ease * 2 ? interpolate(frame, [0, ease, total - ease, total], [0, 1, 1, 0], clamp) : 1;
   const startFrame = Math.round(cue.start * fps);
 
   if (cue.layout === "window") {
     // The presenter stays the main picture; the clip plays in a 9:16 frame on top, popping in slightly.
-    const r = windowRect(cue.box, vertical, width, height);
+    const r = intoBand(windowRect(cue.box, vertical, width, height), stage);
     const pop = total > ease * 2 ? interpolate(frame, [0, ease * 2], [0.92, 1], clamp) : 1;
     const radius = Math.round(r.width * 0.07);
     return (
@@ -83,10 +89,10 @@ const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: bo
   if (cue.layout === "split") {
     // Vertical: clip on top, presenter below (cropped to the face's usual height). VSL: side by side.
     const clipBox: React.CSSProperties = vertical
-      ? { position: "absolute", left: 0, top: 0, width, height: height / 2 }
+      ? { position: "absolute", left: 0, top: bandTop, width, height: band / 2 }
       : { position: "absolute", left: 0, top: 0, width: width / 2, height };
     const meBox: React.CSSProperties = vertical
-      ? { position: "absolute", left: 0, top: height / 2, width, height: height / 2 }
+      ? { position: "absolute", left: 0, top: bandTop + band / 2, width, height: band / 2 }
       : { position: "absolute", left: width / 2, top: 0, width: width / 2, height };
     return (
       <AbsoluteFill style={{ opacity, background: "#000" }}>
@@ -96,7 +102,7 @@ const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: bo
         <div style={{ ...meBox, overflow: "hidden" }}>
           <PresenterCopy src={plateSrc} startFrame={startFrame} style={{ ...COVER, objectPosition: vertical ? "50% 30%" : "50% 50%" }} />
         </div>
-        <div style={{ position: "absolute", left: 0, ...(vertical ? { top: height / 2 - 2, width, height: 4 } : { top: 0, left: width / 2 - 2, width: 4, height }), background: "rgba(255,255,255,0.9)" }} />
+        <div style={{ position: "absolute", left: 0, ...(vertical ? { top: bandTop + band / 2 - 2, width, height: 4 } : { top: 0, left: width / 2 - 2, width: 4, height }), background: "rgba(255,255,255,0.9)" }} />
       </AbsoluteFill>
     );
   }
@@ -111,7 +117,14 @@ const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: bo
       : null;
   return (
     <AbsoluteFill style={{ opacity, background: "#000" }}>
-      <ClipVideo src={src} cue={cue} fps={fps} total={total} style={COVER} />
+      {stage.feed ? (
+        // A feed version: the clip fills the 4:5 window (more of a wide clip shows than in the 9:16's crop).
+        <div style={{ position: "absolute", left: 0, top: bandTop, width, height: band, overflow: "hidden" }}>
+          <ClipVideo src={src} cue={cue} fps={fps} total={total} style={COVER} />
+        </div>
+      ) : (
+        <ClipVideo src={src} cue={cue} fps={fps} total={total} style={COVER} />
+      )}
       {bubble && (
         <div
           style={{

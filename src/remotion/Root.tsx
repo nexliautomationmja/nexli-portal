@@ -1,29 +1,51 @@
 import React from "react";
 import { Composition, type CalculateMetadataFunction } from "remotion";
-import { COMPOSITION_ID, EMPTY_OVERLAYS, FPS, type EditProps, type EditStyle } from "./types";
+import { COMPOSITION_ID, EMPTY_OVERLAYS, FEED_HEIGHT, FEED_WIDTH, FPS, type EditProps, type EditStyle } from "./types";
 import { SoloRig } from "./rigs/SoloRig";
 import { PovRig } from "./rigs/PovRig";
 import { VslRig } from "./rigs/VslRig";
 import { LadderRig } from "./rigs/LadderRig";
 import { CustomRig } from "./rigs/CustomRig";
+import { FeedStage, fitToFeed, isFeed } from "./stage";
+
+/**
+ * A rig that can also be the feed version (stage.tsx): the same rig on the
+ * 9:16 stage, seen through the 4:5 window. Without `feed` it's the rig itself.
+ */
+function feedable(Rig: React.FC<EditProps>): React.FC<EditProps> {
+  const Feedable: React.FC<EditProps> = (props) => {
+    const fitted = React.useMemo(() => (isFeed(props) ? fitToFeed(props) : null), [props]);
+    return fitted ? (
+      <FeedStage>
+        <Rig {...fitted} />
+      </FeedStage>
+    ) : (
+      <Rig {...props} />
+    );
+  };
+  Feedable.displayName = `Feedable(${Rig.displayName ?? Rig.name})`;
+  return Feedable;
+}
 
 /** Variant registry (rulebook § Compose): one component per rig, registered by .map(). */
 export const RIGS: Record<EditStyle, React.FC<EditProps>> = {
-  solo: SoloRig,
-  pov: PovRig,
-  vsl: VslRig,
-  ladder: LadderRig,
-  custom: CustomRig,
+  solo: feedable(SoloRig),
+  pov: feedable(PovRig),
+  vsl: feedable(VslRig),
+  ladder: feedable(LadderRig),
+  custom: feedable(CustomRig),
 };
 
-const calculateMetadata: CalculateMetadataFunction<EditProps> = ({ props }) => {
-  const vertical = props.format !== "vsl_16x9";
-  return {
-    durationInFrames: Math.max(1, Math.round(FPS * props.durationS)),
-    width: vertical ? 1080 : 1920,
-    height: vertical ? 1920 : 1080,
-  };
-};
+/** The frame a render is made in: 9:16, its 4:5 feed version, or 16:9. */
+export function frameSize(props: Pick<EditProps, "format" | "feed">): { width: number; height: number } {
+  if (props.format === "vsl_16x9") return { width: 1920, height: 1080 };
+  return isFeed(props) ? { width: FEED_WIDTH, height: FEED_HEIGHT } : { width: 1080, height: 1920 };
+}
+
+const calculateMetadata: CalculateMetadataFunction<EditProps> = ({ props }) => ({
+  durationInFrames: Math.max(1, Math.round(FPS * props.durationS)),
+  ...frameSize(props),
+});
 
 const sample = (style: EditStyle): EditProps => ({
   style,

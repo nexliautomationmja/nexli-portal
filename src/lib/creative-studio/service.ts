@@ -5,6 +5,7 @@ import {
   creativeClips,
   creativeCuts,
   creativeEdits,
+  creativeFeedRenders,
   creativeProjects,
   isWaiting,
   type ClipFields,
@@ -216,17 +217,18 @@ function ownCutDetail(f: Asset): { heard: boolean; ownCut: OwnCutView | null } {
 
 /** Everything the project page needs, with signed frame URLs. */
 export async function projectDetail(project: Project) {
-  const [frames, clips, extras, cuts, edits, studio] = await Promise.all([
+  const [frames, clips, extras, cuts, edits, studio, feeds] = await Promise.all([
     framesOf(project.id),
     clipsOf(project.id),
     db
       .select()
       .from(creativeAssets)
-      .where(and(eq(creativeAssets.projectId, project.id), inArray(creativeAssets.kind, ["frame_option", "manus_task", "final_cut", "render", "ad_copy", "source_video", "media_video", "broll"])))
+      .where(and(eq(creativeAssets.projectId, project.id), inArray(creativeAssets.kind, ["frame_option", "manus_task", "final_cut", "render", "feed_render", "ad_copy", "source_video", "media_video", "broll"])))
       .orderBy(asc(creativeAssets.createdAt)),
     db.select().from(creativeCuts).where(eq(creativeCuts.projectId, project.id)).orderBy(asc(creativeCuts.version)),
     db.select().from(creativeEdits).where(eq(creativeEdits.projectId, project.id)).orderBy(asc(creativeEdits.version)),
     studioById(project.ownerId, project.studioId),
+    db.select().from(creativeFeedRenders).where(eq(creativeFeedRenders.projectId, project.id)),
   ]);
   const cutAssetIds = cuts.map((c) => c.assetId).filter((v): v is string => Boolean(v));
   const cutAssets = cutAssetIds.length ? await db.select().from(creativeAssets).where(inArray(creativeAssets.id, cutAssetIds)) : [];
@@ -234,7 +236,8 @@ export async function projectDetail(project: Project) {
   const options = extras.filter((a) => a.kind === "frame_option");
   const manusTasks = extras.filter((a) => a.kind === "manus_task");
   const finalCuts = extras.filter((a) => a.kind === "final_cut");
-  const renders = new Map(extras.filter((a) => a.kind === "render").map((a) => [a.id, a.storagePath]));
+  const renders = new Map(extras.filter((a) => a.kind === "render" || a.kind === "feed_render").map((a) => [a.id, a.storagePath]));
+  const feedOf = new Map(feeds.map((f) => [f.editId, f]));
   const videoIds = clips.map((c) => c.videoAssetId).filter((v): v is string => Boolean(v));
   const videos = videoIds.length
     ? await db.select().from(creativeAssets).where(inArray(creativeAssets.id, videoIds))
@@ -256,15 +259,16 @@ export async function projectDetail(project: Project) {
     [
       ...mediaFiles,
       ...broll.map((a) => a.storagePath),
-      ...[...frames, ...videos, ...options, ...finalCuts, ...cutAssets, ...extras.filter((a) => a.kind === "render")].map((a) => a.storagePath),
+      ...[...frames, ...videos, ...options, ...finalCuts, ...cutAssets, ...extras.filter((a) => a.kind === "render" || a.kind === "feed_render")].map((a) => a.storagePath),
       ...(source ? [source.storagePath, sourceMeta.proxyPath, ...(sourceMeta.stills ?? []).map((st) => st.path)] : []),
     ],
     6 * 3600
   );
   const url = (path: string | null) => (path ? signed.get(path) ?? null : null);
   // Renders too big to copy into storage stay in the Lambda bucket (signed there).
+  // (Keyed by the edit's id, or the feed version's.)
   const s3Outputs = new Map<string, string>();
-  const onS3 = edits.filter((e) => e.status === "done" && !e.outputAssetId && e.outputKey && e.renderBucket);
+  const onS3 = [...edits, ...feeds].filter((e) => e.status === "done" && !e.outputAssetId && e.outputKey && e.renderBucket);
   if (onS3.length) {
     const { presignOutput } = await import("@/lib/creative-studio/remotion");
     await Promise.all(
@@ -421,6 +425,19 @@ export async function projectDetail(project: Project) {
       error: e.error,
       specs: e.specs ?? null,
       outputUrl: e.outputAssetId ? url(renders.get(e.outputAssetId) ?? null) : s3Outputs.get(e.id) ?? null,
+      /** The render's 4:5 feed version (feed-render.ts); null = none yet (a VSL never has one). */
+      feed: (() => {
+        const f = feedOf.get(e.id);
+        if (!f) return null;
+        return {
+          status: f.status,
+          progress: f.progress,
+          waiting: isWaiting(f),
+          error: f.error,
+          specs: f.specs ?? null,
+          url: f.status === "done" ? (f.outputAssetId ? url(renders.get(f.outputAssetId) ?? null) : s3Outputs.get(f.id) ?? null) : null,
+        };
+      })(),
       createdAt: e.createdAt.toISOString(),
     })),
     /** Frames whose clips have takes from an old frame and whose description hasn't caught up (re-described before a re-make). */

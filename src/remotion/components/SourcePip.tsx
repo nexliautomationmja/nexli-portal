@@ -4,6 +4,7 @@ import type { Anchor, CaptionStyle, PipSize, PipTrack, PipWindow } from "../type
 import { FPS } from "../types";
 import { FB_SAFE_TOP, POP } from "../theme";
 import { Captions } from "./Captions";
+import { intoBand, useStage, type Stage } from "../stage";
 
 /**
  * A reaction video's corner video: the video the presenter reacts to, in a
@@ -27,13 +28,23 @@ const SHARE: Record<"portrait" | "square" | "landscape", Record<"vertical" | "la
  * crop (vertical), below the title banner when the edit has one, and clear
  * of the captions. Placed by hand: centred on the anchor, kept on the frame.
  */
-export function pipBox(pip: Pick<PipTrack, "aspect" | "size">, width: number, height: number, vertical: boolean, titled: boolean, at?: Anchor) {
+export function pipBox(
+  pip: Pick<PipTrack, "aspect" | "size">,
+  width: number,
+  height: number,
+  vertical: boolean,
+  titled: boolean,
+  at?: Anchor,
+  /** The frame being laid out (a feed version: the card stays inside the 4:5 window). Absence = the whole frame. */
+  stage?: Stage
+) {
   const aspect = pip.aspect > 0 && Number.isFinite(pip.aspect) ? pip.aspect : 9 / 16;
   const shape = aspect < 0.85 ? "portrait" : aspect <= 1.2 ? "square" : "landscape";
   let w = width * SHARE[shape][vertical ? "vertical" : "landscape"][pip.size ?? "m"];
   let h = w / aspect;
   const margin = 40;
-  const top = vertical ? FB_SAFE_TOP + (titled ? 170 : 24) : titled ? 170 : margin;
+  // Below the title (its top + 152 px); a feed version's title sits a little lower.
+  const top = vertical ? (titled ? (stage?.titleTop ?? FB_SAFE_TOP + 18) + 152 : FB_SAFE_TOP + 24) : titled ? 170 : margin;
   // Bottom limit: above the captions (vertical: their band starts near y 1080).
   const maxH = (vertical ? 1060 : height - 200) - top;
   if (h > maxH) {
@@ -43,7 +54,8 @@ export function pipBox(pip: Pick<PipTrack, "aspect" | "size">, width: number, he
   if (at) {
     const left = Math.min(width - w, Math.max(0, at.x * width - w / 2));
     const y = Math.min(height - h, Math.max(0, at.y * height - h / 2));
-    return { left, top: y, width: w, height: h };
+    const box = { left, top: y, width: w, height: h };
+    return stage ? intoBand(box, stage) : box;
   }
   return { left: width - margin - w, top, width: w, height: h };
 }
@@ -127,9 +139,10 @@ const PauseBadge: React.FC<{ size: number }> = ({ size }) => (
 
 export const SourcePip: React.FC<{ pip: PipTrack; vertical: boolean; titled: boolean; at?: Anchor }> = ({ pip, vertical, titled, at }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height, durationInFrames } = useVideoConfig();
+  const { fps, durationInFrames } = useVideoConfig();
+  const stage = useStage();
   if (!pip.src) return null;
-  const box = pipBox(pip, width, height, vertical, titled, at);
+  const box = pipBox(pip, stage.width, stage.height, vertical, titled, at, stage);
   const segments = pipSegments(pip.windows, fps, durationInFrames);
   const playing = segments.some((g) => g.play && frame >= g.from && frame < g.from + g.dur);
   const fade = Math.round(0.1 * fps);

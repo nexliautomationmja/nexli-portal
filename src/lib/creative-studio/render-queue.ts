@@ -1,6 +1,6 @@
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { RENDER_STARTING as STARTING, creativeEdits, isWaiting } from "@/lib/creative-studio/tables";
+import { RENDER_STARTING as STARTING, creativeEdits, creativeFeedRenders, isWaiting } from "@/lib/creative-studio/tables";
 import { renderProps } from "@/lib/creative-studio/edit-service";
 import { framesFor, isCrash, isRateLimit, lambdaLimits, renderersFor, startRender } from "@/lib/creative-studio/remotion";
 
@@ -17,17 +17,17 @@ import { framesFor, isCrash, isRateLimit, lambdaLimits, renderersFor, startRende
 type Edit = typeof creativeEdits.$inferSelect;
 
 /** A start that never came back (the request died) frees its slot after this. */
-const STARTING_STALE_MS = 2 * 60_000;
+export const STARTING_STALE_MS = 2 * 60_000;
 /** A render quiet this long is dead: the launch function times out at 15 min. */
-const LIVE_MS = 20 * 60_000;
+export const LIVE_MS = 20 * 60_000;
 /** After AWS refuses, let the copies still running finish before trying again. */
-const COOLDOWN_MS = 45_000;
+export const COOLDOWN_MS = 45_000;
 /** Refusals before giving up (the last try renders on a single copy). */
 export const MAX_RENDER_ATTEMPTS = 4;
 /** Crashed copies before giving up: the first crash retries once with lighter settings. */
 const MAX_RENDER_CRASHES = 2;
 
-function plainError(message: string, limit: number, durationS: number): string {
+export function plainError(message: string, limit: number, durationS: number): string {
   if (isRateLimit(message)) {
     return `AWS only lets this account run ${limit} Lambda copies at once and refused even a single one. Ask AWS to raise the limit, then try again.`;
   }
@@ -40,6 +40,23 @@ function plainError(message: string, limit: number, durationS: number): string {
     );
   }
   return `Remotion: ${message}`.slice(0, 500);
+}
+
+/**
+ * Renders on Lambda right now across the AWS account: the videos' own and
+ * their 4:5 feed versions (feed-render.ts). Both queues claim a slot only
+ * while this is under the account's `parallel`.
+ */
+export function liveRenders(live: Date) {
+  return sql`((SELECT count(*) FROM ${creativeEdits} WHERE ${and(
+    eq(creativeEdits.status, "rendering"),
+    isNotNull(creativeEdits.renderId),
+    gt(creativeEdits.updatedAt, live)
+  )}) + (SELECT count(*) FROM ${creativeFeedRenders} WHERE ${and(
+    eq(creativeFeedRenders.status, "rendering"),
+    isNotNull(creativeFeedRenders.renderId),
+    gt(creativeFeedRenders.updatedAt, live)
+  )}))`;
 }
 
 /** Put an edit in line and start it right away if a slot is free. */
@@ -88,11 +105,7 @@ export async function startIfFree(edit: Edit): Promise<"started" | "waiting" | "
         eq(creativeEdits.id, edit.id),
         eq(creativeEdits.status, "rendering"),
         isNull(creativeEdits.renderId),
-        sql`(SELECT count(*) FROM ${creativeEdits} WHERE ${and(
-          eq(creativeEdits.status, "rendering"),
-          isNotNull(creativeEdits.renderId),
-          gt(creativeEdits.updatedAt, live)
-        )}) < ${limits.parallel}`
+        sql`${liveRenders(live)} < ${limits.parallel}`
       )
     )
     .returning({ id: creativeEdits.id });

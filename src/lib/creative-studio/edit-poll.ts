@@ -10,6 +10,7 @@ import { requeueOrFail, startIfFree } from "@/lib/creative-studio/render-queue";
 import { probeSpecs, tempDir } from "@/lib/creative-studio/autocut";
 import { writeStorage } from "@/lib/creative-studio/frames";
 import { claimPoll, releasePoll } from "@/lib/creative-studio/render";
+import { hasFeedVersion, queueFeed } from "@/lib/creative-studio/feed-render";
 
 type Project = typeof creativeProjects.$inferSelect;
 
@@ -133,6 +134,12 @@ export async function pollEditRender(project: Project): Promise<void> {
       .set({ status: "done", progress: 100, outputAssetId, outputKey: state.outKey, specs, updatedAt: new Date() })
       .where(and(eq(creativeEdits.id, edit.id), ne(creativeEdits.status, "done")))
       .returning({ id: creativeEdits.id });
+    // A vertical video's 4:5 feed version, made right after (feed-render.ts): both placements ready to download.
+    if (finished.length > 0 && !project.youtubeVideoId && hasFeedVersion(edit)) {
+      await queueFeed({ ...edit, status: "done" }).catch((err) =>
+        console.error("[creative-studio] feed version not queued:", err instanceof Error ? err.message : err)
+      );
+    }
     // His phone, once per render (a YouTube chapter waits for the whole video's join).
     if (finished.length > 0 && !project.youtubeVideoId) {
       const { sendPush } = await import("@/lib/phone-app/push");

@@ -499,7 +499,7 @@ export const creativeAssets = pgTable("creative_assets", {
   studioId: uuid("studio_id"),
   /** A reference photo of a saved presenter (null = the studio's default presenter). */
   presenterId: uuid("presenter_id"),
-  /** frame | frame_option | manus_task | reference | clip | cut_part | rough_cut | final_cut | render */
+  /** frame | frame_option | manus_task | reference | clip | cut_part | rough_cut | final_cut | render | feed_render (a render's 4:5 feed version) */
   kind: text("kind").notNull(),
   storagePath: text("storage_path"),
   mime: text("mime"),
@@ -819,6 +819,37 @@ export const creativePhotoAds = pgTable("creative_photo_ads", {
   autoReplies: integer("auto_replies").notNull().default(0),
   storyPath: text("story_path"),
   feedPath: text("feed_path"),
+  error: text("error"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+/**
+ * The 4:5 feed version of a vertical edit's render (Dec 3 2026): the same
+ * edit rendered at 1080×1350 for Meta's feed (src/remotion/stage.tsx), one
+ * per edit, made right after its 9:16 render (or on request for older ones).
+ * The render fields work as creative_edits' do (feed-render.ts).
+ */
+export const creativeFeedRenders = pgTable("creative_feed_renders", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  editId: uuid("edit_id")
+    .notNull()
+    .references(() => creativeEdits.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => creativeProjects.id, { onDelete: "cascade" }),
+  /** rendering | done | failed. "rendering" with no render id yet = in line for a free Lambda slot. */
+  status: text("status").$type<"rendering" | "done" | "failed">().notNull().default("rendering"),
+  renderId: text("render_id"),
+  renderBucket: text("render_bucket"),
+  renderAttempts: integer("render_attempts").notNull().default(0),
+  renderCrashes: integer("render_crashes").notNull().default(0),
+  progress: integer("progress").notNull().default(0),
+  /** The saved mp4 (creative_assets kind "feed_render"). */
+  outputAssetId: uuid("output_asset_id"),
+  /** S3 key when it was too big to copy into storage. */
+  outputKey: text("output_key"),
+  specs: jsonb("specs").$type<RenderSpecs | null>(),
   error: text("error"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -1248,6 +1279,28 @@ export function ensureCreativeStudioTables(): Promise<void> {
           "updated_at" timestamp NOT NULL DEFAULT now()
         )
       `);
+      // Dec 3 2026: each vertical render's 4:5 feed version (feed-render.ts).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "creative_feed_renders" (
+          "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          "edit_id" uuid NOT NULL UNIQUE REFERENCES "creative_edits"("id") ON DELETE CASCADE,
+          "project_id" uuid NOT NULL REFERENCES "creative_projects"("id") ON DELETE CASCADE,
+          "status" text NOT NULL DEFAULT 'rendering',
+          "render_id" text,
+          "render_bucket" text,
+          "render_attempts" integer NOT NULL DEFAULT 0,
+          "render_crashes" integer NOT NULL DEFAULT 0,
+          "progress" integer NOT NULL DEFAULT 0,
+          "output_asset_id" uuid,
+          "output_key" text,
+          "specs" jsonb,
+          "error" text,
+          "created_at" timestamp NOT NULL DEFAULT now(),
+          "updated_at" timestamp NOT NULL DEFAULT now()
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_feed_renders_project_idx" ON "creative_feed_renders" ("project_id")`);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_feed_renders_status_idx" ON "creative_feed_renders" ("status", "updated_at")`);
     })().catch((err) => {
       ensured = null; // retry on the next request
       throw err;

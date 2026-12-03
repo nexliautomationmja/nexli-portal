@@ -224,6 +224,8 @@ export function EditCard({
   const cueDrag = useRef<{ mode: "move" | "size"; dx: number; dy: number } | null>(null);
   const [showWords, setShowWords] = useState(false);
   const [view, setView] = useState<"auto" | "preview" | "render">("auto");
+  // A vertical video's frame on the preview: the 9:16 (Reels, Stories) or its 4:5 feed version.
+  const [frame, setFrame] = useState<"reels" | "feed">("reels");
   const [cutChoice, setCutChoice] = useState<string | null>(null);
   const [describe, setDescribe] = useState("");
   const polling = useRef(false);
@@ -285,9 +287,22 @@ export function EditCard({
     else onError(r.error);
   }
 
-  // Drive a running render: Lambda progress every few seconds until it's saved.
+  // A video rendered before feed versions were made automatically: start its 4:5 feed version once, when it's opened.
+  const feedTried = useRef(new Set<string>());
   useEffect(() => {
-    if (!rendering) return;
+    if (!latest || latest.status !== "done" || !vertical || latest.feed || feedTried.current.has(latest.id)) return;
+    feedTried.current.add(latest.id);
+    void send(api(`${p.id}/edit/feed`), "POST", { editId: latest.id }).then((r) => {
+      // Quietly: if it can't start, the Make Feed 4:5 button is still there.
+      if (r.ok) onChange(r.data);
+    });
+  }, [latest, vertical, p.id, onChange]);
+
+  // Drive a running render (and then its 4:5 feed version): Lambda progress every few seconds until it's saved.
+  const feedBusy = latest?.feed?.status === "rendering";
+  const checking = rendering || feedBusy;
+  useEffect(() => {
+    if (!checking) return;
     const t = setInterval(async () => {
       if (polling.current) return;
       polling.current = true;
@@ -297,7 +312,7 @@ export function EditCard({
       else onError(r.error);
     }, 5000);
     return () => clearInterval(t);
-  }, [rendering, p.id, onChange, onError]);
+  }, [checking, p.id, onChange, onError]);
 
   // A reaction video: the corner video plays the light copy of the video she reacts to.
   const sourceUrl = detail.reaction?.source?.proxyUrl ?? null;
@@ -449,6 +464,16 @@ export function EditCard({
     setView("auto");
     if (r.ok) onChange(r.data);
     else onError(r.error);
+  }
+  /** A rendered video's 4:5 feed version, for one rendered before they were made automatically (or after one failed). */
+  async function makeFeed(editId: string) {
+    setBusy({ label: "Starting the feed version…" });
+    const r = await send(api(`${p.id}/edit/feed`), "POST", { editId });
+    setBusy(null);
+    if (r.ok) {
+      onChange(r.data);
+      setFrame("feed");
+    } else onError(r.error);
   }
   async function leaveLine() {
     setBusy({ label: "Taking it out of line…" });
@@ -808,7 +833,12 @@ export function EditCard({
   const outsideBand = Boolean(vertical && spot && (spot.y < BAND_TOP || spot.y > BAND_BOTTOM));
 
   const latestOutput = latest?.status === "done" ? stable(`render:${latest.id}`, latest.outputUrl) : null;
-  const showRender = Boolean(latestOutput) && view !== "preview";
+  const feedOutput = latest?.status === "done" && latest.feed?.status === "done" ? stable(`feed:${latest.id}`, latest.feed.url) : null;
+  // The 4:5 frame on the preview (never while placing things: those spots are on the 9:16).
+  const feedView = vertical && frame === "feed" && !moving && !cueDraft;
+  const shownOutput = feedView ? feedOutput : latestOutput;
+  const showRender = Boolean(shownOutput) && view !== "preview";
+  const framedProps = previewProps && feedView ? { ...previewProps, feed: true } : previewProps;
   const notes = edits.filter((e) => e.note);
 
   return (
@@ -1041,12 +1071,12 @@ export function EditCard({
                   className={`relative overflow-hidden rounded-2xl border bg-black shadow-2xl shadow-cyan-500/10 ${moving ? "border-cyan-400/60" : "border-white/15"} ${
                     vertical ? `mx-auto w-full ${moving ? "max-w-[340px]" : "max-w-[280px]"}` : "w-full"
                   }`}
-                  style={{ aspectRatio: aspect }}
+                  style={{ aspectRatio: feedView ? "4 / 5" : aspect }}
                 >
-                  {showRender && latestOutput && !moving ? (
-                    <video key={latestOutput} src={latestOutput} controls playsInline preload="metadata" className="h-full w-full object-contain" />
-                  ) : previewProps ? (
-                    <EditPreview props={previewProps} seek={seek} interactive={!moving && !cueDraft} onPlayer={onPlayer} />
+                  {showRender && shownOutput && !moving ? (
+                    <video key={shownOutput} src={shownOutput} controls playsInline preload="metadata" className="h-full w-full object-contain" />
+                  ) : framedProps ? (
+                    <EditPreview props={framedProps} seek={seek} interactive={!moving && !cueDraft} onPlayer={onPlayer} />
                   ) : (
                     <div className="flex h-full items-center justify-center p-4 text-center text-xs text-neutral-500">The preview appears once the layout is ready.</div>
                   )}
@@ -1131,7 +1161,22 @@ export function EditCard({
                     </div>
                   )}
                 </div>
-                {latestOutput && !moving && (
+                {vertical && latest?.props && !moving && !cueDraft && (
+                  <div className="mx-auto flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5 text-[11px] font-semibold" role="group" aria-label="Frame">
+                    {(["reels", "feed"] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setFrame(f)}
+                        aria-pressed={frame === f}
+                        className={`min-h-8 rounded-full px-3 py-1 ${frame === f ? "bg-white/15 text-white" : "text-neutral-400 hover:text-white"}`}
+                      >
+                        {f === "reels" ? "Reels 9:16" : "Feed 4:5"}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {shownOutput && !moving && (
                   <div className="mx-auto flex w-fit rounded-full border border-white/10 bg-white/5 p-0.5 text-[11px] font-semibold">
                     {(["render", "preview"] as const).map((v) => (
                       <button
@@ -1325,6 +1370,11 @@ export function EditCard({
                       {latest.specs.durationS?.toFixed(2) ?? "?"}s / {latest.specs.expectedS.toFixed(2)}s
                     </Chip>
                     {!latest.specs.hasAudio && <Chip tone="red">No audio</Chip>}
+                    {latest.feed?.status === "done" && latest.feed.specs && (
+                      <Chip tone={latest.feed.specs.ok ? "green" : "amber"}>
+                        {latest.feed.specs.ok ? "✓" : "Check"} Feed {latest.feed.specs.width}×{latest.feed.specs.height}
+                      </Chip>
+                    )}
                   </div>
                 )}
 
@@ -1335,9 +1385,41 @@ export function EditCard({
                     </button>
                   )}
                   {latestOutput && (
-                    <SaveVideoLink url={latestOutput} filename={videoFileName(p.title, latest.style, `v${latest.version}`)} className={CTA_CLASSES}>
-                      <SvgIcon d={SP.download} size={15} /> Download
+                    <SaveVideoLink
+                      url={latestOutput}
+                      filename={videoFileName(p.title, latest.style, `v${latest.version}`, ...(vertical ? ["reels-9x16"] : []))}
+                      touchLabel={vertical ? "Save Reels 9:16" : undefined}
+                      className={CTA_CLASSES}
+                    >
+                      <SvgIcon d={SP.download} size={15} /> {vertical ? "Reels 9:16" : "Download"}
                     </SaveVideoLink>
+                  )}
+                  {/* Its 4:5 feed version (feed-render.ts): made right after the render; older videos on a tap. */}
+                  {vertical && latest.status === "done" && feedOutput && (
+                    <SaveVideoLink
+                      url={feedOutput}
+                      filename={videoFileName(p.title, latest.style, `v${latest.version}`, "feed-4x5")}
+                      touchLabel="Save Feed 4:5"
+                      className={CTA_CLASSES}
+                    >
+                      <SvgIcon d={SP.download} size={15} /> Feed 4:5
+                    </SaveVideoLink>
+                  )}
+                  {vertical && latest.status === "done" && feedBusy && (
+                    <span className="inline-flex min-h-11 items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 text-sm font-semibold text-cyan-100" role="status">
+                      <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-cyan-300/30 border-t-cyan-200" aria-hidden />
+                      Feed 4:5 · {latest.feed?.waiting ? "in line…" : `${latest.feed?.progress ?? 0}%`}
+                    </span>
+                  )}
+                  {vertical && latest.status === "done" && (!latest.feed || latest.feed.status === "failed") && (
+                    <button
+                      type="button"
+                      onClick={() => void makeFeed(latest.id)}
+                      disabled={Boolean(busy)}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 text-sm font-semibold text-cyan-100 hover:bg-cyan-500/20 hover:text-white disabled:opacity-50"
+                    >
+                      {latest.feed ? "Feed 4:5 · Try again" : "Make Feed 4:5"}
+                    </button>
                   )}
                   {!rendering && movable.length > 0 && props && (
                     <button
@@ -1372,16 +1454,47 @@ export function EditCard({
                     </button>
                   )}
                 </div>
+                {vertical && latest.status === "done" && (
+                  <p className="text-xs text-neutral-400">
+                    {latest.feed?.status === "failed" ? (
+                      <span className="text-rose-200">The feed version didn&apos;t render: {latest.feed.error ?? "unknown error"}</span>
+                    ) : !latest.feed ? (
+                      <>
+                        <span className="text-neutral-200">Make Feed 4:5</span> makes this video&apos;s copy for Facebook and Instagram feeds: the same edit, with the title and captions
+                        kept inside the 4:5 frame. A minute or two on AWS, no Kling credits.
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-neutral-200">Reels 9:16</span> for Reels and Stories, <span className="text-neutral-200">Feed 4:5</span> for Facebook and Instagram feeds
+                        {feedBusy ? " (it's rendering now; check it with Feed 4:5 above the video)" : ""}.
+                      </>
+                    )}
+                  </p>
+                )}
                 {lastDone && lastDone.id !== latest.id && lastDone.outputUrl && (
                   <p className="text-xs text-neutral-400">
                     Last render: v{lastDone.version} · {STYLE_LABEL[lastDone.style]} ·{" "}
                     <SaveVideoLink
                       url={lastDone.outputUrl}
-                      filename={videoFileName(p.title, lastDone.style, `v${lastDone.version}`)}
+                      filename={videoFileName(p.title, lastDone.style, `v${lastDone.version}`, ...(vertical ? ["reels-9x16"] : []))}
+                      touchLabel={vertical ? "Save Reels 9:16" : undefined}
                       className="inline-flex min-h-8 items-center font-semibold text-neutral-300 hover:text-white"
                     >
-                      Download
+                      {vertical ? "Reels 9:16" : "Download"}
                     </SaveVideoLink>
+                    {lastDone.feed?.status === "done" && lastDone.feed.url && (
+                      <>
+                        {" · "}
+                        <SaveVideoLink
+                          url={lastDone.feed.url}
+                          filename={videoFileName(p.title, lastDone.style, `v${lastDone.version}`, "feed-4x5")}
+                          touchLabel="Save Feed 4:5"
+                          className="inline-flex min-h-8 items-center font-semibold text-neutral-300 hover:text-white"
+                        >
+                          Feed 4:5
+                        </SaveVideoLink>
+                      </>
+                    )}
                   </p>
                 )}
                 {latest.status === "draft" && (

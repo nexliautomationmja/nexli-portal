@@ -2,6 +2,7 @@ import React from "react";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Anchor, CaptionStyle, CaptionWord } from "../types";
 import { BRAND, FB_SAFE_BOTTOM, JAKARTA, OUTFIT, isMoney } from "../theme";
+import { useStage } from "../stage";
 
 /**
  * Karaoke captions, universal across rigs (rulebook § Captions):
@@ -40,7 +41,8 @@ export const Captions: React.FC<{
   scrim?: boolean;
 }> = ({ words, size, vertical, at, look, hide, scrim }) => {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps } = useVideoConfig();
+  const { width, height } = useStage();
   const t = frame / fps;
 
   const per = look?.perLine ?? 3;

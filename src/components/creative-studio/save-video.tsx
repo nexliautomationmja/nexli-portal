@@ -22,12 +22,15 @@ export function SaveVideoLink({
   filename,
   className,
   children,
+  touchLabel = "Save to Photos",
 }: {
   url: string;
   filename: string;
   className?: string;
   /** The desktop label (e.g. an icon + "Download"). */
   children: React.ReactNode;
+  /** The phone label (two buttons side by side need telling apart). */
+  touchLabel?: string;
 }) {
   const touch = useIsTouch();
   const [busy, setBusy] = useState(false);
@@ -62,7 +65,7 @@ export function SaveVideoLink({
 
   return (
     <button type="button" onClick={() => void save()} disabled={busy} className={className}>
-      {busy ? "Preparing…" : "Save to Photos"}
+      {busy ? "Preparing…" : touchLabel}
     </button>
   );
 }
