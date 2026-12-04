@@ -11,7 +11,8 @@ import { CAPTION_Y, clamp, easeOut, INTER, NEXLI, ramp, shownWords, SfxTrack, TI
 
 /**
  * The new way, "Keynote" (Dec 4 2026): the presenter stays clean — plain
- * white captions in sentence case, one angle with hard punch-ins on the words
+ * white captions in sentence case (the word being said in the Nexli blue
+ * gradient, as Marcel asked), one angle with hard punch-ins on the words
  * that matter — and the numbers and ideas worth seeing cut away to bright
  * full-screen slides: a white sheet tilted in 3D that drifts while it's up,
  * huge type, charts that build as she says each figure. A black label pill
@@ -53,7 +54,7 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
 // ---------------------------------------------------------------- plain captions
 
 interface Chunk {
-  text: string;
+  words: { text: string; start: number; end: number }[];
   start: number;
   end: number;
 }
@@ -85,9 +86,18 @@ export function plainChunks(words: CaptionWord[], shown: string[]): Chunk[] {
     const next = pieces[k + 1];
     const lastEnd = words[idx[idx.length - 1]].end;
     const end = next && words[next[0]].start - lastEnd < 0.6 ? words[next[0]].start : lastEnd + 0.3;
-    return { text: idx.map((i) => shown[i]).join(" "), start: words[idx[0]].start, end };
+    return { words: idx.map((i) => ({ text: shown[i], start: words[i].start, end: words[i].end })), start: words[idx[0]].start, end };
   });
 }
+
+const ACTIVE_WORD: React.CSSProperties = {
+  backgroundImage: NEXLI.gradient,
+  WebkitBackgroundClip: "text",
+  backgroundClip: "text",
+  color: "transparent",
+  textShadow: "none",
+  filter: "drop-shadow(0 3px 12px rgba(0,0,0,0.55))",
+};
 
 const PlainCaptions: React.FC<{ chunks: Chunk[]; plan: KeynotePlan }> = ({ chunks, plan }) => {
   const t = useT();
@@ -114,7 +124,16 @@ const PlainCaptions: React.FC<{ chunks: Chunk[]; plan: KeynotePlan }> = ({ chunk
           opacity: ramp(t, c.start - 0.03, c.start + 0.05),
         }}
       >
-        {c.text}
+        {c.words.map((w, i) => {
+          // The word being said lights up in the Nexli gradient, like the rulebook captions.
+          const active = t >= w.start && t < w.end + 0.08;
+          return (
+            <React.Fragment key={i}>
+              {i > 0 && " "}
+              <span style={active ? ACTIVE_WORD : undefined}>{w.text}</span>
+            </React.Fragment>
+          );
+        })}
       </div>
     </AbsoluteFill>
   );
@@ -410,7 +429,7 @@ function keynoteSfx(plan: KeynotePlan): SfxCue[] {
     if (s.kind === "bars") {
       s.bars.forEach((b, i) => {
         if (i === 0) cues.push({ at: b.at + 0.1, src: "thump", volume: 0.24 });
-        else for (const d of [0, 0.08, 0.17, 0.27, 0.38]) cues.push({ at: b.at - 0.05 + d, src: "tick", volume: 0.12 });
+        else cues.push({ at: b.at - 0.05, src: "count", volume: 0.14 });
       });
       const last = s.bars[s.bars.length - 1];
       if (s.bars.length > 1 && last) cues.push({ at: last.at + 0.6, src: "thump", volume: 0.3 });

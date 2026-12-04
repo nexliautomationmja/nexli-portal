@@ -37,7 +37,7 @@ export function ramp(t: number, a: number, b: number): number {
 export const easeOut = (x: number) => 1 - Math.pow(1 - x, 3);
 
 /** The sound effects (src/remotion/public/sfx, and the portal's public/sfx for the live preview). */
-export type SfxName = "whoosh" | "swoosh-soft" | "pop" | "click" | "tick" | "chime" | "thump";
+export type SfxName = "whoosh" | "swoosh-soft" | "pop" | "click" | "tick" | "chime" | "thump" | "count";
 
 export interface SfxCue {
   at: number;
@@ -45,16 +45,50 @@ export interface SfxCue {
   volume: number;
 }
 
-/** Every sound effect of an edit, each in its own short Sequence. */
+/** How long each sound plays (seconds): its Sequence — and the audio tag it holds — lasts just that long. */
+const SFX_LENGTH: Record<SfxName, number> = {
+  whoosh: 0.45,
+  "swoosh-soft": 0.52,
+  pop: 0.14,
+  click: 0.08,
+  tick: 0.05,
+  chime: 1.12,
+  thump: 0.37,
+  count: 0.64,
+};
+
+/**
+ * Sounds playing at once, at most. The live preview (@remotion/player) plays
+ * audio through a small pool of shared audio tags and stops with an error —
+ * a black screen — when more are mounted together (Dec 4 2026: counter ticks
+ * stacked six). Renders have no pool, but keep the same sounds.
+ */
+const MAX_AT_ONCE = 3;
+
+/** The cues that fit: in time order, a cue that would make a fourth sound at once is left out. */
+export function fittedCues(cues: SfxCue[]): SfxCue[] {
+  const out: SfxCue[] = [];
+  const ends: number[] = [];
+  for (const c of [...cues].sort((a, b) => a.at - b.at)) {
+    const playing = ends.filter((e) => e > c.at).length;
+    if (playing >= MAX_AT_ONCE) continue;
+    out.push(c);
+    ends.push(c.at + SFX_LENGTH[c.src]);
+  }
+  return out;
+}
+
+/** Every sound effect of an edit, each in its own Sequence as long as the sound. */
 export const SfxTrack: React.FC<{ cues: SfxCue[] }> = ({ cues }) => {
   const { fps, durationInFrames } = useVideoConfig();
+  const fitted = React.useMemo(() => fittedCues(cues), [cues]);
   return (
     <>
-      {cues.map((c, i) => {
+      {fitted.map((c, i) => {
         const from = Math.max(0, Math.round(c.at * fps));
         if (from >= durationInFrames - 1) return null;
         return (
-          <Sequence key={i} from={from} durationInFrames={Math.min(Math.round(1.3 * fps), durationInFrames - from)} layout="none">
+          <Sequence key={i} from={from} durationInFrames={Math.min(Math.ceil(SFX_LENGTH[c.src] * fps) + 1, durationInFrames - from)} layout="none">
             <Audio src={staticFile(`sfx/${c.src}.wav`)} volume={c.volume} />
           </Sequence>
         );

@@ -62,3 +62,15 @@ whoosh("swoosh-soft", 0.5, 250, 1800, 0.8, true);
   for (let i = 0; i < L.length; i++) { const t = i / SR; const f = 110 * Math.exp(-t * 9) + 48; ph += (2 * Math.PI * f) / SR; L[i] = Math.sin(ph) * Math.exp(-t * 11); }
   wav("thump", L); }
 console.log("ok");
+
+// Count: a counter rolling up — six ticks over half a second, rising a little (one sound, so a count-up never stacks six of them).
+{ const d = 0.62, L = arr(d), R = arr(d);
+  for (let k = 0; k < 6; k++) {
+    const at = [0, 0.07, 0.15, 0.24, 0.35, 0.47][k], f = 2900 + k * 120, g = 0.75 + k * 0.05;
+    for (let i = Math.round(at * SR); i < Math.min(L.length, Math.round((at + 0.03) * SR)); i++) {
+      const t = i / SR - at; const v = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 900) * g;
+      L[i] += v; R[i] += v;
+    }
+  }
+  wav("count", L, R); }
+console.log("count ok");

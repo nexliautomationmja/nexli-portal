@@ -52,6 +52,8 @@ export default function EditPreview({
       clickToPlay={interactive}
       doubleClickToFullscreen={interactive}
       spaceKeyToPlayOrPause={interactive}
+      // The new way's sound effects play through shared audio tags; a few spare (see creator/shared.tsx SfxTrack).
+      numberOfSharedAudioTags={8}
       style={{ width: "100%", aspectRatio: `${width} / ${height}`, backgroundColor: "#000" }}
     />
   );

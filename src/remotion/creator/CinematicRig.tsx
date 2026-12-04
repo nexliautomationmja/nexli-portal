@@ -529,8 +529,7 @@ function cinematicSfx(plan: CinematicPlan): SfxCue[] {
     if (c.kind === "people") for (const at of c.at) cues.push({ at, src: "tick", volume: 0.1 });
     if (c.kind === "counter") {
       c.steps.forEach((s, i) => {
-        if (i === 0) return;
-        for (const d of [0, 0.07, 0.15, 0.24, 0.35, 0.47]) cues.push({ at: s.at - 0.05 + d, src: "tick", volume: 0.12 });
+        if (i > 0) cues.push({ at: s.at - 0.05, src: "count", volume: 0.14 });
       });
       const last = c.steps[c.steps.length - 1];
       if (c.steps.length > 1 && last) cues.push({ at: last.at + 0.62, src: "thump", volume: 0.3 });
