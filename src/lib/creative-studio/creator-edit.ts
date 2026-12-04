@@ -12,6 +12,7 @@ import {
   type CreatorStyle,
   type KeynotePlan,
   type KeynoteSlide,
+  type MixPlan,
   type TwoTierCaption,
 } from "@/remotion/creator/plan";
 import { LETTER_SPELLINGS, normalizeWord } from "@/lib/creative-studio/words";
@@ -253,6 +254,27 @@ Leave every other slide field null.
 
 pill: the closing label over her in the last 2–4 s (≤ 20 characters, no arrow, e.g. "Watch it below"), at = the word start where it pops; or null when there's no call to action.`;
 
+/** A piece of another style's rules, from one heading up to the next. */
+function part(rules: string, from: string, to?: string): string {
+  const a = rules.indexOf(from);
+  const b = to ? rules.indexOf(to, a + from.length) : -1;
+  return rules.slice(a, b < 0 ? undefined : b).trim();
+}
+
+const MIX_RULES = [
+  "Style: MIX — Cinematic over her (dark and warm, everything on her chest: a wide and a close camera with whips, frosted-glass cards) plus Keynote's bright full-screen slides for the figures she says and the big ideas.",
+  part(CINEMATIC_RULES, "shots:", "captions:"),
+  part(CINEMATIC_RULES, "captions:", "cards:").replace("while a card is up, no caption shows (leave those words to the card)", "while a card or a slide is up, no caption shows (leave those words to it)"),
+  "cards and slides: one graphic at a time across both — never a card and a slide together. 4–6 in a 30–60 s ad (fewer when shorter), the first by about 6 s. Figures she says go on slides (bars, stat); a big idea on a slide (trend, flow); people, pictures and the qualifier on cards (people, big, check); the calendar card is the CTA at the end. No counter cards in the mix — numbers go on slides. Cards 1.3–3.5 s; slides 1.8–4 s (bars up to 5 s).",
+  `Card kinds:\n${part(CINEMATIC_RULES, "- people:", "Leave every other card field null.")
+    .split("\n")
+    .filter((l) => !l.startsWith("- counter:"))
+    .join("\n")}\nLeave every other card field null.`,
+  `Slide kinds:\n${part(KEYNOTE_RULES, "- stat:", "Leave every other slide field null.")}\nLeave every other slide field null.`,
+].join("\n\n");
+
+const RULES: Record<CreatorStyle, string> = { cinematic: CINEMATIC_RULES, keynote: KEYNOTE_RULES, mix: MIX_RULES };
+
 // ---------------------------------------------------------------- schemas
 
 const STR = { type: "string" } as const;
@@ -326,6 +348,16 @@ const KEYNOTE_SCHEMA = obj({
   ...COMMON_FIELDS,
 });
 
+const MIX_SCHEMA = obj({
+  shots: CINEMATIC_SCHEMA.properties.shots,
+  captions: CINEMATIC_SCHEMA.properties.captions,
+  cards: CINEMATIC_SCHEMA.properties.cards,
+  slides: KEYNOTE_SCHEMA.properties.slides,
+  ...COMMON_FIELDS,
+});
+
+const SCHEMAS: Record<CreatorStyle, object> = { cinematic: CINEMATIC_SCHEMA, keynote: KEYNOTE_SCHEMA, mix: MIX_SCHEMA };
+
 interface RawCard {
   kind: CinematicCard["kind"];
   start: number;
@@ -368,6 +400,8 @@ interface RawCommon {
   notes: string;
 }
 type RawCinematic = RawCommon & { shots: CreatorShot[]; captions: { from: number; to: number; split: number | null; whip: boolean }[]; cards: RawCard[] };
+type RawMix = RawCommon & { shots: CreatorShot[]; captions: RawCinematic["captions"]; cards: RawCard[]; slides: RawSlide[] };
+type RawPlan = RawCinematic | RawKeynote | RawMix;
 type RawKeynote = RawCommon & {
   captions: { from: number; to: number; split: number | null }[];
   punches: { start: number; end: number }[];
@@ -403,14 +437,14 @@ function contextText(c: CreatorContext, title: TitleAsk): string {
     .join("\n\n");
 }
 
-async function callPlanner(style: CreatorStyle, content: string, firm = ""): Promise<RawCinematic | RawKeynote> {
+async function callPlanner(style: CreatorStyle, content: string, firm = ""): Promise<RawPlan> {
   const client = new Anthropic({ timeout: 280_000, maxRetries: 1 });
   const params = {
     model: MODEL,
     max_tokens: 20_000,
-    system: `${COMMON}\n\n${style === "cinematic" ? CINEMATIC_RULES : KEYNOTE_RULES}\n\n${TITLE_RULES}\n\nnotes: up to three plain sentences for the user about your judgment calls. swaps: caption-text corrections only, when the user's note asks for one ({find, replace} as the captions read); otherwise [].${firm}`,
+    system: `${COMMON}\n\n${RULES[style]}\n\n${TITLE_RULES}\n\nnotes: up to three plain sentences for the user about your judgment calls. swaps: caption-text corrections only, when the user's note asks for one ({find, replace} as the captions read); otherwise [].${firm}`,
     messages: [{ role: "user", content }],
-    output_config: { effort: "high", format: { type: "json_schema", schema: style === "cinematic" ? CINEMATIC_SCHEMA : KEYNOTE_SCHEMA } },
+    output_config: { effort: "high", format: { type: "json_schema", schema: SCHEMAS[style] } },
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
   } as unknown as Parameters<typeof client.beta.messages.stream>[0];
@@ -422,7 +456,7 @@ async function callPlanner(style: CreatorStyle, content: string, firm = ""): Pro
     .map((b) => b.text)
     .join("");
   try {
-    return JSON.parse(text) as RawCinematic | RawKeynote;
+    return JSON.parse(text) as RawPlan;
   } catch {
     throw new Error("Claude returned an unreadable plan. Please try again.");
   }
@@ -481,14 +515,16 @@ function cleanCaptions(
   return autoTwoTier(c.words, c.words.map((w) => w.display ?? w.word.toLowerCase()), blocked);
 }
 
-function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dropped: string[]): CinematicPlan {
-  const D = c.durationS;
-  const T = (t: unknown) => r2(Math.min(D, Math.max(0, typeof t === "number" && Number.isFinite(t) ? t : 0)));
-  const cue = c.onscreen ?? [];
+/** Times on the cut, clamped to it. */
+const timeOn = (D: number) => (t: unknown) => r2(Math.min(D, Math.max(0, typeof t === "number" && Number.isFinite(t) ? t : 0)));
 
-  // Cards: one at a time, checked field by field.
+/** Cards checked field by field, one at a time, at most one calendar and nothing after it. */
+function cleanCards(raw: RawCard[] | null | undefined, c: CreatorContext, said: number[], dropped: string[]): CinematicCard[] {
+  const D = c.durationS;
+  const T = timeOn(D);
+  const cue = c.onscreen ?? [];
   const cards: CinematicCard[] = [];
-  for (const k of raw.cards ?? []) {
+  for (const k of raw ?? []) {
     const start = T(k.start);
     const end = k.kind === "calendar" ? D : T(k.end);
     if (start < 1 || end - start < 1 || overlaps({ start, end }, cue)) continue;
@@ -536,15 +572,22 @@ function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dr
       cards.push({ kind: "calendar", start, end: D, ...calendarMonth(), tapAt, button: clip(k.button, 22) || "Watch the video", buttonAt });
     }
   }
-  // At most one calendar, and nothing after it.
   const calendar = cards.filter((x) => x.kind === "calendar").sort((a, b) => b.start - a.start)[0];
-  let list = cards.filter((x) => x.kind !== "calendar" && (!calendar || x.end <= calendar.start + 0.01));
-  list = oneAtATime(list, 1).slice(0, 7);
-  const finalCards: CinematicCard[] = [...list, ...(calendar && (!list.length || calendar.start >= list[list.length - 1].end) ? [calendar] : [])];
-  const blocked = finalCards.map((x) => ({ start: x.start, end: x.kind === "calendar" ? D + 1 : x.end }));
+  const list = oneAtATime(
+    cards.filter((x) => x.kind !== "calendar" && (!calendar || x.end <= calendar.start + 0.01)),
+    1
+  ).slice(0, 7);
+  return [...list, ...(calendar && (!list.length || calendar.start >= list[list.length - 1].end) ? [calendar] : [])];
+}
 
-  // Shots: first at 0, at least 0.8 s apart; whips at least 4 s apart.
-  const rawShots = [...(raw.shots ?? [])].map((s) => ({ at: T(s.at), close: Boolean(s.close), whip: Boolean(s.whip) })).sort((a, b) => a.at - b.at);
+/** Where a card is up (the calendar stays to the end). */
+const cardSpan = (k: CinematicCard, D: number) => ({ start: k.start, end: k.kind === "calendar" ? D + 1 : k.end });
+
+/** The camera: first shot at 0, at least 0.8 s apart, whips at least 4 s apart, wide while a card sits on her chest. */
+function cleanShots(raw: CreatorShot[] | null | undefined, c: CreatorContext, cards: CinematicCard[]): CreatorShot[] {
+  const D = c.durationS;
+  const T = timeOn(D);
+  const rawShots = [...(raw ?? [])].map((s) => ({ at: T(s.at), close: Boolean(s.close), whip: Boolean(s.whip) })).sort((a, b) => a.at - b.at);
   if (!rawShots.length || rawShots[0].at > 0.05) rawShots.unshift({ at: 0, close: false, whip: false });
   rawShots[0] = { ...rawShots[0], at: 0 };
   const shots: CreatorShot[] = [];
@@ -557,26 +600,24 @@ function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dr
     if (whip) lastWhip = s.at;
     shots.push({ at: s.at, close: s.close, ...(whip ? { whip: true } : {}) });
   }
-  // Cards sit on the chest: wide while one is up.
-  for (const k of finalCards) {
-    const span = { start: k.start, end: k.kind === "calendar" ? D : k.end };
+  for (const k of cards) {
+    const span = cardSpan(k, D);
     for (let i = 0; i < shots.length; i++) {
       const s = shots[i];
       const sEnd = shots[i + 1]?.at ?? D;
       if (s.close && s.at < span.end && sEnd > span.start) shots[i] = { ...s, close: false };
     }
   }
-
-  const captions = cleanCaptions(raw.captions, c, blocked);
-  return { shots, captions, cards: finalCards };
+  return shots;
 }
 
-function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], dropped: string[]): KeynotePlan {
+/** Slides checked field by field (only figures she says), one at a time. */
+function cleanSlides(raw: RawSlide[] | null | undefined, c: CreatorContext, said: number[], dropped: string[]): KeynoteSlide[] {
   const D = c.durationS;
-  const T = (t: unknown) => r2(Math.min(D, Math.max(0, typeof t === "number" && Number.isFinite(t) ? t : 0)));
+  const T = timeOn(D);
   const cue = c.onscreen ?? [];
   const slides: KeynoteSlide[] = [];
-  for (const s of raw.slides ?? []) {
+  for (const s of raw ?? []) {
     const start = T(s.start);
     const end = T(s.end);
     if (start < 1 || end - start < 1.2 || end - start > 6.5 || overlaps({ start, end }, cue)) continue;
@@ -622,7 +663,20 @@ function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], droppe
       slides.push({ kind: "flow", start, end, label, nodes, ...(s.done_at !== null && inside(s.done_at) ? { doneAt: T(s.done_at) } : {}) });
     }
   }
-  const kept = oneAtATime(slides, 1.2).slice(0, 7);
+  return oneAtATime(slides, 1.2).slice(0, 7);
+}
+
+function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dropped: string[]): CinematicPlan {
+  const cards = cleanCards(raw.cards, c, said, dropped);
+  const shots = cleanShots(raw.shots, c, cards);
+  const captions = cleanCaptions(raw.captions, c, cards.map((k) => cardSpan(k, c.durationS)));
+  return { shots, captions, cards };
+}
+
+function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], dropped: string[]): KeynotePlan {
+  const D = c.durationS;
+  const T = timeOn(D);
+  const kept = cleanSlides(raw.slides, c, said, dropped);
   const pillText = raw.pill ? clip(raw.pill.text, 22) : "";
   let pill: KeynotePlan["pill"];
   if (raw.pill && pillText) {
@@ -642,13 +696,27 @@ function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], droppe
   return { captions, punches, slides: kept, ...(pill ? { pill } : {}) };
 }
 
-function finish(style: CreatorStyle, raw: RawCinematic | RawKeynote, c: CreatorContext, title: TitleAsk): CreatorResult {
+/** The mix: cards and slides one at a time across both (a card under a slide gives way; nothing after the calendar). */
+function cleanMix(raw: RawMix, c: CreatorContext, said: number[], dropped: string[]): MixPlan {
+  const D = c.durationS;
+  const all = cleanCards(raw.cards, c, said, dropped);
+  const calendar = all.find((k) => k.kind === "calendar");
+  const slides = cleanSlides(raw.slides, c, said, dropped).filter((s) => !calendar || s.end <= calendar.start + 0.01);
+  const cards = all.filter((k) => k.kind === "calendar" || !overlaps(k, slides));
+  const shots = cleanShots(raw.shots, c, cards);
+  const captions = cleanCaptions(raw.captions, c, [...cards.map((k) => cardSpan(k, D)), ...slides]);
+  return { shots, captions, cards, slides };
+}
+
+function finish(style: CreatorStyle, raw: RawPlan, c: CreatorContext, title: TitleAsk): CreatorResult {
   const said = saidFigures(c.words, c.lines.map((l) => l.line));
   const dropped: string[] = [];
   const plan: CreatorPlan =
     style === "cinematic"
       ? { style, cinematic: cleanCinematic(raw as RawCinematic, c, said, dropped) }
-      : { style, keynote: cleanKeynote(raw as RawKeynote, c, said, dropped) };
+      : style === "keynote"
+        ? { style, keynote: cleanKeynote(raw as RawKeynote, c, said, dropped) }
+        : { style, mix: cleanMix(raw as RawMix, c, said, dropped) };
   const titleText =
     title.mode === "text" ? title.text : title.mode === "write" ? clip(raw.title, TITLE_MAX).replace(/[\u{1F300}-\u{1FAFF}]/gu, "").trim() || null : null;
   const notes = [
@@ -672,55 +740,66 @@ export async function proposeCreatorPlan(c: CreatorContext, title: TitleAsk): Pr
   return finish(c.style, raw, c, title);
 }
 
-/** A plan as Claude writes it (snake_case fields, nulls where empty), for a revision. */
+/** Cards as Claude writes them (snake_case fields, nulls where empty). */
+const rawCards = (cards: CinematicCard[]) =>
+  cards.map((k) => ({
+    kind: k.kind,
+    start: k.start,
+    end: k.end,
+    title: k.kind === "people" ? k.title : null,
+    chip: k.kind === "people" ? (k.chip ?? null) : null,
+    people_at: k.kind === "people" ? k.at : null,
+    icon: k.kind === "big" || k.kind === "counter" ? k.icon : null,
+    label: k.kind === "big" || k.kind === "check" ? k.label : null,
+    text: k.kind === "big" || k.kind === "check" ? k.text : null,
+    steps: k.kind === "counter" ? k.steps : null,
+    prefix: k.kind === "counter" ? (k.prefix ?? null) : null,
+    badge: k.kind === "counter" ? (k.badge ?? null) : null,
+    badge_at: k.kind === "counter" ? (k.badgeAt ?? null) : null,
+    tap_at: k.kind === "calendar" ? k.tapAt : null,
+    button: k.kind === "calendar" ? k.button : null,
+    button_at: k.kind === "calendar" ? k.buttonAt : null,
+  }));
+
+/** Slides as Claude writes them. */
+const rawSlides = (slides: KeynoteSlide[]) =>
+  slides.map((x) => ({
+    kind: x.kind,
+    start: x.start,
+    end: x.end,
+    label: x.label,
+    value: x.kind === "stat" ? x.value : null,
+    suffix: x.kind === "stat" || x.kind === "bars" ? (x.suffix ?? null) : null,
+    sub: x.kind === "stat" ? (x.sub ?? null) : null,
+    bars: x.kind === "bars" ? x.bars : null,
+    money: x.kind === "bars" ? x.money : null,
+    ghosts: x.kind === "bars" ? Boolean(x.ghosts) : null,
+    word: x.kind === "trend" ? x.word : null,
+    direction: x.kind === "trend" ? x.direction : null,
+    tag: x.kind === "trend" ? (x.tag ?? null) : null,
+    tag_at: x.kind === "trend" ? (x.tagAt ?? null) : null,
+    nodes: x.kind === "flow" ? x.nodes : null,
+    done_at: x.kind === "flow" ? (x.doneAt ?? null) : null,
+  }));
+
+const rawShots = (shots: CreatorShot[]) => shots.map((s) => ({ at: s.at, close: s.close, whip: Boolean(s.whip) }));
+const rawCaptions = (captions: TwoTierCaption[] | undefined) => (captions ?? []).map((x) => ({ from: x.from, to: x.to, split: x.split ?? null, whip: Boolean(x.whip) }));
+
+/** A plan as Claude writes it, for a revision. */
 function asRaw(plan: CreatorPlan): object {
   if (plan.style === "cinematic") {
     const p = plan.cinematic;
-    return {
-      shots: p.shots.map((s) => ({ at: s.at, close: s.close, whip: Boolean(s.whip) })),
-      captions: p.captions.map((x) => ({ from: x.from, to: x.to, split: x.split ?? null, whip: Boolean(x.whip) })),
-      cards: p.cards.map((k) => ({
-        kind: k.kind,
-        start: k.start,
-        end: k.end,
-        title: k.kind === "people" ? k.title : null,
-        chip: k.kind === "people" ? (k.chip ?? null) : null,
-        people_at: k.kind === "people" ? k.at : null,
-        icon: k.kind === "big" || k.kind === "counter" ? k.icon : null,
-        label: k.kind === "big" || k.kind === "check" ? k.label : null,
-        text: k.kind === "big" || k.kind === "check" ? k.text : null,
-        steps: k.kind === "counter" ? k.steps : null,
-        prefix: k.kind === "counter" ? (k.prefix ?? null) : null,
-        badge: k.kind === "counter" ? (k.badge ?? null) : null,
-        badge_at: k.kind === "counter" ? (k.badgeAt ?? null) : null,
-        tap_at: k.kind === "calendar" ? k.tapAt : null,
-        button: k.kind === "calendar" ? k.button : null,
-        button_at: k.kind === "calendar" ? k.buttonAt : null,
-      })),
-    };
+    return { shots: rawShots(p.shots), captions: rawCaptions(p.captions), cards: rawCards(p.cards) };
+  }
+  if (plan.style === "mix") {
+    const p = plan.mix;
+    return { shots: rawShots(p.shots), captions: rawCaptions(p.captions), cards: rawCards(p.cards), slides: rawSlides(p.slides) };
   }
   const p = plan.keynote;
   return {
-    captions: (p.captions ?? []).map((x) => ({ from: x.from, to: x.to, split: x.split ?? null })),
+    captions: rawCaptions(p.captions).map(({ whip: _w, ...x }) => (void _w, x)),
     punches: p.punches,
-    slides: p.slides.map((x) => ({
-      kind: x.kind,
-      start: x.start,
-      end: x.end,
-      label: x.label,
-      value: x.kind === "stat" ? x.value : null,
-      suffix: x.kind === "stat" || x.kind === "bars" ? (x.suffix ?? null) : null,
-      sub: x.kind === "stat" ? (x.sub ?? null) : null,
-      bars: x.kind === "bars" ? x.bars : null,
-      money: x.kind === "bars" ? x.money : null,
-      ghosts: x.kind === "bars" ? Boolean(x.ghosts) : null,
-      word: x.kind === "trend" ? x.word : null,
-      direction: x.kind === "trend" ? x.direction : null,
-      tag: x.kind === "trend" ? (x.tag ?? null) : null,
-      tag_at: x.kind === "trend" ? (x.tagAt ?? null) : null,
-      nodes: x.kind === "flow" ? x.nodes : null,
-      done_at: x.kind === "flow" ? (x.doneAt ?? null) : null,
-    })),
+    slides: rawSlides(p.slides),
     pill: p.pill ?? null,
   };
 }
@@ -751,5 +830,5 @@ export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan,
 
 /** The clean-up alone, without asking Claude (tests, and replaying a stored raw plan): Claude's raw plan → what the rigs draw. */
 export function planFromRaw(style: CreatorStyle, raw: unknown, c: CreatorContext, title: TitleAsk): CreatorResult {
-  return finish(style, raw as RawCinematic | RawKeynote, c, title);
+  return finish(style, raw as RawPlan, c, title);
 }

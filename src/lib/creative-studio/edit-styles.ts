@@ -17,13 +17,14 @@ export const STYLE_LABEL: Record<EditStyle, string> = {
   custom: "Your way",
   cinematic: "Cinematic",
   keynote: "Keynote",
+  mix: "Mix",
 };
 
 /**
  * The new way (Dec 4 2026, remotion/creator/plan.ts): creator-style edits
  * Claude plans beat by beat. Vertical ads only for now.
  */
-export const NEW_STYLES: { id: "cinematic" | "keynote"; label: string; blurb: string; slots: string }[] = [
+export const NEW_STYLES: { id: "cinematic" | "keynote" | "mix"; label: string; blurb: string; slots: string }[] = [
   {
     id: "cinematic",
     label: "Cinematic",
@@ -33,13 +34,19 @@ export const NEW_STYLES: { id: "cinematic" | "keynote"; label: string; blurb: st
   {
     id: "keynote",
     label: "Keynote",
-    blurb: "Plain captions and punch-ins on her, then bright full-screen slides tilted in 3D: huge numbers, charts that build as she says them.",
-    slots: "Plain captions · punch-ins · slides · sound",
+    blurb: "Kinetic captions and punch-ins on her, then bright full-screen slides tilted in 3D: huge numbers, charts that build as she says them.",
+    slots: "Kinetic captions · punch-ins · slides · sound",
+  },
+  {
+    id: "mix",
+    label: "Mix",
+    blurb: "Cinematic over her — kinetic captions, camera whips, glass cards, the calendar CTA — with Keynote's full-screen slides for the numbers.",
+    slots: "Kinetic captions · glass cards · slides · whips · sound",
   },
 ];
 
 /** The new way's styles (Claude plans them beat by beat; see creator-edit.ts). */
-export const isCreatorStyle = (s: unknown): s is "cinematic" | "keynote" => s === "cinematic" || s === "keynote";
+export const isCreatorStyle = (s: unknown): s is "cinematic" | "keynote" | "mix" => s === "cinematic" || s === "keynote" || s === "mix";
 
 /** The style that fits the video: rig for ads, VSL for 16:9. */
 export function suggestedStyle(format: CreativeFormat, rig: CreativeRig): EditStyle {

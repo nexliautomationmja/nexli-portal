@@ -369,6 +369,7 @@ const SLOTS: Record<EditStyle, (keyof EditOverlays)[]> = {
   // The new way never goes through this layout (creator-edit.ts plans it).
   cinematic: ["title"],
   keynote: ["title"],
+  mix: ["title"],
 };
 
 /** True when a revision used something the style can't render (→ switch to the custom composition). */

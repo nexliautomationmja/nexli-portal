@@ -427,7 +427,7 @@ export function EditCard({
         : creator
           ? {
               label: `Claude is planning the ${STYLE_LABEL[style]} edit…`,
-              detail: `Beat by beat: the camera, the captions, the ${style === "keynote" ? "slides" : "cards"} and the sound${newTitle.on ? ", and the title" : ""}. About a minute.`,
+              detail: `Beat by beat: the camera, the captions, the ${style === "keynote" ? "slides" : style === "mix" ? "cards and slides" : "cards"} and the sound${newTitle.on ? ", and the title" : ""}. About a minute.`,
             }
           : {
               label: `Claude is laying out the ${STYLE_LABEL[style]} edit…`,
@@ -890,7 +890,7 @@ export function EditCard({
               <div className="grid gap-2 sm:grid-cols-2">
                 {(
                   [
-                    { id: "new", label: "The new way", blurb: "Creator-style: Cinematic or Keynote. Kinetic captions, camera moves, cards or slides, sound." },
+                    { id: "new", label: "The new way", blurb: "Creator-style: Cinematic, Keynote or Mix. Kinetic captions, camera moves, cards and slides, sound." },
                     { id: "old", label: "The old way", blurb: "Your rulebook styles: Solo, POV, VSL, Ladder, or describe it your way." },
                   ] as const
                 ).map((w) => {
@@ -2328,8 +2328,25 @@ export function EditCard({
 }
 
 /** A tiny drawing of each style's layout, for the picker. */
-/** The new way's two looks, drawn small. */
-function NewStyleMock({ style }: { style: "cinematic" | "keynote" }) {
+/** The new way's looks, drawn small. */
+function NewStyleMock({ style }: { style: "cinematic" | "keynote" | "mix" }) {
+  if (style === "mix")
+    return (
+      <div className="relative h-[92px] w-[52px] shrink-0 overflow-hidden rounded-lg border border-white/15 bg-gradient-to-b from-[#3a2a1f] to-[#0e0b12]">
+        <div className="absolute bottom-0 left-[8%] h-[40%] w-[46%] rounded-t-full bg-slate-400/40" />
+        <div className="absolute bottom-[38%] left-[18%] aspect-square w-[26%] rounded-full bg-slate-300/50" />
+        <div className="absolute -right-2 top-2 h-[46px] w-[34px] rotate-6 rounded bg-white shadow-md">
+          <div className="absolute bottom-2 left-2 flex items-end gap-[2px]">
+            <div className="h-[3px] w-[5px] rounded-sm bg-blue-500" />
+            <div className="h-[16px] w-[5px] rounded-sm bg-gradient-to-b from-blue-500 to-cyan-500" />
+          </div>
+        </div>
+        <div className="absolute inset-x-1 top-[60%] text-center leading-none">
+          <div className="text-[5px] font-semibold text-white">I know exactly</div>
+          <div className="bg-gradient-to-r from-sky-300 via-cyan-400 to-teal-300 bg-clip-text text-[9px] font-black text-transparent">up at night</div>
+        </div>
+      </div>
+    );
   if (style === "keynote")
     return (
       <div className="relative h-[92px] w-[52px] shrink-0 overflow-hidden rounded-lg border border-white/15 bg-gradient-to-br from-[#E9E8F0] to-[#F7F7FA]">

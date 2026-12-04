@@ -7,9 +7,13 @@
  *               kinetic captions, a wide and a close "camera" with
  *               motion-blur whips, frosted-glass cards, a calendar that turns
  *               into the CTA.
- *   keynote   — the presenter stays clean (plain captions, hard punch-ins),
- *               and numbers or ideas cut away to bright full-screen slides: a
- *               white sheet tilted in 3D, huge type, charts that build.
+ *   keynote   — the presenter stays clean (hard punch-ins), and numbers or
+ *               ideas cut away to bright full-screen slides: a white sheet
+ *               tilted in 3D, huge type, charts that build.
+ *   mix       — Cinematic over the presenter (camera, glass cards, the
+ *               calendar CTA) with Keynote's slides for the numbers and the
+ *               big ideas (Marcel picked it from a draft, Dec 4 2026).
+ * All three share the two-tier kinetic captions.
  *
  * Claude writes the plan from the words (lib/creative-studio/creator-edit.ts);
  * the rigs in this folder draw it, and place the sound effects themselves.
@@ -19,7 +23,7 @@
 
 import type { CaptionWord } from "../types";
 
-export type CreatorStyle = "cinematic" | "keynote";
+export type CreatorStyle = "cinematic" | "keynote" | "mix";
 
 /** Icons the cards and slides can carry (drawn as SVG in icons.tsx). */
 export const CREATOR_ICONS = ["doc", "money", "clock", "moon", "people", "chart", "calendar", "check", "alert", "phone", "play", "star"] as const;
@@ -166,7 +170,20 @@ export interface KeynotePlan {
   pill?: { text: string; at: number };
 }
 
-export type CreatorPlan = { style: "cinematic"; cinematic: CinematicPlan } | { style: "keynote"; keynote: KeynotePlan };
+// ---------------------------------------------------------------- mix
+
+/** Cinematic's camera, captions and cards, with Keynote's slides — one graphic at a time across both. */
+export interface MixPlan {
+  shots: CreatorShot[];
+  captions: TwoTierCaption[];
+  cards: CinematicCard[];
+  slides: KeynoteSlide[];
+}
+
+export type CreatorPlan =
+  | { style: "cinematic"; cinematic: CinematicPlan }
+  | { style: "keynote"; keynote: KeynotePlan }
+  | { style: "mix"; mix: MixPlan };
 
 // ---------------------------------------------------------------- shared helpers
 
