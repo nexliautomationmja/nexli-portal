@@ -366,6 +366,9 @@ const SLOTS: Record<EditStyle, (keyof EditOverlays)[]> = {
   vsl: ["cards"],
   ladder: ["title", "qualifier", "cta", "rungs"],
   custom: ["title", "qualifier", "cta", "rungs", "stickers", "cards"],
+  // The new way never goes through this layout (creator-edit.ts plans it).
+  cinematic: ["title"],
+  keynote: ["title"],
 };
 
 /** True when a revision used something the style can't render (→ switch to the custom composition). */

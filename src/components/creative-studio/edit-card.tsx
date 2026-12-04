@@ -23,7 +23,7 @@ import {
   type SizeSlot,
 } from "@/remotion/types";
 import { cleanBox, windowRect, WINDOW_MAX_H, WINDOW_MIN_H } from "@/remotion/media-box";
-import { EDIT_STYLES, STYLE_LABEL, suggestedStyle } from "@/lib/creative-studio/edit-styles";
+import { EDIT_STYLES, isCreatorStyle, NEW_STYLES, STYLE_LABEL, suggestedStyle } from "@/lib/creative-studio/edit-styles";
 import {
   canHaveFx,
   defaultColors,
@@ -214,6 +214,13 @@ export function EditCard({
   const aspect = vertical ? "9 / 16" : "16 / 9";
 
   const [picking, setPicking] = useState(false);
+  // Old way or new way (Dec 4 2026, Marcel: "before rendering the video it should ask"): asked every time the styles show.
+  const [way, setWay] = useState<"new" | "old" | null>(null);
+  // The new way's Instagram-style title: on or off, and its words (empty = Claude writes it).
+  const [newTitle, setNewTitle] = useState<{ on: boolean; text: string }>(() => ({
+    on: latest?.props ? Boolean(latest.props.overlays.title) : true,
+    text: latest?.props?.overlays.title?.text ?? "",
+  }));
   const [busy, setBusy] = useState<{ label: string; detail?: string } | null>(null);
   const [seek, setSeek] = useState<{ t: number; n: number; still?: boolean } | null>(null);
   // Move mode: tap or drag on the preview to place the picked element (a reaction video's corner video also has a size and captions).
@@ -382,7 +389,8 @@ export function EditCard({
       });
     if (o.qualifier) list.push({ slot: "qualifier", label: "Qualifier", t: at(o.qualifier) });
     if (o.cta) list.push({ slot: "cta", label: "CTA", t: at(o.cta) });
-    if (latest.style !== "pov" && o.captions !== false && words.length) list.push({ slot: "captions", label: "Captions", t: words[0].start + 0.15 });
+    // The new way's captions sit where the style puts them (only its title moves).
+    if (latest.style !== "pov" && !isCreatorStyle(latest.style) && o.captions !== false && words.length) list.push({ slot: "captions", label: "Captions", t: words[0].start + 0.15 });
     if (o.stickers.length) list.push({ slot: "stickers", label: "Stickers", t: at(o.stickers[0]) });
     if (o.cards.length) list.push({ slot: "cards", label: "Cards", t: at(o.cards[0]) });
     const pip = latest.props?.pip;
@@ -412,16 +420,24 @@ export function EditCard({
     if (!chosenCut) return;
     setPicking(false);
     setView("auto");
+    const creator = isCreatorStyle(style);
     setBusy(
       instruction
         ? { label: "Claude is building your edit…", detail: `“${instruction}”` }
-        : {
-            label: `Claude is laying out the ${STYLE_LABEL[style]} edit…`,
-            detail: "Captions on the cut's timeline, then the title, cards and their timing from your editing rulebook. About a minute.",
-          }
+        : creator
+          ? {
+              label: `Claude is planning the ${STYLE_LABEL[style]} edit…`,
+              detail: `Beat by beat: the camera, the captions, the ${style === "keynote" ? "slides" : "cards"} and the sound${newTitle.on ? ", and the title" : ""}. About a minute.`,
+            }
+          : {
+              label: `Claude is laying out the ${STYLE_LABEL[style]} edit…`,
+              detail: "Captions on the cut's timeline, then the title, cards and their timing from your editing rulebook. About a minute.",
+            }
     );
     const durationS = chosenCut.url ? await measureDuration(chosenCut.url) : null;
-    const r = await send(api(`${p.id}/edit/start`), "POST", { style, instruction, finalCutId: chosenCut.id, durationS });
+    // The new way's Instagram-style title: off, the typed words, or Claude writes it.
+    const title = creator ? (!newTitle.on ? { mode: "none" } : newTitle.text.trim() ? { mode: "text", text: newTitle.text.trim() } : { mode: "write" }) : undefined;
+    const r = await send(api(`${p.id}/edit/start`), "POST", { style, instruction, finalCutId: chosenCut.id, durationS, ...(title ? { title } : {}) });
     setBusy(null);
     if (r.ok) {
       setDescribe("");
@@ -868,8 +884,99 @@ export function EditCard({
             <p className="text-sm text-neutral-300">
               {own
                 ? "Type your title and Remotion puts it on for the whole video, with captions from what's said, on the auto-cut above. You watch it in the live preview before anything renders."
-                : "Pick a style. Claude lays it out from your editing rulebook and you watch it with the graphics on before anything renders."}
+                : "Old way or new way? Either way you watch it with everything on in the live preview before anything renders."}
             </p>
+            {!own && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    { id: "new", label: "The new way", blurb: "Creator-style: Cinematic or Keynote. Kinetic captions, camera moves, cards or slides, sound." },
+                    { id: "old", label: "The old way", blurb: "Your rulebook styles: Solo, POV, VSL, Ladder, or describe it your way." },
+                  ] as const
+                ).map((w) => {
+                  const current = latest ? (isCreatorStyle(latest.style) ? "new" : "old") === w.id : false;
+                  return (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => setWay(w.id)}
+                      aria-pressed={way === w.id}
+                      className={`rounded-2xl border p-3 text-left transition ${
+                        way === w.id ? "border-cyan-400/70 bg-cyan-500/15" : "border-white/10 bg-white/[0.03] hover:border-cyan-400/40 hover:bg-white/[0.06]"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm font-bold text-white">{w.label}</p>
+                        {w.id === "new" && <Chip tone="blue">New</Chip>}
+                        {current && <Chip>Current</Chip>}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-neutral-400">{w.blurb}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {!own && way === "new" && (
+              <div className="space-y-3">
+                {!vertical ? (
+                  <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-neutral-300">The new way is for vertical videos for now. Use the old way for this one.</p>
+                ) : detail.reaction ? (
+                  <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-neutral-300">Reaction videos use the old way for now.</p>
+                ) : (
+                  <>
+                    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
+                      <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-white">
+                        <input type="checkbox" checked={newTitle.on} onChange={(e) => setNewTitle((t) => ({ ...t, on: e.target.checked }))} className="h-4 w-4 accent-cyan-400" />
+                        Instagram-style title
+                      </label>
+                      {newTitle.on && (
+                        <>
+                          <input
+                            value={newTitle.text}
+                            maxLength={TITLE_MAX}
+                            onChange={(e) => setNewTitle((t) => ({ ...t, text: e.target.value }))}
+                            placeholder="Leave it empty and Claude writes one"
+                            className="mt-1 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-base text-white placeholder:text-neutral-500 focus:border-cyan-400/50 focus:outline-none sm:text-sm"
+                          />
+                          <p className="mt-1 flex justify-between gap-2 text-[11px] text-neutral-400">
+                            <span>The white banner at the top, for the whole video. You can change or remove it after.</span>
+                            <span style={NUM_FONT}>
+                              {newTitle.text.length}/{TITLE_MAX}
+                            </span>
+                          </p>
+                        </>
+                      )}
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {NEW_STYLES.map((s) => {
+                        const current = latest?.style === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => void start(s.id)}
+                            disabled={Boolean(busy) || rendering || !chosenCut}
+                            className={`flex gap-3 rounded-2xl border p-3 text-left transition disabled:opacity-50 ${
+                              current ? "border-cyan-400/60 bg-cyan-500/10" : "border-white/10 bg-white/[0.03] hover:border-cyan-400/40 hover:bg-white/[0.06]"
+                            }`}
+                          >
+                            <NewStyleMock style={s.id} />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm font-bold text-white">{s.label}</p>
+                                {current && <Chip>Current</Chip>}
+                              </div>
+                              <p className="mt-1 text-xs leading-relaxed text-neutral-400">{s.blurb}</p>
+                              <p className="mt-2 text-[10px] font-black uppercase tracking-[0.14em] text-neutral-400">{s.slots}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             {finalCuts.length > 1 && (
               <label className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
                 Edit this cut:
@@ -957,7 +1064,7 @@ export function EditCard({
                 </div>
               </div>
             )}
-            {!own && !latest && origin?.look && (
+            {!own && way === "old" && !latest && origin?.look && (
               <div className="rounded-2xl border border-cyan-400/60 bg-cyan-500/10 p-3 sm:p-4">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <p className="text-sm font-bold text-white">Same edit as the original</p>
@@ -972,7 +1079,7 @@ export function EditCard({
                 </button>
               </div>
             )}
-            <div className={own ? "hidden" : "grid gap-3 sm:grid-cols-2"}>
+            <div className={own || way !== "old" ? "hidden" : "grid gap-3 sm:grid-cols-2"}>
               {EDIT_STYLES.map((s) => {
                 const current = latest?.style === s.id;
                 return (
@@ -999,6 +1106,7 @@ export function EditCard({
                 );
               })}
             </div>
+            {(own || way === "old") && (
             <div className={`rounded-2xl border p-3 ${latest?.style === "custom" ? "border-cyan-400/60 bg-cyan-500/10" : "border-white/10 bg-white/[0.03]"}`}>
               <div className="flex flex-wrap items-center gap-1.5">
                 <p className="text-sm font-bold text-white">{own ? "Or describe more" : "Describe it yourself"}</p>
@@ -1033,6 +1141,7 @@ export function EditCard({
                 </button>
               </div>
             </div>
+            )}
             {latest && (
               <button type="button" onClick={() => setPicking(false)} className="text-xs font-semibold text-neutral-500 hover:text-white">
                 {own ? "Keep this edit" : `Keep the ${STYLE_LABEL[latest.style]} edit`}
@@ -1440,6 +1549,9 @@ export function EditCard({
                           const o = latest.props.overlays;
                           setQuick({ title: o.title?.text ?? "", captions: o.captions !== false, format: latest.props.format });
                         }
+                        // Old way or new way: asked again; the new way's title starts from this edit's.
+                        setWay(null);
+                        if (latest.props) setNewTitle({ on: Boolean(latest.props.overlays.title), text: latest.props.overlays.title?.text ?? "" });
                         setPicking(true);
                       }}
                       disabled={Boolean(busy)}
@@ -2025,13 +2137,20 @@ export function EditCard({
                   <p className="text-[10px] font-black uppercase tracking-[0.16em] text-neutral-400">
                     Captions{" "}
                     <span className="normal-case tracking-normal text-neutral-600">
-                      {!captionsOn ? "· off" : chunks.length ? `· ${chunks.length} lines${savedLook ? " · your look" : " · Nexli look"}` : "· no words yet"}
+                      {!captionsOn
+                        ? "· off"
+                        : chunks.length
+                          ? isCreatorStyle(latest.style)
+                            ? `· ${STYLE_LABEL[latest.style]} captions`
+                            : `· ${chunks.length} lines${savedLook ? " · your look" : " · Nexli look"}`
+                          : "· no words yet"}
                     </span>
                   </p>
                   {!rendering && (
                     <div className="flex flex-wrap gap-1.5">
                       {captionsOn && chunks.length > 0 && (
                         <>
+                          {!isCreatorStyle(latest.style) && (
                           <button
                             type="button"
                             onClick={() => (captionDraft ? setCaptionDraft(null) : openLook())}
@@ -2039,6 +2158,7 @@ export function EditCard({
                           >
                             🎨 Change the look
                           </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -2208,6 +2328,35 @@ export function EditCard({
 }
 
 /** A tiny drawing of each style's layout, for the picker. */
+/** The new way's two looks, drawn small. */
+function NewStyleMock({ style }: { style: "cinematic" | "keynote" }) {
+  if (style === "keynote")
+    return (
+      <div className="relative h-[92px] w-[52px] shrink-0 overflow-hidden rounded-lg border border-white/15 bg-gradient-to-br from-[#E9E8F0] to-[#F7F7FA]">
+        <div className="absolute -left-2 top-3 h-[78px] w-[64px] -rotate-6 rounded bg-white shadow-md">
+          <div className="ml-3 mt-2 h-[3px] w-6 rounded bg-slate-400/70" />
+          <div className="ml-3 mt-1 text-[13px] font-black leading-none text-slate-900">$50K</div>
+          <div className="absolute bottom-3 left-3 flex items-end gap-[3px]">
+            <div className="h-[3px] w-[7px] rounded-sm bg-blue-500" />
+            <div className="h-[10px] w-[7px] rounded-sm bg-blue-500" />
+            <div className="h-[26px] w-[7px] rounded-sm bg-gradient-to-b from-blue-500 to-cyan-500" />
+          </div>
+        </div>
+      </div>
+    );
+  return (
+    <div className="relative h-[92px] w-[52px] shrink-0 overflow-hidden rounded-lg border border-white/15 bg-gradient-to-b from-[#3a2a1f] to-[#0e0b12]">
+      <div className="absolute bottom-0 left-1/2 h-[40%] w-[60%] -translate-x-1/2 rounded-t-full bg-slate-400/40" />
+      <div className="absolute bottom-[38%] left-1/2 aspect-square w-[34%] -translate-x-1/2 rounded-full bg-slate-300/50" />
+      <div className="absolute inset-x-1 top-[56%] text-center leading-none">
+        <div className="text-[5px] font-semibold text-white">I know exactly</div>
+        <div className="bg-gradient-to-r from-sky-300 via-cyan-400 to-teal-300 bg-clip-text text-[9px] font-black text-transparent">up at night</div>
+      </div>
+      <div className="absolute inset-x-2 top-[22%] h-[14px] rounded-[4px] border border-white/40 bg-white/20" />
+    </div>
+  );
+}
+
 function StyleMock({ style }: { style: EditStyle }) {
   const wide = style === "vsl";
   const people = style === "ladder" ? [22, 50, 78] : [50];

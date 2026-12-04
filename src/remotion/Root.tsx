@@ -6,6 +6,8 @@ import { PovRig } from "./rigs/PovRig";
 import { VslRig } from "./rigs/VslRig";
 import { LadderRig } from "./rigs/LadderRig";
 import { CustomRig } from "./rigs/CustomRig";
+import { CinematicRig } from "./creator/CinematicRig";
+import { KeynoteRig } from "./creator/KeynoteRig";
 import { FeedStage, fitToFeed, isFeed } from "./stage";
 
 /**
@@ -34,6 +36,9 @@ export const RIGS: Record<EditStyle, React.FC<EditProps>> = {
   vsl: feedable(VslRig),
   ladder: feedable(LadderRig),
   custom: feedable(CustomRig),
+  // The new way (creator/plan.ts): vertical only.
+  cinematic: feedable(CinematicRig),
+  keynote: feedable(KeynoteRig),
 };
 
 /** The frame a render is made in: 9:16, its 4:5 feed version, or 16:9. */

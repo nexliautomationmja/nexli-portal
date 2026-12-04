@@ -1,0 +1,759 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { CaptionWord } from "@/remotion/types";
+import {
+  CREATOR_ICONS,
+  type CalendarCard,
+  type CinematicCard,
+  type CinematicPlan,
+  type CreatorIcon,
+  type CreatorPlan,
+  type CreatorShot,
+  type CreatorStyle,
+  type KeynotePlan,
+  type KeynoteSlide,
+  type TwoTierCaption,
+} from "@/remotion/creator/plan";
+import { LETTER_SPELLINGS, normalizeWord } from "@/lib/creative-studio/words";
+import { TITLE_MAX } from "@/lib/creative-studio/edit-text";
+import { AUDIENCE } from "@/lib/creative-studio/offer-facts";
+
+/**
+ * The new way (Dec 4 2026; remotion/creator/plan.ts). Claude plans a
+ * creator-style edit beat by beat — the camera, the captions, the cards or
+ * slides — and code cleans the plan up: times on the cut, one graphic at a
+ * time, and no figure on screen that she doesn't say. The old way
+ * (edit.ts, the rulebook styles) is untouched.
+ */
+
+const MODEL = "claude-opus-5-5";
+
+export interface CreatorContext {
+  style: CreatorStyle;
+  durationS: number;
+  /** Caption words with the script's casing (withDisplay). */
+  words: CaptionWord[];
+  /** Script lines (text and window on the cut when known). */
+  lines: { line: string; start: number | null; end: number | null }[];
+  /** What the video is about, in the user's words. */
+  direction: string;
+  /** A client studio's firm brief (studios.ts firmBrief); empty for Nexli. */
+  firm?: string;
+  /** Clips on screen (uploaded clips or B-roll): when they cover the frame. */
+  onscreen?: { start: number; end: number }[];
+  /** Anything the user asked for when starting it. */
+  instruction?: string;
+}
+
+/** The Instagram-style title: none, written by Claude, or the user's exact words. */
+export type TitleAsk = { mode: "none" } | { mode: "write" } | { mode: "text"; text: string };
+
+export function titleAskOf(v: unknown): TitleAsk {
+  if (!v || typeof v !== "object") return { mode: "none" };
+  const x = v as { mode?: unknown; text?: unknown };
+  const text = typeof x.text === "string" ? x.text.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) : "";
+  if (x.mode === "text" && text) return { mode: "text", text };
+  if (x.mode === "write" || (x.mode === "text" && !text)) return { mode: "write" };
+  return { mode: "none" };
+}
+
+export interface CreatorResult {
+  plan: CreatorPlan;
+  /** The title text (null = no title). */
+  title: string | null;
+  swaps: { find: string; replace: string }[];
+  notes: string;
+}
+
+// ---------------------------------------------------------------- the words as the script writes them
+
+const KEEP = /[^A-Z0-9$%'&-]/g;
+
+/** A script token as a caption shows it: the script's casing and its . , ? ! — "C-P-A" reads CPA. */
+function shownToken(raw: string): string {
+  let s = raw.trim().replace(/^[“”"'(\[]+/, "").replace(/[“”")\]]+$/, "").replace(/’/g, "'");
+  for (const [spoken, shown] of Object.entries(LETTER_SPELLINGS)) {
+    const re = new RegExp(`^${spoken.replace(/-/g, "-")}`, "i");
+    if (re.test(s)) s = s.replace(re, shown);
+  }
+  s = s.replace(/[;:…—–-]+$/, "");
+  return s;
+}
+
+/**
+ * Each caption word with the script's own spelling (CaptionWord.display),
+ * matched in order against the script's words. A word the script doesn't
+ * have (Scribe heard it differently) keeps no display and reads in plain
+ * sentence case.
+ */
+export function withDisplay(words: CaptionWord[], scriptLines: string[]): CaptionWord[] {
+  const toks: { norm: string; shown: string }[] = [];
+  for (const line of scriptLines) {
+    for (const raw of line.split(/\s+/)) {
+      if (!raw.trim()) continue;
+      const norm = normalizeWord(raw).replace(KEEP, "");
+      const shown = shownToken(raw);
+      if (norm && shown) toks.push({ norm, shown });
+    }
+  }
+  let j = 0;
+  return words.map((w) => {
+    const { display: _old, ...plain } = w;
+    void _old;
+    const key = w.word.replace(KEEP, "");
+    for (let k = j; k < Math.min(toks.length, j + 8); k++) {
+      if (toks[k].norm === key) {
+        j = k + 1;
+        return { ...plain, display: toks[k].shown };
+      }
+    }
+    return plain;
+  });
+}
+
+// ---------------------------------------------------------------- figures she says
+
+const SMALL: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+};
+const TENS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const SCALES: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9 };
+
+/** Every number in a text: digits ($15,000 · 15K · $5M+ · 40%) and spelled out ("fifteen thousand", "1 million"). Clock times aren't figures. */
+export function numbersIn(text: string): number[] {
+  const out: number[] = [];
+  const toks = text.toLowerCase().replace(/[–—]/g, " ").split(/\s+/);
+  let cur = 0;
+  let total = 0;
+  let active = false;
+  let afterHundred = false;
+  const flush = () => {
+    if (active) out.push(total + cur);
+    cur = 0;
+    total = 0;
+    active = false;
+    afterHundred = false;
+  };
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i].replace(/^[^\w$]+/, "").replace(/[^\w%+]+$/, "");
+    // A comma or full stop after a word ends the number there ("a hundred and five, six…").
+    const ends = /[,.;:!?]$/.test(toks[i]);
+    if (ends) {
+      consume(t, toks[i + 1]);
+      flush();
+      continue;
+    }
+    consume(t, toks[i + 1]);
+  }
+  flush();
+  return out.filter((n) => Number.isFinite(n));
+
+  function consume(t: string, nextRaw: string | undefined): void {
+    const digits = t.match(/^\$?(\d[\d,]*(?:\.\d+)?)(k|m|b|mm)?%?\+?$/);
+    if (digits) {
+      flush();
+      let v = parseFloat(digits[1].replace(/,/g, ""));
+      const suf = digits[2];
+      if (suf === "k") v *= 1e3;
+      else if (suf === "m" || suf === "mm") v *= 1e6;
+      else if (suf === "b") v *= 1e9;
+      cur = v;
+      active = true;
+      return;
+    }
+    const next = nextRaw?.replace(/[^a-z]/g, "");
+    if (t === "a" && next && (next === "hundred" || SCALES[next])) {
+      flush();
+      cur = 1;
+      active = true;
+      return;
+    }
+    if (t in SMALL) {
+      if (active && cur % 10 !== 0 && !afterHundred) flush();
+      cur += SMALL[t];
+      active = true;
+      afterHundred = false;
+      return;
+    }
+    if (t in TENS) {
+      if (active && cur !== 0 && !afterHundred) flush();
+      cur += TENS[t];
+      active = true;
+      afterHundred = false;
+      return;
+    }
+    if (t === "hundred" && active) {
+      cur = (cur || 1) * 100;
+      afterHundred = true;
+      return;
+    }
+    if (SCALES[t] && active) {
+      total += (cur || 1) * SCALES[t];
+      cur = 0;
+      afterHundred = false;
+      return;
+    }
+    if (t === "and" && afterHundred) return;
+    flush();
+  }
+}
+
+/** The figures said in the video (words and script). */
+export function saidFigures(words: CaptionWord[], lines: string[]): number[] {
+  return [...numbersIn(words.map((w) => w.display ?? w.word).join(" ")), ...lines.flatMap((l) => numbersIn(l))];
+}
+
+const isSaid = (v: number, said: number[]) => said.some((f) => Math.abs(f - v) <= Math.max(0.5, Math.abs(f) * 0.005));
+/** Every figure in `text` is one she says. */
+const onlySaid = (text: string, said: number[]) => numbersIn(text).every((n) => isSaid(n, said));
+
+// ---------------------------------------------------------------- what Claude is told
+
+const COMMON = `You are the editor for Nexli's "new way" edits: premium creator-style vertical ads (1080×1920) for owners of CPA firms doing ${AUDIENCE.written}. You plan one edit beat by beat as JSON; code renders it with fixed Remotion components and adds the sound effects (whooshes on whips, pops on cards, ticks on counters, a chime on the CTA) from your plan.
+
+The look is premium and clean, like the best high-ticket B2B creators on Instagram and YouTube — never meme-y: no emojis, one idea on screen at a time, graphics only where they carry a number she says, a picture of what she's saying, the qualifier, or the call to action. Long stretches of just her talking are fine.
+
+All times are seconds on the cut's timeline (0 = first frame). Start and end things on word starts from the word list.
+
+Hard rules (code also checks them):
+- Only figures she says (in the words or the script; spelled-out numbers count, "1 million" = 1000000). Never invent numbers, results, client counts, testimonials or guarantees. Counters and charts use those exact figures.
+- Write CPA, never C-P-A. "Investment", never "price". No savior positioning.
+- Keep on-screen text short: labels 4 words or fewer, big text 3 words or fewer.
+- Never put a card or slide in the first 1 second, and never two at once.`;
+
+const TITLE_RULES = `The Instagram-style title is a white banner at the top for the whole video (the renderer sets ALL CAPS). When asked to write one: a distillation of the hook, 2–6 words, 36 characters or fewer, normal case, never a quote of the script, no emojis.`;
+
+const CINEMATIC_RULES = `Style: CINEMATIC — dark and warm, everything over her chest.
+
+shots: the "camera". close=false is the cut as shot (wide); close=true is pushed in on her. The first shot is at 0. Change on sentence or beat boundaries every 1.5–4 s, alternating wide and close. whip=true on 3–6 of the biggest beat changes (the very first shot, topic shifts, the turn to the offer) — never two whips less than 4 s apart. Cards sit on her chest, so every card's time must be inside a wide shot.
+
+captions: two-tier captions for everything she says outside the cards. Each caption covers the words that start in [from, to): from = its first word's start, to = the next caption's from (or its last word's end). 2–9 words, 0.8–3.5 s. The small white top line is the setup; the big cyan line is the punch — the 2–5 words that land (usually the end of the phrase). split = the start time of the first big word; null = the whole caption is the big line (only for a 1–3 word callout like "Accounting firms,"). whip=true when the caption starts on a whip shot. Captions never overlap each other; while a card is up, no caption shows (leave those words to the card).
+
+cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time, each 1.3–3.5 s (a counter up to 7 s). Kinds:
+- people: a team, staff, clients being talked about. title (≤ 3 words, e.g. "Payroll"), chip (≤ 2 words or null), people_at = 3–6 word starts where an avatar pops in.
+- big: something worth seeing big that is a picture, not a claim — e.g. "2:47 AM" with icon moon and label "Still awake" when she talks about lying awake. icon, label (≤ 3 words), text (≤ 9 characters).
+- counter: a figure she says, counting as she says each step. icon, steps = [{at: the word start where she says it, label (≤ 3 words, what the number is), value}], prefix "$" for money or "", badge (≤ 2 words, e.g. "per plan") and badge_at, or null. Use one counter for a run of related figures (e.g. $800 → $15,000 → $50,000).
+- check: the qualifier as a white pill with a check. label (e.g. "For CPA firms doing"), text (e.g. "${AUDIENCE.written}").
+- calendar: the booking CTA, last thing in the video, on the closing lines (from the line about the call or the video to the end). tap_at = the word start where she mentions the call or booking; button (≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call") and button_at = the word start of "tap"/"below"/"click". At most one.
+Leave every other card field null.`;
+
+const KEYNOTE_RULES = `Style: KEYNOTE — she stays clean (plain white captions run automatically and hide during slides), with bright full-screen slides for the numbers and ideas worth seeing.
+
+punches: 6–10 hard punch-ins on the words that matter (a feeling, a stake, a promise), each 0.6–1.6 s, starting on a word start. Never during a slide.
+
+slides: 3–5 in a 30–60 s ad (fewer when shorter), each 1.8–4 s (bars up to 5 s), never overlapping, the first one by about 6 s when there's anything worth showing. Kinds:
+- stat: label (≤ 5 words), value (≤ 10 characters: a figure she says like "${AUDIENCE.short}", or one word), suffix (≤ 8 characters inline after it, e.g. "/return", or null), sub (≤ 3 words under it in blue, e.g. "a year", or null).
+- bars: a chart that builds as she says each figure. label, bars = 2–4 [{label (e.g. "$800"), value, at: the word start where she says it}], money true/false, suffix (e.g. "/plan", shown once the last bar lands, or null), ghosts true when the bars still to come should show as dashed outlines (a teaser before she says them).
+- trend: one big word over a line. label (e.g. "Your revenue · this year"), word (≤ 8 characters, e.g. "Flat."), direction flat|up|down, tag (≤ 3 words, e.g. "Breaking even") and tag_at, or null.
+- flow: 2–3 steps joined by a line (e.g. "First ad" → "Booked call"). label, nodes = [{text (≤ 3 words), icon, at}], done_at (a green check on the last step) or null.
+Leave every other slide field null.
+
+pill: the closing label over her in the last 2–4 s (≤ 20 characters, no arrow, e.g. "Watch it below"), at = the word start where it pops; or null when there's no call to action.`;
+
+// ---------------------------------------------------------------- schemas
+
+const STR = { type: "string" } as const;
+const NUM = { type: "number" } as const;
+const BOOL = { type: "boolean" } as const;
+const NSTR = { type: ["string", "null"] } as const;
+const NNUM = { type: ["number", "null"] } as const;
+const NBOOL = { type: ["boolean", "null"] } as const;
+const ICON = { type: "string", enum: [...CREATOR_ICONS] } as const;
+const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const obj = (props: Record<string, unknown>) => ({ type: "object", additionalProperties: false, required: Object.keys(props), properties: props });
+
+const COMMON_FIELDS = {
+  title: NSTR,
+  swaps: { type: "array", items: obj({ find: STR, replace: STR }) },
+  notes: STR,
+};
+
+const CINEMATIC_SCHEMA = obj({
+  shots: { type: "array", items: obj({ at: NUM, close: BOOL, whip: BOOL }) },
+  captions: { type: "array", items: obj({ from: NUM, to: NUM, split: NNUM, whip: BOOL }) },
+  cards: {
+    type: "array",
+    items: obj({
+      kind: { type: "string", enum: ["people", "big", "counter", "check", "calendar"] },
+      start: NUM,
+      end: NUM,
+      title: NSTR,
+      chip: NSTR,
+      people_at: nullable({ type: "array", items: NUM }),
+      icon: nullable(ICON),
+      label: NSTR,
+      text: NSTR,
+      steps: nullable({ type: "array", items: obj({ at: NUM, label: STR, value: NUM }) }),
+      prefix: NSTR,
+      badge: NSTR,
+      badge_at: NNUM,
+      tap_at: NNUM,
+      button: NSTR,
+      button_at: NNUM,
+    }),
+  },
+  ...COMMON_FIELDS,
+});
+
+const KEYNOTE_SCHEMA = obj({
+  punches: { type: "array", items: obj({ start: NUM, end: NUM }) },
+  slides: {
+    type: "array",
+    items: obj({
+      kind: { type: "string", enum: ["stat", "bars", "trend", "flow"] },
+      start: NUM,
+      end: NUM,
+      label: STR,
+      value: NSTR,
+      suffix: NSTR,
+      sub: NSTR,
+      bars: nullable({ type: "array", items: obj({ label: STR, value: NUM, at: NUM }) }),
+      money: NBOOL,
+      ghosts: NBOOL,
+      word: NSTR,
+      direction: nullable({ type: "string", enum: ["flat", "up", "down"] }),
+      tag: NSTR,
+      tag_at: NNUM,
+      nodes: nullable({ type: "array", items: obj({ text: STR, icon: ICON, at: NUM }) }),
+      done_at: NNUM,
+    }),
+  },
+  pill: nullable(obj({ text: STR, at: NUM })),
+  ...COMMON_FIELDS,
+});
+
+interface RawCard {
+  kind: CinematicCard["kind"];
+  start: number;
+  end: number;
+  title: string | null;
+  chip: string | null;
+  people_at: number[] | null;
+  icon: CreatorIcon | null;
+  label: string | null;
+  text: string | null;
+  steps: { at: number; label: string; value: number }[] | null;
+  prefix: string | null;
+  badge: string | null;
+  badge_at: number | null;
+  tap_at: number | null;
+  button: string | null;
+  button_at: number | null;
+}
+interface RawSlide {
+  kind: KeynoteSlide["kind"];
+  start: number;
+  end: number;
+  label: string;
+  value: string | null;
+  suffix: string | null;
+  sub: string | null;
+  bars: { label: string; value: number; at: number }[] | null;
+  money: boolean | null;
+  ghosts: boolean | null;
+  word: string | null;
+  direction: "flat" | "up" | "down" | null;
+  tag: string | null;
+  tag_at: number | null;
+  nodes: { text: string; icon: CreatorIcon; at: number }[] | null;
+  done_at: number | null;
+}
+interface RawCommon {
+  title: string | null;
+  swaps: { find: string; replace: string }[];
+  notes: string;
+}
+type RawCinematic = RawCommon & { shots: CreatorShot[]; captions: { from: number; to: number; split: number | null; whip: boolean }[]; cards: RawCard[] };
+type RawKeynote = RawCommon & { punches: { start: number; end: number }[]; slides: RawSlide[]; pill: { text: string; at: number } | null };
+
+const t2 = (n: number) => n.toFixed(2);
+
+function contextText(c: CreatorContext, title: TitleAsk): string {
+  const words = c.words.map((w) => `[${t2(w.start)}]${w.display ?? w.word}`).join(" ");
+  const lines = c.lines
+    .map((l, i) => `${i + 1}.${l.start !== null && l.end !== null ? ` ${t2(l.start)}–${t2(l.end)}s` : ""} ${l.line}`)
+    .join("\n");
+  const titleText =
+    title.mode === "write"
+      ? "Title: write one (see the title rules) and return it in title."
+      : title.mode === "text"
+        ? `Title: the user's own words — return exactly "${title.text}" in title.`
+        : "Title: none — return null in title.";
+  return [
+    `Duration: ${t2(c.durationS)} s`,
+    `What the video is about (the user's words): ${c.direction || "(not given)"}`,
+    `Script:\n${lines || "(no script — use the words)"}`,
+    `Words (start time, as the script writes them):\n${words}`,
+    c.onscreen?.length
+      ? `Uploaded clips cover the frame at these times (no cards or slides there; she keeps talking): ${c.onscreen.map((o) => `${t2(o.start)}–${t2(o.end)}s`).join(", ")}`
+      : "",
+    c.instruction ? `What the user asked for, in their words:\n${c.instruction}` : "",
+    titleText,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+async function callPlanner(style: CreatorStyle, content: string, firm = ""): Promise<RawCinematic | RawKeynote> {
+  const client = new Anthropic({ timeout: 280_000, maxRetries: 1 });
+  const params = {
+    model: MODEL,
+    max_tokens: 20_000,
+    system: `${COMMON}\n\n${style === "cinematic" ? CINEMATIC_RULES : KEYNOTE_RULES}\n\n${TITLE_RULES}\n\nnotes: up to three plain sentences for the user about your judgment calls. swaps: caption-text corrections only, when the user's note asks for one ({find, replace} as the captions read); otherwise [].${firm}`,
+    messages: [{ role: "user", content }],
+    output_config: { effort: "high", format: { type: "json_schema", schema: style === "cinematic" ? CINEMATIC_SCHEMA : KEYNOTE_SCHEMA } },
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+  } as unknown as Parameters<typeof client.beta.messages.stream>[0];
+  const message = await client.beta.messages.stream(params).finalMessage();
+  if (message.stop_reason === "refusal") throw new Error("Claude declined to plan this edit. Try rewording the note.");
+  if (message.stop_reason === "max_tokens") throw new Error("The plan came back cut off. Please try again.");
+  const text = message.content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("");
+  try {
+    return JSON.parse(text) as RawCinematic | RawKeynote;
+  } catch {
+    throw new Error("Claude returned an unreadable plan. Please try again.");
+  }
+}
+
+// ---------------------------------------------------------------- clean-up (code, not judgment)
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const clip = (s: string | null | undefined, max: number) => (s ?? "").replace(/\s+/g, " ").replace(/[↓→⬇️👇]/gu, "").trim().slice(0, max);
+const iconOf = (v: unknown): CreatorIcon => ((CREATOR_ICONS as readonly string[]).includes(String(v)) ? (v as CreatorIcon) : "star");
+
+/** Sorted, never overlapping (each cut short where the next starts), none shorter than `min`. */
+function oneAtATime<T extends { start: number; end: number }>(items: T[], min: number): T[] {
+  const sorted = [...items].sort((a, b) => a.start - b.start);
+  const out: T[] = [];
+  for (const x of sorted) {
+    const prev = out[out.length - 1];
+    if (prev && x.start < prev.end + 0.05) {
+      if (x.start - 0.05 - prev.start >= min) out[out.length - 1] = { ...prev, end: r2(x.start - 0.05) };
+      else continue;
+    }
+    if (x.end - x.start >= min) out.push(x);
+  }
+  return out;
+}
+
+const overlaps = (a: { start: number; end: number }, spans: { start: number; end: number }[]) => spans.some((s) => a.start < s.end && a.end > s.start);
+
+/** The calendar shows this month: its name, the weekday of its 1st (Monday = 0), and a Wednesday in its second week. */
+export function calendarMonth(now = new Date()): Pick<CalendarCard, "month" | "firstWeekday" | "pick"> {
+  const first = new Date(now.getFullYear(), now.getMonth(), 1);
+  const firstWeekday = (first.getDay() + 6) % 7;
+  return { month: first.toLocaleString("en-US", { month: "long" }), firstWeekday, pick: 10 - firstWeekday };
+}
+
+/** Two-tier captions from the sentences, when Claude gave none: setup words on top, the last few words big. */
+function autoCaptions(words: CaptionWord[], blocked: { start: number; end: number }[]): TwoTierCaption[] {
+  const out: TwoTierCaption[] = [];
+  let run: CaptionWord[] = [];
+  const close = () => {
+    if (!run.length) return;
+    const n = run.length;
+    const big = n <= 3 ? 0 : Math.max(2, Math.round(n * 0.45));
+    out.push({ from: run[0].start, to: r2(run[n - 1].end + 0.01), ...(big ? { split: run[n - big].start } : {}) });
+    run = [];
+  };
+  words.forEach((w, i) => {
+    if (blocked.some((b) => w.start >= b.start && w.start < b.end)) {
+      close();
+      return;
+    }
+    const prev = words[i - 1];
+    if (run.length && (run.length >= 7 || (prev && w.start - prev.end > 0.35))) close();
+    run.push(w);
+    if (/[.,?!]$/.test(w.display ?? "")) close();
+  });
+  close();
+  for (let i = 0; i < out.length - 1; i++) out[i] = { ...out[i], to: Math.min(out[i].to, out[i + 1].from) };
+  return out;
+}
+
+function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dropped: string[]): CinematicPlan {
+  const D = c.durationS;
+  const T = (t: unknown) => r2(Math.min(D, Math.max(0, typeof t === "number" && Number.isFinite(t) ? t : 0)));
+  const cue = c.onscreen ?? [];
+
+  // Cards: one at a time, checked field by field.
+  const cards: CinematicCard[] = [];
+  for (const k of raw.cards ?? []) {
+    const start = T(k.start);
+    const end = k.kind === "calendar" ? D : T(k.end);
+    if (start < 1 || end - start < 1 || overlaps({ start, end }, cue)) continue;
+    const inside = (t: unknown) => T(t) >= start && T(t) <= end;
+    if (k.kind === "people") {
+      let at = (k.people_at ?? []).map(T).filter((t) => t >= start && t < end).sort((a, b) => a - b).slice(0, 6);
+      if (at.length < 3) at = Array.from({ length: 4 }, (_, i) => r2(start + 0.25 + i * Math.min(0.25, (end - start - 0.5) / 4)));
+      cards.push({ kind: "people", start, end, title: clip(k.title, 24) || "Your team", ...(clip(k.chip, 16) ? { chip: clip(k.chip, 16) } : {}), at });
+    } else if (k.kind === "big") {
+      const text = clip(k.text, 12);
+      if (!text || !onlySaid(text, said)) {
+        if (text) dropped.push(`"${text}"`);
+        continue;
+      }
+      cards.push({ kind: "big", start, end, icon: iconOf(k.icon), label: clip(k.label, 28), text });
+    } else if (k.kind === "counter") {
+      const steps = (k.steps ?? [])
+        .filter((s) => Number.isFinite(s.value) && inside(s.at))
+        .map((s) => ({ at: T(s.at), label: clip(s.label, 28), value: s.value }))
+        .sort((a, b) => a.at - b.at);
+      const kept = steps.filter((s) => isSaid(s.value, said));
+      steps.filter((s) => !isSaid(s.value, said)).forEach((s) => dropped.push(String(s.value)));
+      if (!kept.length) continue;
+      const badge = clip(k.badge, 16);
+      cards.push({
+        kind: "counter",
+        start,
+        end,
+        icon: iconOf(k.icon),
+        steps: kept,
+        ...(k.prefix === "$" ? { prefix: "$" } : {}),
+        ...(badge ? { badge, badgeAt: k.badge_at !== null && inside(k.badge_at) ? T(k.badge_at) : r2(Math.max(start, end - 1)) } : {}),
+      });
+    } else if (k.kind === "check") {
+      const text = clip(k.text, 24);
+      if (!text || !onlySaid(text, said)) {
+        if (text) dropped.push(`"${text}"`);
+        continue;
+      }
+      cards.push({ kind: "check", start, end, label: clip(k.label, 32), text });
+    } else if (k.kind === "calendar") {
+      const tapAt = k.tap_at !== null && T(k.tap_at) > start ? T(k.tap_at) : r2(Math.min(D - 1.5, start + 1.2));
+      const buttonAt = k.button_at !== null && T(k.button_at) > tapAt + 0.2 ? T(k.button_at) : r2(Math.min(D - 0.9, tapAt + 0.4));
+      if (buttonAt >= D - 0.3) continue;
+      cards.push({ kind: "calendar", start, end: D, ...calendarMonth(), tapAt, button: clip(k.button, 22) || "Watch the video", buttonAt });
+    }
+  }
+  // At most one calendar, and nothing after it.
+  const calendar = cards.filter((x) => x.kind === "calendar").sort((a, b) => b.start - a.start)[0];
+  let list = cards.filter((x) => x.kind !== "calendar" && (!calendar || x.end <= calendar.start + 0.01));
+  list = oneAtATime(list, 1).slice(0, 7);
+  const finalCards: CinematicCard[] = [...list, ...(calendar && (!list.length || calendar.start >= list[list.length - 1].end) ? [calendar] : [])];
+  const blocked = finalCards.map((x) => ({ start: x.start, end: x.kind === "calendar" ? D + 1 : x.end }));
+
+  // Shots: first at 0, at least 0.8 s apart; whips at least 4 s apart.
+  const rawShots = [...(raw.shots ?? [])].map((s) => ({ at: T(s.at), close: Boolean(s.close), whip: Boolean(s.whip) })).sort((a, b) => a.at - b.at);
+  if (!rawShots.length || rawShots[0].at > 0.05) rawShots.unshift({ at: 0, close: false, whip: false });
+  rawShots[0] = { ...rawShots[0], at: 0 };
+  const shots: CreatorShot[] = [];
+  let lastWhip = -10;
+  for (const s of rawShots) {
+    if (shots.length && s.at >= D - 0.3) continue;
+    const prev = shots[shots.length - 1];
+    if (prev && s.at - prev.at < 0.8) continue;
+    const whip = s.whip && s.at - lastWhip >= 4;
+    if (whip) lastWhip = s.at;
+    shots.push({ at: s.at, close: s.close, ...(whip ? { whip: true } : {}) });
+  }
+  // Cards sit on the chest: wide while one is up.
+  for (const k of finalCards) {
+    const span = { start: k.start, end: k.kind === "calendar" ? D : k.end };
+    for (let i = 0; i < shots.length; i++) {
+      const s = shots[i];
+      const sEnd = shots[i + 1]?.at ?? D;
+      if (s.close && s.at < span.end && sEnd > span.start) shots[i] = { ...s, close: false };
+    }
+  }
+
+  // Captions: in order, on words, never under a card.
+  let captions: TwoTierCaption[] = [];
+  const sorted = [...(raw.captions ?? [])].map((x) => ({ from: T(x.from), to: T(x.to), split: x.split === null ? null : T(x.split), whip: Boolean(x.whip) })).sort((a, b) => a.from - b.from);
+  for (const x of sorted) {
+    const prev = captions[captions.length - 1];
+    const from = prev ? Math.max(x.from, prev.to) : x.from;
+    const own = c.words.filter((w) => w.start >= from - 0.001 && w.start < x.to - 0.001 && !blocked.some((b) => w.start >= b.start && w.start < b.end));
+    if (!own.length || x.to <= from) continue;
+    // The split lands on a word start inside the caption; at its first word = all big.
+    const split = x.split === null ? null : own.find((w) => w.start >= x.split! - 0.06)?.start ?? null;
+    captions.push({ from: own[0].start, to: x.to, ...(split !== null && split > own[0].start ? { split } : {}), ...(x.whip ? { whip: true } : {}) });
+  }
+  if (!captions.length) captions = autoCaptions(c.words, blocked);
+  return { shots, captions, cards: finalCards };
+}
+
+function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], dropped: string[]): KeynotePlan {
+  const D = c.durationS;
+  const T = (t: unknown) => r2(Math.min(D, Math.max(0, typeof t === "number" && Number.isFinite(t) ? t : 0)));
+  const cue = c.onscreen ?? [];
+  const slides: KeynoteSlide[] = [];
+  for (const s of raw.slides ?? []) {
+    const start = T(s.start);
+    const end = T(s.end);
+    if (start < 1 || end - start < 1.2 || end - start > 6.5 || overlaps({ start, end }, cue)) continue;
+    const inside = (t: unknown) => T(t) >= start && T(t) <= end;
+    const label = clip(s.label, 44);
+    if (s.kind === "stat") {
+      const value = clip(s.value, 12);
+      if (!value || !onlySaid(`${value} ${s.sub ?? ""}`, said)) {
+        if (value) dropped.push(`"${value}"`);
+        continue;
+      }
+      slides.push({ kind: "stat", start, end, label, value, ...(clip(s.suffix, 10) ? { suffix: clip(s.suffix, 10) } : {}), ...(clip(s.sub, 22) ? { sub: clip(s.sub, 22) } : {}) });
+    } else if (s.kind === "bars") {
+      // A bar said before the slide is up from its start; one said after it stays a dashed outline (only as a teaser).
+      const bars = (s.bars ?? [])
+        .filter((b) => Number.isFinite(b.value) && b.value > 0 && (T(b.at) <= end || s.ghosts))
+        .map((b) => ({ label: clip(b.label, 10), value: b.value, at: Math.max(start, T(b.at)) }))
+        .sort((a, b) => a.at - b.at);
+      const kept = bars.filter((b) => isSaid(b.value, said) && onlySaid(b.label, said));
+      bars.filter((b) => !kept.includes(b)).forEach((b) => dropped.push(b.label || String(b.value)));
+      if (!kept.some((b) => b.at <= end)) continue;
+      slides.push({ kind: "bars", start, end, label, bars: kept.slice(0, 4), money: Boolean(s.money), ...(clip(s.suffix, 10) ? { suffix: clip(s.suffix, 10) } : {}), ...(s.ghosts ? { ghosts: true } : {}) });
+    } else if (s.kind === "trend") {
+      const word = clip(s.word, 10);
+      if (!word || !onlySaid(word, said)) continue;
+      const tag = clip(s.tag, 20);
+      slides.push({
+        kind: "trend",
+        start,
+        end,
+        label,
+        word,
+        direction: s.direction === "up" || s.direction === "down" ? s.direction : "flat",
+        ...(tag ? { tag, tagAt: s.tag_at !== null && inside(s.tag_at) ? T(s.tag_at) : r2(start + Math.min(1.4, (end - start) / 2)) } : {}),
+      });
+    } else if (s.kind === "flow") {
+      const nodes = (s.nodes ?? [])
+        .filter((n) => clip(n.text, 20) && inside(n.at))
+        .map((n) => ({ text: clip(n.text, 20), icon: iconOf(n.icon), at: T(n.at) }))
+        .sort((a, b) => a.at - b.at)
+        .slice(0, 3);
+      if (nodes.length < 2) continue;
+      slides.push({ kind: "flow", start, end, label, nodes, ...(s.done_at !== null && inside(s.done_at) ? { doneAt: T(s.done_at) } : {}) });
+    }
+  }
+  const kept = oneAtATime(slides, 1.2).slice(0, 7);
+  const pillText = raw.pill ? clip(raw.pill.text, 22) : "";
+  let pill: KeynotePlan["pill"];
+  if (raw.pill && pillText) {
+    let at = T(raw.pill.at);
+    const lastSlide = kept[kept.length - 1];
+    if (lastSlide && at < lastSlide.end) at = lastSlide.end;
+    if (at < D - 0.6) pill = { text: pillText, at: Math.max(at, r2(D - 6)) };
+  }
+  const blocked = [...kept, ...(pill ? [{ start: pill.at, end: D + 1 }] : [])];
+  const punches = oneAtATime(
+    (raw.punches ?? [])
+      .map((p) => ({ start: T(p.start), end: T(Math.min(p.end, p.start + 2.5)) }))
+      .filter((p) => p.end - p.start >= 0.4 && !overlaps(p, blocked)),
+    0.4
+  ).slice(0, 14);
+  return { punches, slides: kept, ...(pill ? { pill } : {}) };
+}
+
+function finish(style: CreatorStyle, raw: RawCinematic | RawKeynote, c: CreatorContext, title: TitleAsk): CreatorResult {
+  const said = saidFigures(c.words, c.lines.map((l) => l.line));
+  const dropped: string[] = [];
+  const plan: CreatorPlan =
+    style === "cinematic"
+      ? { style, cinematic: cleanCinematic(raw as RawCinematic, c, said, dropped) }
+      : { style, keynote: cleanKeynote(raw as RawKeynote, c, said, dropped) };
+  const titleText =
+    title.mode === "text" ? title.text : title.mode === "write" ? clip(raw.title, TITLE_MAX).replace(/[\u{1F300}-\u{1FAFF}]/gu, "").trim() || null : null;
+  const notes = [
+    (raw.notes ?? "").trim(),
+    dropped.length ? `I left out ${[...new Set(dropped)].slice(0, 3).join(", ")}: she doesn't say ${dropped.length === 1 ? "that figure" : "those figures"}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return {
+    plan,
+    title: titleText,
+    swaps: Array.isArray(raw.swaps) ? raw.swaps.filter((x) => x.find?.trim() && x.replace?.trim()).slice(0, 20) : [],
+    notes,
+  };
+}
+
+/** Plan a new-way edit from the words. */
+export async function proposeCreatorPlan(c: CreatorContext, title: TitleAsk): Promise<CreatorResult> {
+  const ask = `Plan the ${c.style} edit for this cut.`;
+  const raw = await callPlanner(c.style, `${contextText(c, title)}\n\n${ask}`, c.firm);
+  return finish(c.style, raw, c, title);
+}
+
+/** A plan as Claude writes it (snake_case fields, nulls where empty), for a revision. */
+function asRaw(plan: CreatorPlan): object {
+  if (plan.style === "cinematic") {
+    const p = plan.cinematic;
+    return {
+      shots: p.shots.map((s) => ({ at: s.at, close: s.close, whip: Boolean(s.whip) })),
+      captions: p.captions.map((x) => ({ from: x.from, to: x.to, split: x.split ?? null, whip: Boolean(x.whip) })),
+      cards: p.cards.map((k) => ({
+        kind: k.kind,
+        start: k.start,
+        end: k.end,
+        title: k.kind === "people" ? k.title : null,
+        chip: k.kind === "people" ? (k.chip ?? null) : null,
+        people_at: k.kind === "people" ? k.at : null,
+        icon: k.kind === "big" || k.kind === "counter" ? k.icon : null,
+        label: k.kind === "big" || k.kind === "check" ? k.label : null,
+        text: k.kind === "big" || k.kind === "check" ? k.text : null,
+        steps: k.kind === "counter" ? k.steps : null,
+        prefix: k.kind === "counter" ? (k.prefix ?? null) : null,
+        badge: k.kind === "counter" ? (k.badge ?? null) : null,
+        badge_at: k.kind === "counter" ? (k.badgeAt ?? null) : null,
+        tap_at: k.kind === "calendar" ? k.tapAt : null,
+        button: k.kind === "calendar" ? k.button : null,
+        button_at: k.kind === "calendar" ? k.buttonAt : null,
+      })),
+    };
+  }
+  const p = plan.keynote;
+  return {
+    punches: p.punches,
+    slides: p.slides.map((x) => ({
+      kind: x.kind,
+      start: x.start,
+      end: x.end,
+      label: x.label,
+      value: x.kind === "stat" ? x.value : null,
+      suffix: x.kind === "stat" || x.kind === "bars" ? (x.suffix ?? null) : null,
+      sub: x.kind === "stat" ? (x.sub ?? null) : null,
+      bars: x.kind === "bars" ? x.bars : null,
+      money: x.kind === "bars" ? x.money : null,
+      ghosts: x.kind === "bars" ? Boolean(x.ghosts) : null,
+      word: x.kind === "trend" ? x.word : null,
+      direction: x.kind === "trend" ? x.direction : null,
+      tag: x.kind === "trend" ? (x.tag ?? null) : null,
+      tag_at: x.kind === "trend" ? (x.tagAt ?? null) : null,
+      nodes: x.kind === "flow" ? x.nodes : null,
+      done_at: x.kind === "flow" ? (x.doneAt ?? null) : null,
+    })),
+    pill: p.pill ?? null,
+  };
+}
+
+const ABOUT_TITLE = /\b(title|banner|headline)\b/i;
+
+/** Change a new-way edit in plain words: the complete plan back with only that change. */
+export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan, currentTitle: string | null, note: string): Promise<CreatorResult> {
+  const content = [
+    contextText(c, { mode: "none" }),
+    `Current title: ${currentTitle ? `"${currentTitle}"` : "none"}. Return it unchanged in title unless the note is about the title (then the new title, or null to take it off).`,
+    `Current plan (JSON):\n${JSON.stringify(asRaw(current))}`,
+    `The user's requested change: ${note}`,
+    "Return the complete plan with only that change made. Keep every time you weren't asked to change.",
+  ].join("\n\n");
+  const raw = await callPlanner(c.style, content, c.firm);
+  const returned = clip(raw.title, TITLE_MAX);
+  // The title only changes when the note is about it.
+  const title: TitleAsk = !ABOUT_TITLE.test(note)
+    ? currentTitle
+      ? { mode: "text", text: currentTitle }
+      : { mode: "none" }
+    : returned
+      ? { mode: "text", text: returned }
+      : { mode: "none" };
+  return finish(c.style, raw, c, title);
+}
+
+/** The clean-up alone, without asking Claude (tests, and replaying a stored raw plan): Claude's raw plan → what the rigs draw. */
+export function planFromRaw(style: CreatorStyle, raw: unknown, c: CreatorContext, title: TitleAsk): CreatorResult {
+  return finish(style, raw as RawCinematic | RawKeynote, c, title);
+}

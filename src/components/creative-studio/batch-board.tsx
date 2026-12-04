@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { BatchSummary, BatchVideo } from "@/lib/creative-studio/batch-service";
 import type { EditStyle } from "@/remotion/types";
 import type { CreativeRig } from "@/lib/creative-studio/tables";
-import { EDIT_STYLES, STYLE_LABEL, suggestedStyle } from "@/lib/creative-studio/edit-styles";
+import { EDIT_STYLES, isCreatorStyle, NEW_STYLES, STYLE_LABEL, suggestedStyle } from "@/lib/creative-studio/edit-styles";
 import { CTA_CLASSES, SYNE } from "@/components/launch-pad";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { api, send, studioHref } from "@/components/creative-studio/client";
@@ -72,7 +72,8 @@ export function BatchBoard({ batchId }: { batchId: string }) {
   const [working, setWorking] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [bulk, setBulk] = useState<string | null>(null);
-  const [editChoice, setEditChoice] = useState<"suggested" | EditStyle>("suggested");
+  // Old way or new way: nothing is picked until the user picks (Dec 4 2026: "it should ask").
+  const [editChoice, setEditChoice] = useState<"suggested" | EditStyle | null>(null);
   const [describe, setDescribe] = useState("");
 
   const summaryRef = useRef<BatchSummary | null>(null);
@@ -256,8 +257,9 @@ export function BatchBoard({ batchId }: { batchId: string }) {
   function editAll() {
     const instruction = describe.trim();
     void each(toEdit, "Claude is laying out the edits", LIMIT.edit, (v) => {
-      const style: EditStyle = instruction ? "custom" : editChoice === "suggested" ? suggestedStyle(summary!.format, v.rig as CreativeRig) : editChoice;
-      return send(api(`${v.id}/edit/start`), "POST", { style, ...(instruction ? { instruction } : {}) });
+      const style: EditStyle = instruction ? "custom" : editChoice === "suggested" || !editChoice ? suggestedStyle(summary!.format, v.rig as CreativeRig) : editChoice;
+      // The new way: Claude writes each video's Instagram-style title.
+      return send(api(`${v.id}/edit/start`), "POST", { style, ...(instruction ? { instruction } : {}), ...(isCreatorStyle(style) ? { title: { mode: "write" } } : {}) });
     });
   }
 
@@ -313,31 +315,42 @@ export function BatchBoard({ batchId }: { batchId: string }) {
                   <p className="text-sm text-neutral-200">
                     {toEdit.length} video{toEdit.length > 1 ? "s" : ""} ready for the Remotion edit. How should they be edited?
                   </p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {(["suggested", ...EDIT_STYLES.map((s) => s.id)] as ("suggested" | EditStyle)[]).map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => {
-                          setEditChoice(st);
-                          setDescribe("");
-                        }}
-                        className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
-                          editChoice === st && !describe.trim() ? "border-cyan-400 bg-cyan-500/20 text-white" : "border-white/10 bg-white/5 text-neutral-300 hover:text-white"
-                        }`}
-                      >
-                        {st === "suggested" ? "Suggested for each" : STYLE_LABEL[st]}
-                      </button>
-                    ))}
-                  </div>
+                  {(summary?.format !== "vsl_16x9"
+                    ? [
+                        { label: "New way", choices: NEW_STYLES.map((s) => s.id) as ("suggested" | EditStyle)[] },
+                        { label: "Old way", choices: ["suggested", ...EDIT_STYLES.map((s) => s.id)] as ("suggested" | EditStyle)[] },
+                      ]
+                    : [{ label: "Old way", choices: ["suggested", ...EDIT_STYLES.map((s) => s.id)] as ("suggested" | EditStyle)[] }]
+                  ).map((row) => (
+                    <div key={row.label} className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="w-16 text-[10px] font-black uppercase tracking-[0.14em] text-neutral-500">{row.label}</span>
+                      {row.choices.map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => {
+                            setEditChoice(st);
+                            setDescribe("");
+                          }}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-bold ${
+                            editChoice === st && !describe.trim() ? "border-cyan-400 bg-cyan-500/20 text-white" : "border-white/10 bg-white/5 text-neutral-300 hover:text-white"
+                          }`}
+                        >
+                          {st === "suggested" ? "Suggested for each" : STYLE_LABEL[st]}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
                   <input
                     value={describe}
                     onChange={(e) => setDescribe(e.target.value)}
                     placeholder="…or describe it once for all, e.g. captions, title at the top, zoom in on the numbers"
                     className="mt-2 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white placeholder:text-neutral-500 focus:border-cyan-400/50 focus:outline-none"
                   />
-                  <button type="button" onClick={editAll} disabled={Boolean(bulk)} className={`${CTA_CLASSES} mt-2 disabled:opacity-50`}>
-                    Edit {toEdit.length} {describe.trim() ? "your way" : editChoice === "suggested" ? "with the suggested style" : `as ${STYLE_LABEL[editChoice as EditStyle]}`}
+                  <button type="button" onClick={editAll} disabled={Boolean(bulk) || (!editChoice && !describe.trim())} className={`${CTA_CLASSES} mt-2 disabled:opacity-50`}>
+                    {!editChoice && !describe.trim()
+                      ? "Pick the old way or the new way"
+                      : `Edit ${toEdit.length} ${describe.trim() ? "your way" : editChoice === "suggested" ? "with the suggested style" : `as ${STYLE_LABEL[editChoice as EditStyle]}`}`}
                   </button>
                 </div>
               )}

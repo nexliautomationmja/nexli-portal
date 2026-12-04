@@ -5,7 +5,9 @@ import { creativeEdits } from "@/lib/creative-studio/tables";
 import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio/access";
 import { projectDetail } from "@/lib/creative-studio/service";
 import { claudeError } from "@/lib/creative-studio/script";
-import { reviseLayout } from "@/lib/creative-studio/edit";
+import { captionsAsked, reviseLayout } from "@/lib/creative-studio/edit";
+import { reviseCreatorPlan, withDisplay } from "@/lib/creative-studio/creator-edit";
+import { isCreatorStyle } from "@/lib/creative-studio/edit-styles";
 import { applySwaps } from "@/lib/creative-studio/words";
 import { captionWords, editContext, finalCutFor, latestEdit } from "@/lib/creative-studio/edit-service";
 import { firmBrief, studioById } from "@/lib/creative-studio/studios";
@@ -18,6 +20,8 @@ type Ctx = { params: Promise<{ projectId: string }> };
  * Change the edit in plain words ("shorter title", "qualifier at 0:03", "zoom in
  * when she says $15,000", "the caption should say CALENDAR"). A change the
  * style has no slot for moves the edit to the custom ("your way") composition.
+ * A new-way edit (cinematic / keynote) gets its plan changed instead, and
+ * stays in its style.
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
   const access = await requireStudioAdmin();
@@ -36,10 +40,67 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   try {
     // Your own video has no script lines (and may have no talking), so there's nothing to hear again.
     const { lines } = project.ownVideo ? { lines: [] } : await captionWords(project, finalCut);
+    const firm = firmBrief(await studioById(access.ownerId, project.studioId));
+
+    // The new way: the plan changes, the style stays.
+    if (isCreatorStyle(edit.style) && edit.props.creator) {
+      const scriptLines = lines.map((l) => ({ line: l.line, start: l.start, end: l.end }));
+      const result = await reviseCreatorPlan(
+        {
+          style: edit.style,
+          durationS: edit.props.durationS,
+          words: edit.props.words,
+          lines: scriptLines,
+          direction: project.brief?.direction ?? "",
+          firm,
+          ...(edit.props.media?.cues.length ? { onscreen: edit.props.media.cues.map((c) => ({ start: c.start, end: c.end })) } : {}),
+          ...(edit.props.instruction ? { instruction: edit.props.instruction } : {}),
+        },
+        edit.props.creator,
+        edit.props.overlays.title?.text ?? null,
+        note
+      );
+      let words = edit.props.words;
+      let fixed = "";
+      if (result.swaps.length) {
+        const swapped = applySwaps(words, result.swaps);
+        // A fixed word reads the way the script writes it when the script has it.
+        words = withDisplay(swapped.words, scriptLines.map((l) => l.line));
+        fixed = swapped.applied
+          ? ` Caption fix: ${result.swaps.map((s) => `${s.find} → ${s.replace}`).join(", ")}.`
+          : ` I couldn't find "${result.swaps[0].find}" in the captions.`;
+      }
+      const before = edit.props.overlays.title;
+      const asked = captionsAsked(note);
+      await db.insert(creativeEdits).values({
+        projectId: project.id,
+        version: edit.version + 1,
+        style: edit.style,
+        finalCutAssetId: edit.finalCutAssetId,
+        props: {
+          ...edit.props,
+          words,
+          overlays: {
+            ...edit.props.overlays,
+            title: result.title
+              ? before && before.text === result.title
+                ? before
+                : { text: result.title, start: 0, end: Math.round(edit.props.durationS * 100) / 100, ...(before?.colors ? { colors: before.colors } : {}) }
+              : null,
+            ...(asked === null ? {} : { captions: asked }),
+          },
+          creator: result.plan,
+        },
+        notes: `${result.notes}${fixed}`.trim() || null,
+        note,
+      });
+      return NextResponse.json(await projectDetail(project));
+    }
+
     const ctx = {
       ...editContext(project, edit.style, edit.props.durationS, edit.props.words, lines, edit.props.pip, edit.props.media),
       instruction: edit.props.instruction,
-      firm: firmBrief(await studioById(access.ownerId, project.studioId)),
+      firm,
     };
     const result = await reviseLayout(ctx, edit.props.overlays, note);
     let words = edit.props.words;

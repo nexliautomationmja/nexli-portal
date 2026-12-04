@@ -1,0 +1,178 @@
+/**
+ * The "new way" edits (Dec 4 2026, Marcel: "Let's have both versions going
+ * forward … before rendering the video it should ask: old way or new way").
+ * Two creator-style looks, made from the same talking-head cut:
+ *
+ *   cinematic — dark and warm, everything over the presenter: two-tier
+ *               kinetic captions, a wide and a close "camera" with
+ *               motion-blur whips, frosted-glass cards, a calendar that turns
+ *               into the CTA.
+ *   keynote   — the presenter stays clean (plain captions, hard punch-ins),
+ *               and numbers or ideas cut away to bright full-screen slides: a
+ *               white sheet tilted in 3D, huge type, charts that build.
+ *
+ * Claude writes the plan from the words (lib/creative-studio/creator-edit.ts);
+ * the rigs in this folder draw it, and place the sound effects themselves.
+ * Shared by the portal and the Remotion bundle: relative imports only.
+ * All times are seconds on the cut's timeline.
+ */
+
+export type CreatorStyle = "cinematic" | "keynote";
+
+/** Icons the cards and slides can carry (drawn as SVG in icons.tsx). */
+export const CREATOR_ICONS = ["doc", "money", "clock", "moon", "people", "chart", "calendar", "check", "alert", "phone", "play", "star"] as const;
+export type CreatorIcon = (typeof CREATOR_ICONS)[number];
+
+// ---------------------------------------------------------------- cinematic
+
+/** One "camera": the cut as shot (wide) or a crop on the presenter (close), from `at` until the next shot. */
+export interface CreatorShot {
+  at: number;
+  close: boolean;
+  /** Enter with a motion-blur whip (and a whoosh). */
+  whip?: boolean;
+}
+
+/**
+ * One caption: the words that start inside [from, to). Words before `split`
+ * are the small white setup line; from `split` on, the big punchline. No
+ * split = all of it is the big line (a short callout).
+ */
+export interface TwoTierCaption {
+  from: number;
+  to: number;
+  split?: number;
+  /** Slides in sideways with the shot's whip. */
+  whip?: boolean;
+}
+
+interface CardBase {
+  start: number;
+  end: number;
+}
+
+/** A team, clients, people: a row of avatars that pop in on the words. */
+export interface PeopleCard extends CardBase {
+  kind: "people";
+  title: string;
+  chip?: string;
+  /** When each avatar pops in (3–6 of them). */
+  at: number[];
+}
+
+/** A short thing worth seeing big ("2:47 AM" for lying awake): icon, small label, big text. */
+export interface BigCard extends CardBase {
+  kind: "big";
+  icon: CreatorIcon;
+  label: string;
+  text: string;
+}
+
+/** A number she says, counting up as she says each step. */
+export interface CounterCard extends CardBase {
+  kind: "counter";
+  icon: CreatorIcon;
+  steps: { at: number; label: string; value: number }[];
+  /** "$" for money. */
+  prefix?: string;
+  /** A small chip ("per plan") from `badgeAt`. */
+  badge?: string;
+  badgeAt?: number;
+}
+
+/** The qualifier: a white pill with a check. */
+export interface CheckCard extends CardBase {
+  kind: "check";
+  label: string;
+  text: string;
+}
+
+/** The booking CTA: a calendar, a cursor taps a date, it turns into a button. */
+export interface CalendarCard extends CardBase {
+  kind: "calendar";
+  /** The month shown ("December") and the weekday its 1st falls on (0 = Monday). */
+  month: string;
+  firstWeekday: number;
+  /** The date the cursor taps. */
+  pick: number;
+  tapAt: number;
+  button: string;
+  buttonAt: number;
+}
+
+export type CinematicCard = PeopleCard | BigCard | CounterCard | CheckCard | CalendarCard;
+
+export interface CinematicPlan {
+  shots: CreatorShot[];
+  captions: TwoTierCaption[];
+  cards: CinematicCard[];
+}
+
+// ---------------------------------------------------------------- keynote
+
+/** A big statement: label, huge value, an inline suffix ("/return") and a line under it ("a year"). */
+export interface StatSlide extends CardBase {
+  kind: "stat";
+  label: string;
+  value: string;
+  suffix?: string;
+  sub?: string;
+}
+
+/** A bar chart that builds as she says each figure; the headline counts to the newest bar. */
+export interface BarsSlide extends CardBase {
+  kind: "bars";
+  label: string;
+  bars: { label: string; value: number; at: number }[];
+  money: boolean;
+  suffix?: string;
+  /** Dashed outlines where the bars still to come will be. */
+  ghosts?: boolean;
+}
+
+/** One big word over a line that runs flat, up or down ("Flat." / "Breaking even"). */
+export interface TrendSlide extends CardBase {
+  kind: "trend";
+  label: string;
+  word: string;
+  direction: "flat" | "up" | "down";
+  tag?: string;
+  tagAt?: number;
+}
+
+/** Two or three steps joined by a line ("First ad" → "Booked call"). */
+export interface FlowSlide extends CardBase {
+  kind: "flow";
+  label: string;
+  nodes: { text: string; icon: CreatorIcon; at: number }[];
+  /** A green check on the last step. */
+  doneAt?: number;
+}
+
+export type KeynoteSlide = StatSlide | BarsSlide | TrendSlide | FlowSlide;
+
+export interface KeynotePlan {
+  /** Hard punch-ins on the presenter. */
+  punches: { start: number; end: number }[];
+  slides: KeynoteSlide[];
+  /** The closing label over the presenter ("Watch it below"), from `at` to the end. */
+  pill?: { text: string; at: number };
+}
+
+export type CreatorPlan = { style: "cinematic"; cinematic: CinematicPlan } | { style: "keynote"; keynote: KeynotePlan };
+
+// ---------------------------------------------------------------- shared helpers
+
+/** $800 · $15K · $50K · $1.5M — how a figure reads on a chart. */
+export function compact(value: number, money: boolean): string {
+  const sign = money ? "$" : "";
+  const abs = Math.abs(value);
+  const trim = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, ""));
+  if (abs >= 1e9) return `${sign}${trim(value / 1e9)}B`;
+  if (abs >= 1e6) return `${sign}${trim(value / 1e6)}M`;
+  if (abs >= 1e4) return `${sign}${trim(Math.round(value / 100) / 10)}K`;
+  return `${sign}${Math.round(value).toLocaleString("en-US")}`;
+}
+
+/** $15,000 — a figure in full. */
+export const full = (value: number, prefix = "") => `${prefix}${Math.round(value).toLocaleString("en-US")}`;

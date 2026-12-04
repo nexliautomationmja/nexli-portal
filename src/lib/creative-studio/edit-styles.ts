@@ -15,7 +15,31 @@ export const STYLE_LABEL: Record<EditStyle, string> = {
   vsl: "VSL",
   ladder: "Ladder",
   custom: "Your way",
+  cinematic: "Cinematic",
+  keynote: "Keynote",
 };
+
+/**
+ * The new way (Dec 4 2026, remotion/creator/plan.ts): creator-style edits
+ * Claude plans beat by beat. Vertical ads only for now.
+ */
+export const NEW_STYLES: { id: "cinematic" | "keynote"; label: string; blurb: string; slots: string }[] = [
+  {
+    id: "cinematic",
+    label: "Cinematic",
+    blurb: "Two-tone captions over her chest, a wide and a close camera with motion-blur whips, frosted-glass cards, a calendar that turns into the CTA.",
+    slots: "Kinetic captions · glass cards · whips · sound",
+  },
+  {
+    id: "keynote",
+    label: "Keynote",
+    blurb: "Plain captions and punch-ins on her, then bright full-screen slides tilted in 3D: huge numbers, charts that build as she says them.",
+    slots: "Plain captions · punch-ins · slides · sound",
+  },
+];
+
+/** The new way's styles (Claude plans them beat by beat; see creator-edit.ts). */
+export const isCreatorStyle = (s: unknown): s is "cinematic" | "keynote" => s === "cinematic" || s === "keynote";
 
 /** The style that fits the video: rig for ads, VSL for 16:9. */
 export function suggestedStyle(format: CreativeFormat, rig: CreativeRig): EditStyle {
@@ -26,4 +50,4 @@ export function suggestedStyle(format: CreativeFormat, rig: CreativeRig): EditSt
 }
 
 export const isEditStyle = (v: unknown): v is EditStyle =>
-  v === "solo" || v === "pov" || v === "vsl" || v === "ladder" || v === "custom";
+  v === "solo" || v === "pov" || v === "vsl" || v === "ladder" || v === "custom" || isCreatorStyle(v);

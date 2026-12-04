@@ -701,6 +701,8 @@ export interface EditPropsStored {
   fit?: "contain";
   /** Your own video's auto-cut (kept parts + speed, remotion/cut.ts). Absent = the whole upload as it is. */
   cut?: import("@/remotion/cut").PlateCut;
+  /** The new way (cinematic / keynote): Claude's beat-by-beat plan (remotion/creator/plan.ts). Absent on every old-way edit. */
+  creator?: import("@/remotion/creator/plan").CreatorPlan;
 }
 
 /** Clips on screen in an edit: the clips (by asset) and their cues, as MediaTrack minus the signed URLs. */

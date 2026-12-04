@@ -6,7 +6,11 @@
  *
  * All times are seconds on the final cut's timeline.
  */
-export type EditStyle = "solo" | "pov" | "vsl" | "ladder" | "custom";
+/**
+ * The old way's four rulebook styles and "your way", plus the new way's two
+ * creator styles (creator/plan.ts): cinematic and keynote.
+ */
+export type EditStyle = "solo" | "pov" | "vsl" | "ladder" | "custom" | "cinematic" | "keynote";
 export type EditFormat = "ad_9x16" | "vsl_16x9";
 
 export interface CaptionWord {
@@ -14,6 +18,12 @@ export interface CaptionWord {
   word: string;
   start: number;
   end: number;
+  /**
+   * The new way's captions: the word as the script writes it, with its
+   * punctuation ("You're", "flatlining,"). Absence = derived from `word`
+   * (every old-way edit ignores it).
+   */
+  display?: string;
 }
 
 /**
@@ -243,6 +253,12 @@ export type EditProps = {
    * video for Meta's feed. Absence = the edit's own frame, exactly as before.
    */
   feed?: boolean;
+  /**
+   * The new way (creator/plan.ts): Claude's beat-by-beat plan for the
+   * cinematic or keynote style. Only those two rigs read it; absence = every
+   * other rig, exactly as before.
+   */
+  creator?: import("./creator/plan").CreatorPlan;
 };
 
 export const FPS = 60;
@@ -266,4 +282,6 @@ export const COMPOSITION_ID: Record<EditStyle, string> = {
   vsl: "NexliVsl",
   ladder: "NexliLadder",
   custom: "NexliCustom",
+  cinematic: "NexliCinematic",
+  keynote: "NexliKeynote",
 };

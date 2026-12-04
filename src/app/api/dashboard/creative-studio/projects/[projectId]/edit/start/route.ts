@@ -6,7 +6,8 @@ import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio
 import { projectDetail } from "@/lib/creative-studio/service";
 import { claudeError } from "@/lib/creative-studio/script";
 import { proposeLayout } from "@/lib/creative-studio/edit";
-import { isEditStyle } from "@/lib/creative-studio/edit-styles";
+import { isCreatorStyle, isEditStyle } from "@/lib/creative-studio/edit-styles";
+import { proposeCreatorPlan, titleAskOf, withDisplay } from "@/lib/creative-studio/creator-edit";
 import { captionWords, durationOf, editContext, finalCutFor, latestEdit, ownFit, reactionTrack, mediaTrack } from "@/lib/creative-studio/edit-service";
 import { ownEditBasis, rememberLength } from "@/lib/creative-studio/own-cut-service";
 import { sameCut as sameOwnCut } from "@/lib/creative-studio/own-cut";
@@ -24,6 +25,11 @@ type Ctx = { params: Promise<{ projectId: string }> };
  * caption fixes carry over while the final cut stays the same.
  * POST { style, instruction?, finalCutId?, durationS? }
  *
+ * The new way (cinematic / keynote, Dec 4 2026): Claude plans the edit beat
+ * by beat instead (creator-edit.ts), on vertical videos. POST { style,
+ * title: { mode: "none" | "write" | "text", text? } } — the Instagram-style
+ * title: none, written by Claude, or the user's exact words.
+ *
  * Your own video (the Remotion tab) can also start with no Claude at all:
  * POST { style: "custom", quick: { title, captions } } = the captions Scribe
  * hears and that exact title on for the whole video, nothing else.
@@ -40,12 +46,16 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     durationS?: unknown;
     keepLook?: unknown;
     quick?: unknown;
+    title?: unknown;
   } | null;
   if (!isEditStyle(body?.style)) return NextResponse.json({ error: "Pick a style or describe the edit" }, { status: 400 });
   const style = body.style;
   const quick = project.ownVideo && style === "custom" ? quickOf(body.quick) : null;
   const instruction = typeof body.instruction === "string" ? body.instruction.trim().slice(0, 4000) : "";
   if (style === "custom" && !instruction && !quick) return NextResponse.json({ error: "Describe how you want it edited" }, { status: 400 });
+  if (isCreatorStyle(style) && project.format === "vsl_16x9") {
+    return NextResponse.json({ error: "The new way is for vertical videos for now. Pick an old-way style for this one." }, { status: 400 });
+  }
 
   const finalCut = await finalCutFor(project.id, body.finalCutId);
   if (!finalCut) return NextResponse.json({ error: "Approve the auto-cut or upload your final cut first." }, { status: 400 });
@@ -95,14 +105,77 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         return old ? { ...c, layout: old.layout, ...(old.box ? { box: old.box } : {}), ...(old.fit ? { fit: old.fit } : {}) } : c;
       });
     }
+    const unalignedNote = built.unaligned.length
+      ? ` Captions for clip ${built.unaligned.join(", ")} use what Scribe heard rather than the script's spelling, so give them a read.`
+      : "";
+    const firm = firmBrief(await studioById(access.ownerId, project.studioId));
+
+    // The new way: Claude plans the camera, captions and cards or slides beat by beat.
+    if (isCreatorStyle(style)) {
+      if (reaction.pip) return NextResponse.json({ error: "Reaction videos use the old way for now." }, { status: 400 });
+      const lines = built.lines.map((l) => ({ line: l.line, start: l.start, end: l.end }));
+      // The title: as asked; with no ask (the same edit on a new cut, a hook test's original), the one it had.
+      const before = keep?.overlays.title;
+      const titleAsk = body?.title !== undefined ? titleAskOf(body.title) : before ? ({ mode: "text", text: before.text } as const) : ({ mode: "none" } as const);
+      // The captions read the way the script writes them ("You're flatlining,").
+      const shown = withDisplay(words, lines.map((l) => l.line));
+      const planned = await proposeCreatorPlan(
+        {
+          style,
+          durationS,
+          words: shown,
+          lines,
+          direction: project.brief?.direction ?? "",
+          firm,
+          ...(onscreen.media?.cues.length ? { onscreen: onscreen.media.cues.map((c) => ({ start: c.start, end: c.end })) } : {}),
+          ...(instruction ? { instruction } : {}),
+        },
+        titleAsk
+      );
+      const title = planned.title
+        ? {
+            text: planned.title,
+            start: 0,
+            end: Math.round(durationS * 100) / 100,
+            // The same title on the same cut keeps the colours and icons picked for it.
+            ...(before && before.text === planned.title ? { ...(before.colors ? { colors: before.colors } : {}), ...(before.fx ? { fx: before.fx } : {}) } : {}),
+          }
+        : null;
+      await db.insert(creativeEdits).values({
+        projectId: project.id,
+        version: (prev?.version ?? 0) + 1,
+        style,
+        finalCutAssetId: finalCut.id,
+        props: {
+          format: project.format,
+          durationS,
+          words: shown,
+          overlays: {
+            ...EMPTY_OVERLAYS,
+            title,
+            captions: true,
+            // Only the title can be placed or sized by hand in the new way.
+            ...(layout?.title ? { layout: { title: layout.title } } : {}),
+            ...(sizes?.title ? { sizes: { title: sizes.title } } : {}),
+          },
+          creator: planned.plan,
+          ...(instruction ? { instruction } : {}),
+          ...(onscreen.media ? { media: onscreen.media } : {}),
+          ...((sameCut && prev.props.format === project.format ? prev.props.fit : ownFit(project, finalCut)) ? { fit: "contain" as const } : {}),
+          ...(own?.cut ? { cut: own.cut } : {}),
+        },
+        notes: `${planned.notes}${unalignedNote}${onscreen.note}`.trim() || null,
+        note: instruction || null,
+      });
+      return NextResponse.json(await projectDetail(project));
+    }
+
     const result = await proposeLayout({
       ...editContext(project, style, durationS, words, built.lines, reaction.pip, onscreen.media),
       instruction: instruction || undefined,
-      firm: firmBrief(await studioById(access.ownerId, project.studioId)),
+      firm,
     });
-    const unaligned = built.unaligned.length
-      ? ` Captions for clip ${built.unaligned.join(", ")} use what Scribe heard rather than the script's spelling, so give them a read.`
-      : "";
+    const unaligned = unalignedNote;
     await db.insert(creativeEdits).values({
       projectId: project.id,
       version: (prev?.version ?? 0) + 1,

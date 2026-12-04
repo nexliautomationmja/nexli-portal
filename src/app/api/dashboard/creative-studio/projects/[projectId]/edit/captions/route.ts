@@ -6,7 +6,8 @@ import { projectDetail } from "@/lib/creative-studio/service";
 import { captionWords, finalCutFor, heardWords, latestEdit } from "@/lib/creative-studio/edit-service";
 import { cutCaptionWords } from "@/lib/creative-studio/own-cut";
 import { replaceCaptionWords } from "@/lib/creative-studio/words";
-import { STYLE_LABEL } from "@/lib/creative-studio/edit-styles";
+import { isCreatorStyle, STYLE_LABEL } from "@/lib/creative-studio/edit-styles";
+import { withDisplay } from "@/lib/creative-studio/creator-edit";
 import type { CaptionStyle, EditStyle } from "@/remotion/types";
 
 // Turning captions on can transcribe the whole cut (Scribe).
@@ -78,17 +79,23 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           const heard = await heardWords(finalCut);
           words = heard.length ? cutCaptionWords(heard, props.cut ?? null) : [];
           if (words.length === 0) throw new Error("No speech was found in the video, so there's nothing to caption.");
-        } else words = (await captionWords(project, finalCut, true)).words;
+        } else {
+          const built = await captionWords(project, finalCut, true);
+          // The new way reads them the way the script writes them.
+          words = isCreatorStyle(editStyle) ? withDisplay(built.words, built.lines.map((l) => l.line)) : built.words;
+        }
       } catch (err) {
         console.error("[creative-studio] making captions failed:", err instanceof Error ? err.message : err);
         return NextResponse.json({ error: err instanceof Error ? err.message : "Making the captions failed" }, { status: 500 });
       }
     }
     // Solo, VSL and Ladder always run captions and POV never does; the other way round needs the custom composition.
-    if (editStyle !== "custom" && on !== (editStyle !== "pov")) editStyle = "custom";
+    // Your way and the new way's styles switch them on and off themselves.
+    const switches = editStyle === "custom" || isCreatorStyle(editStyle);
+    if (!switches && on !== (editStyle !== "pov")) editStyle = "custom";
     const { captions: _was, ...rest } = props.overlays;
     void _was;
-    props = { ...props, words, overlays: editStyle === "custom" ? { ...rest, captions: on } : rest };
+    props = { ...props, words, overlays: editStyle === "custom" || isCreatorStyle(editStyle) ? { ...rest, captions: on } : rest };
     // A switched edit says what it is, so "put this edit on the new cut" can rebuild it.
     if (editStyle !== edit.style && !props.instruction) {
       props = { ...props, instruction: `The ${STYLE_LABEL[edit.style]} style's graphics, with captions ${on ? "on" : "off"}.` };
