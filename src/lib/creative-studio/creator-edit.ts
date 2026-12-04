@@ -229,30 +229,30 @@ const CINEMATIC_RULES = `Style: CINEMATIC — dark and warm, everything over her
 
 shots: the "camera". close=false is the cut as shot (wide); close=true is pushed in on her. The first shot is at 0. Change on sentence or beat boundaries every 1.5–4 s, alternating wide and close. whip=true on 3–6 of the biggest beat changes (the very first shot, topic shifts, the turn to the offer) — never two whips less than 4 s apart. Cards sit on her chest, so every card's time must be inside a wide shot.
 
-captions: two-tier captions for everything she says outside the cards. Each caption covers the words that start in [from, to): from = its first word's start, to = the next caption's from (or its last word's end). 2–9 words, 0.8–3.5 s. The small white top line is the setup; the big cyan line is the punch — the 2–5 words that land (usually the end of the phrase). split = the start time of the first big word; null = the whole caption is the big line (only for a 1–3 word callout like "Accounting firms,"). whip=true when the caption starts on a whip shot. Captions never overlap each other; while a card is up, no caption shows (leave those words to the card).
+captions: two-tier captions for everything she says outside the cards. Each caption covers the words that start in [from, to): from = its first word's start, to = the next caption's from (or its last word's end). 2–9 words, 0.8–3.5 s. The small white top line is the setup; the big cyan line is the punch — the 2–5 words that land (usually the end of the phrase). split = the start time of the first big word; -1 = the whole caption is the big line (only for a 1–3 word callout like "Accounting firms,"). whip=true when the caption starts on a whip shot. Captions never overlap each other; while a card is up, no caption shows (leave those words to the card).
 
 cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time, each 1.3–3.5 s (a counter up to 7 s). Kinds:
-- people: a team, staff, clients being talked about. title (≤ 3 words, e.g. "Payroll"), chip (≤ 2 words or null), people_at = 3–6 word starts where an avatar pops in.
+- people: a team, staff, clients being talked about. title (≤ 3 words, e.g. "Payroll"), chip (≤ 2 words, or ""), people_at = 3–6 word starts where an avatar pops in.
 - big: something worth seeing big that is a picture, not a claim — e.g. "2:47 AM" with icon moon and label "Still awake" when she talks about lying awake. icon, label (≤ 3 words), text (≤ 9 characters).
-- counter: a figure she says, counting as she says each step. icon, steps = [{at: the word start where she says it, label (≤ 3 words, what the number is), value}], prefix "$" for money or "", badge (≤ 2 words, e.g. "per plan") and badge_at, or null. Use one counter for a run of related figures (e.g. $800 → $15,000 → $50,000).
+- counter: a figure she says, counting as she says each step. icon, steps = [{at: the word start where she says it, label (≤ 3 words, what the number is), value}], prefix "$" for money or "", badge (≤ 2 words, e.g. "per plan") and badge_at, or "" and -1. Use one counter for a run of related figures (e.g. $800 → $15,000 → $50,000).
 - check: the qualifier as a white pill with a check. label (e.g. "For CPA firms doing"), text (e.g. "${AUDIENCE.written}").
 - calendar: the booking CTA, last thing in the video, on the closing lines (from the line about the call or the video to the end). tap_at = the word start where she mentions the call or booking; button (≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call") and button_at = the word start of "tap"/"below"/"click". At most one.
-Leave every other card field null.`;
+Leave every other card field empty: "" for text, -1 for times, [] for lists, false for flags, and icon "star".`;
 
 const KEYNOTE_RULES = `Style: KEYNOTE — she stays clean, with bright full-screen slides for the numbers and ideas worth seeing.
 
-captions: two-tier captions for everything she says outside the slides and the closing pill. Each caption covers the words that start in [from, to): from = its first word's start, to = the next caption's from (or its last word's end). 2–9 words, 0.8–3.5 s. The small white top line is the setup; the big cyan line is the punch — the 2–5 words that land (usually the end of the phrase). split = the start time of the first big word; null = the whole caption is the big line (only for a 1–3 word callout). Captions never overlap each other.
+captions: two-tier captions for everything she says outside the slides and the closing pill. Each caption covers the words that start in [from, to): from = its first word's start, to = the next caption's from (or its last word's end). 2–9 words, 0.8–3.5 s. The small white top line is the setup; the big cyan line is the punch — the 2–5 words that land (usually the end of the phrase). split = the start time of the first big word; -1 = the whole caption is the big line (only for a 1–3 word callout). Captions never overlap each other.
 
 punches: 6–10 hard punch-ins on the words that matter (a feeling, a stake, a promise), each 0.6–1.6 s, starting on a word start. Never during a slide.
 
 slides: 3–5 in a 30–60 s ad (fewer when shorter), each 1.8–4 s (bars up to 5 s), never overlapping, the first one by about 6 s when there's anything worth showing. Kinds:
-- stat: label (≤ 5 words), value (≤ 10 characters: a figure she says like "${AUDIENCE.short}", or one word), suffix (≤ 8 characters inline after it, e.g. "/return", or null), sub (≤ 3 words under it in blue, e.g. "a year", or null).
-- bars: a chart that builds as she says each figure. label, bars = 2–4 [{label (e.g. "$800"), value, at: the word start where she says it}], money true/false, suffix (e.g. "/plan", shown once the last bar lands, or null), ghosts true when the bars still to come should show as dashed outlines (a teaser before she says them).
-- trend: one big word over a line. label (e.g. "Your revenue · this year"), word (≤ 8 characters, e.g. "Flat."), direction flat|up|down, tag (≤ 3 words, e.g. "Breaking even") and tag_at, or null.
-- flow: 2–3 steps joined by a line (e.g. "First ad" → "Booked call"). label, nodes = [{text (≤ 3 words), icon, at}], done_at (a green check on the last step) or null.
-Leave every other slide field null.
+- stat: label (≤ 5 words), value (≤ 10 characters: a figure she says like "${AUDIENCE.short}", or one word), suffix (≤ 8 characters inline after it, e.g. "/return", or ""), sub (≤ 3 words under it in blue, e.g. "a year", or "").
+- bars: a chart that builds as she says each figure. label, bars = 2–4 [{label (e.g. "$800"), value, at: the word start where she says it}], money true/false, suffix (e.g. "/plan", shown once the last bar lands, or ""), ghosts true when the bars still to come should show as dashed outlines (a teaser before she says them).
+- trend: one big word over a line. label (e.g. "Your revenue · this year"), word (≤ 8 characters, e.g. "Flat."), direction flat|up|down, tag (≤ 3 words, e.g. "Breaking even") and tag_at, or "" and -1.
+- flow: 2–3 steps joined by a line (e.g. "First ad" → "Booked call"). label, nodes = [{text (≤ 3 words), icon, at}], done_at (a green check on the last step) or -1.
+Leave every other slide field empty: "" for text, -1 for times, [] for lists, false for flags, direction "flat".
 
-pill: the closing CTA button over her in the last 2–4 s (a white button a cursor taps; ≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call"), at = the word start where it pops; or null when there's no call to action.`;
+pill: the closing CTA button over her in the last 2–4 s (a white button a cursor taps; ≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call"), at = the word start where it pops; or text "" and at -1 when there's no call to action.`;
 
 /** A piece of another style's rules, from one heading up to the next. */
 function part(rules: string, from: string, to?: string): string {
@@ -266,11 +266,11 @@ const MIX_RULES = [
   part(CINEMATIC_RULES, "shots:", "captions:"),
   part(CINEMATIC_RULES, "captions:", "cards:").replace("while a card is up, no caption shows (leave those words to the card)", "while a card or a slide is up, no caption shows (leave those words to it)"),
   "cards and slides: one graphic at a time across both — never a card and a slide together. 4–6 in a 30–60 s ad (fewer when shorter), the first by about 6 s. Figures she says go on slides (bars, stat); a big idea on a slide (trend, flow); people, pictures and the qualifier on cards (people, big, check); the calendar card is the CTA at the end. No counter cards in the mix — numbers go on slides. Cards 1.3–3.5 s; slides 1.8–4 s (bars up to 5 s).",
-  `Card kinds:\n${part(CINEMATIC_RULES, "- people:", "Leave every other card field null.")
+  `Card kinds:\n${part(CINEMATIC_RULES, "- people:", "Leave every other card field empty")
     .split("\n")
     .filter((l) => !l.startsWith("- counter:"))
-    .join("\n")}\nLeave every other card field null.`,
-  `Slide kinds:\n${part(KEYNOTE_RULES, "- stat:", "Leave every other slide field null.")}\nLeave every other slide field null.`,
+    .join("\n")}\nLeave every other card field empty: "" for text, -1 for times, [] for lists, false for flags, and icon "star".`,
+  `Slide kinds:\n${part(KEYNOTE_RULES, "- stat:", "Leave every other slide field empty")}\nLeave every other slide field empty: "" for text, -1 for times, [] for lists, false for flags, direction "flat".`,
 ].join("\n\n");
 
 const RULES: Record<CreatorStyle, string> = { cinematic: CINEMATIC_RULES, keynote: KEYNOTE_RULES, mix: MIX_RULES };
@@ -280,11 +280,16 @@ const RULES: Record<CreatorStyle, string> = { cinematic: CINEMATIC_RULES, keynot
 const STR = { type: "string" } as const;
 const NUM = { type: "number" } as const;
 const BOOL = { type: "boolean" } as const;
-const NSTR = { type: ["string", "null"] } as const;
-const NNUM = { type: ["number", "null"] } as const;
-const NBOOL = { type: ["boolean", "null"] } as const;
+/**
+ * No nullable or union-typed fields anywhere: the API compiles a schema with
+ * more than 16 of them only at exponential cost and refuses it (Dec 4 2026 —
+ * the mix had 27). An unused field is "" (text), -1 (time), [] (list) or false.
+ */
+const NSTR = STR;
+const NNUM = NUM;
+const NBOOL = BOOL;
 const ICON = { type: "string", enum: [...CREATOR_ICONS] } as const;
-const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
+const nullable = (schema: object) => schema;
 const obj = (props: Record<string, unknown>) => ({ type: "object", additionalProperties: false, required: Object.keys(props), properties: props });
 
 const COMMON_FIELDS = {
@@ -344,7 +349,7 @@ const KEYNOTE_SCHEMA = obj({
       done_at: NNUM,
     }),
   },
-  pill: nullable(obj({ text: STR, at: NUM })),
+  pill: obj({ text: STR, at: NUM }),
   ...COMMON_FIELDS,
 });
 
@@ -356,7 +361,7 @@ const MIX_SCHEMA = obj({
   ...COMMON_FIELDS,
 });
 
-const SCHEMAS: Record<CreatorStyle, object> = { cinematic: CINEMATIC_SCHEMA, keynote: KEYNOTE_SCHEMA, mix: MIX_SCHEMA };
+export const SCHEMAS: Record<CreatorStyle, object> = { cinematic: CINEMATIC_SCHEMA, keynote: KEYNOTE_SCHEMA, mix: MIX_SCHEMA };
 
 interface RawCard {
   kind: CinematicCard["kind"];
@@ -421,7 +426,7 @@ function contextText(c: CreatorContext, title: TitleAsk): string {
       ? "Title: write one (see the title rules) and return it in title."
       : title.mode === "text"
         ? `Title: the user's own words — return exactly "${title.text}" in title.`
-        : "Title: none — return null in title.";
+        : 'Title: none — return "" in title.';
   return [
     `Duration: ${t2(c.durationS)} s`,
     `What the video is about (the user's words): ${c.direction || "(not given)"}`,
@@ -501,7 +506,9 @@ function cleanCaptions(
   const D = c.durationS;
   const T = (t: unknown) => r2(Math.min(D, Math.max(0, typeof t === "number" && Number.isFinite(t) ? t : 0)));
   const captions: TwoTierCaption[] = [];
-  const sorted = [...(raw ?? [])].map((x) => ({ from: T(x.from), to: T(x.to), split: x.split === null ? null : T(x.split), whip: Boolean(x.whip) })).sort((a, b) => a.from - b.from);
+  const sorted = [...(raw ?? [])]
+    .map((x) => ({ from: T(x.from), to: T(x.to), split: x.split === null || x.split < 0 ? null : T(x.split), whip: Boolean(x.whip) }))
+    .sort((a, b) => a.from - b.from);
   for (const x of sorted) {
     const prev = captions[captions.length - 1];
     const from = prev ? Math.max(x.from, prev.to) : x.from;
@@ -746,19 +753,19 @@ const rawCards = (cards: CinematicCard[]) =>
     kind: k.kind,
     start: k.start,
     end: k.end,
-    title: k.kind === "people" ? k.title : null,
-    chip: k.kind === "people" ? (k.chip ?? null) : null,
-    people_at: k.kind === "people" ? k.at : null,
-    icon: k.kind === "big" || k.kind === "counter" ? k.icon : null,
-    label: k.kind === "big" || k.kind === "check" ? k.label : null,
-    text: k.kind === "big" || k.kind === "check" ? k.text : null,
-    steps: k.kind === "counter" ? k.steps : null,
-    prefix: k.kind === "counter" ? (k.prefix ?? null) : null,
-    badge: k.kind === "counter" ? (k.badge ?? null) : null,
-    badge_at: k.kind === "counter" ? (k.badgeAt ?? null) : null,
-    tap_at: k.kind === "calendar" ? k.tapAt : null,
-    button: k.kind === "calendar" ? k.button : null,
-    button_at: k.kind === "calendar" ? k.buttonAt : null,
+    title: k.kind === "people" ? k.title : "",
+    chip: k.kind === "people" ? (k.chip ?? "") : "",
+    people_at: k.kind === "people" ? k.at : [],
+    icon: k.kind === "big" || k.kind === "counter" ? k.icon : "star",
+    label: k.kind === "big" || k.kind === "check" ? k.label : "",
+    text: k.kind === "big" || k.kind === "check" ? k.text : "",
+    steps: k.kind === "counter" ? k.steps : [],
+    prefix: k.kind === "counter" ? (k.prefix ?? "") : "",
+    badge: k.kind === "counter" ? (k.badge ?? "") : "",
+    badge_at: k.kind === "counter" ? (k.badgeAt ?? -1) : -1,
+    tap_at: k.kind === "calendar" ? k.tapAt : -1,
+    button: k.kind === "calendar" ? k.button : "",
+    button_at: k.kind === "calendar" ? k.buttonAt : -1,
   }));
 
 /** Slides as Claude writes them. */
@@ -768,22 +775,22 @@ const rawSlides = (slides: KeynoteSlide[]) =>
     start: x.start,
     end: x.end,
     label: x.label,
-    value: x.kind === "stat" ? x.value : null,
-    suffix: x.kind === "stat" || x.kind === "bars" ? (x.suffix ?? null) : null,
-    sub: x.kind === "stat" ? (x.sub ?? null) : null,
-    bars: x.kind === "bars" ? x.bars : null,
-    money: x.kind === "bars" ? x.money : null,
-    ghosts: x.kind === "bars" ? Boolean(x.ghosts) : null,
-    word: x.kind === "trend" ? x.word : null,
-    direction: x.kind === "trend" ? x.direction : null,
-    tag: x.kind === "trend" ? (x.tag ?? null) : null,
-    tag_at: x.kind === "trend" ? (x.tagAt ?? null) : null,
-    nodes: x.kind === "flow" ? x.nodes : null,
-    done_at: x.kind === "flow" ? (x.doneAt ?? null) : null,
+    value: x.kind === "stat" ? x.value : "",
+    suffix: x.kind === "stat" || x.kind === "bars" ? (x.suffix ?? "") : "",
+    sub: x.kind === "stat" ? (x.sub ?? "") : "",
+    bars: x.kind === "bars" ? x.bars : [],
+    money: x.kind === "bars" ? x.money : false,
+    ghosts: x.kind === "bars" ? Boolean(x.ghosts) : false,
+    word: x.kind === "trend" ? x.word : "",
+    direction: x.kind === "trend" ? x.direction : "flat",
+    tag: x.kind === "trend" ? (x.tag ?? "") : "",
+    tag_at: x.kind === "trend" ? (x.tagAt ?? -1) : -1,
+    nodes: x.kind === "flow" ? x.nodes : [],
+    done_at: x.kind === "flow" ? (x.doneAt ?? -1) : -1,
   }));
 
 const rawShots = (shots: CreatorShot[]) => shots.map((s) => ({ at: s.at, close: s.close, whip: Boolean(s.whip) }));
-const rawCaptions = (captions: TwoTierCaption[] | undefined) => (captions ?? []).map((x) => ({ from: x.from, to: x.to, split: x.split ?? null, whip: Boolean(x.whip) }));
+const rawCaptions = (captions: TwoTierCaption[] | undefined) => (captions ?? []).map((x) => ({ from: x.from, to: x.to, split: x.split ?? -1, whip: Boolean(x.whip) }));
 
 /** A plan as Claude writes it, for a revision. */
 function asRaw(plan: CreatorPlan): object {
@@ -800,7 +807,7 @@ function asRaw(plan: CreatorPlan): object {
     captions: rawCaptions(p.captions).map(({ whip: _w, ...x }) => (void _w, x)),
     punches: p.punches,
     slides: rawSlides(p.slides),
-    pill: p.pill ?? null,
+    pill: p.pill ?? { text: "", at: -1 },
   };
 }
 
@@ -810,7 +817,7 @@ const ABOUT_TITLE = /\b(title|banner|headline)\b/i;
 export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan, currentTitle: string | null, note: string): Promise<CreatorResult> {
   const content = [
     contextText(c, { mode: "none" }),
-    `Current title: ${currentTitle ? `"${currentTitle}"` : "none"}. Return it unchanged in title unless the note is about the title (then the new title, or null to take it off).`,
+    `Current title: ${currentTitle ? `"${currentTitle}"` : "none"}. Return it unchanged in title unless the note is about the title (then the new title, or "" to take it off).`,
     `Current plan (JSON):\n${JSON.stringify(asRaw(current))}`,
     `The user's requested change: ${note}`,
     "Return the complete plan with only that change made. Keep every time you weren't asked to change.",
