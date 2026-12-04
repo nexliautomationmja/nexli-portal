@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { StudioView } from "@/lib/creative-studio/studios";
-import { AVATAR_MAX_PHOTOS, KLING_EXTRA_PHOTOS, SAMPLE_MAX, TRIAL_CREDITS, type AvatarView } from "@/lib/creative-studio/avatar-shared";
+import { AVATAR_MAX_PHOTOS, KLING_EXTRA_PHOTOS, SAMPLE_MAX, SEATED_TRIAL_CREDITS, TRIAL_CREDITS, type AvatarView } from "@/lib/creative-studio/avatar-shared";
 import { CTA_CLASSES, SYNE } from "@/components/launch-pad";
 import { Button, FIELD, Segmented, Sheet } from "@/components/rainmaker";
 import { AssistantCard, Chip, ErrorStrip, SP, StudioCanvas, StudioTabs, SvgIcon, ThinkingCard } from "@/components/creative-studio/canvas";
@@ -1217,8 +1217,9 @@ function TrialRow({ a, busy, dirty, onRun, onSave }: { a: AvatarView; busy: stri
   const isSeated = Boolean(a.seatedPhotoId && a.seatedPhotoId === a.trialPhotoId);
   const isSelfie = !isSeated && Boolean(a.read?.selfie && a.read.selfie === a.trialPhotoId);
   const sent = t && t.status !== "draft" && t.status !== "scripted";
+  const credits = isSeated ? SEATED_TRIAL_CREDITS : TRIAL_CREDITS;
   const go = (fresh: boolean) => {
-    if (!confirm(`${fresh ? "Make a new trial video" : "Make the trial video"} of ${a.name} on Kling? About ${TRIAL_CREDITS} Kling credits.`)) return;
+    if (!confirm(`${fresh ? "Make a new trial video" : "Make the trial video"} of ${a.name} on Kling? About ${credits} Kling credits.`)) return;
     void onRun("trial", async () => {
       if (dirty) await onSave();
       await call(`${API}/${a.id}/trial`, "POST", { step: "write", fresh });
@@ -1277,14 +1278,16 @@ function TrialRow({ a, busy, dirty, onRun, onSave }: { a: AvatarView; busy: stri
         </div>
       ) : (
         <p className="mt-2 text-xs text-neutral-400">
-          {a.name} introducing {a.pronoun === "he" ? "himself" : "herself"} on camera — auto-cut, captions and download on its page.
+          {isSeated
+            ? `${a.name} seated, telling a firm owner what these ads are — what their prospects will see, fully scripted and done for them, no recording or influencer work. About 20–30 seconds.`
+            : `${a.name} introducing ${a.pronoun === "he" ? "himself" : "herself"} on camera — auto-cut, captions and download on its page.`}
         </p>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button size="sm" variant={t ? "ghost" : "secondary"} busy={busy === "trial"} disabled={Boolean(busy)} onClick={() => go(Boolean(sent))}>
           {busy === "trial" ? "Making the trial video…" : !t ? "Make the trial video" : sent ? "Make the trial video again" : "Send it to Kling"}
         </Button>
-        <span className="text-[11px] text-neutral-500">About {TRIAL_CREDITS} Kling credits.</span>
+        <span className="text-[11px] text-neutral-500">About {credits} Kling credits.</span>
       </div>
     </div>
   );

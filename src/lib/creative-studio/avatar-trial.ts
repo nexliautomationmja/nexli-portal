@@ -31,17 +31,43 @@ export function trialLine(row: Pick<AvatarRow, "name" | "avatarRead">): string {
   return intro || `Hey, I'm ${name} — and I help firms like yours stand out.`;
 }
 
+/**
+ * A seated trial (Dec 4 2026, Marcel: "a little bit longer … it'll give them
+ * a little bit more context"): the avatar tells a firm owner what these ads
+ * are — what their prospects will see, fully scripted and done for them, no
+ * recording or influencer work — in its own words, about 20–30 seconds.
+ */
+export function seatedPitch(row: Pick<AvatarRow, "name" | "pronoun" | "avatarRead">): string {
+  const he = row.pronoun === "he";
+  const personality = row.avatarRead?.personality?.trim();
+  return [
+    `A short video where ${row.name}, an AI avatar presenter, sits in the chair and talks straight to the camera — to the owner of a C-P-A firm — about the ads ${he ? "he" : "she"} will star in for their firm. About 20–30 seconds in all: 3–5 clips, all to camera, a sentence or two each, in a still, locked-off seated shot.`,
+    "What it says, in natural spoken words (along these lines, not word for word):",
+    [
+      `1. A quick hello: "Hey, I'm ${row.name}."`,
+      "2. These are the kind of ads your prospects will see — people who are in real need of tax planning or C-F-O services.",
+      "3. They're fully scripted and done for you.",
+      "4. You don't have to record anything, become a YouTube or Instagram influencer, or hop on camera like other agencies ask you to.",
+      "5. These AI avatar ads are done for you.",
+    ].join("\n"),
+    "Warm, confident and conversational. No results, numbers, guarantees or claims about what the ads will earn, and no other offer or call to action.",
+    personality ? `The delivery carries ${he ? "his" : "her"} personality: ${personality}.` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** What the script writer is told: the line word for word, at most two clips, to camera, in their personality. */
 export function trialDirection(row: Pick<AvatarRow, "name" | "pronoun" | "avatarRead">, selfie = false, seated = false): string {
+  // From the seated photo: the longer pitch about the ads (not the one-line intro).
+  if (seated) return seatedPitch(row);
   const he = row.pronoun === "he";
   const personality = row.avatarRead?.personality?.trim();
   return [
     `A short trial video that introduces ${row.name}, a new on-camera presenter, so firms can see and hear ${he ? "him" : "her"}.`,
-    seated
-      ? `${row.name} sits in the chair, facing the camera (a still, locked-off seated shot), talks straight to the camera and says exactly this, word for word:`
-      : selfie
+    selfie
         ? `The frame is a selfie: ${row.name} holds the phone and talks straight into it (a handheld selfie shot), and says exactly this, word for word:`
-        : `${row.name} talks straight to the camera in this one frame and says exactly this, word for word:`,
+      : `${row.name} talks straight to the camera in this one frame and says exactly this, word for word:`,
     `"${trialLine(row)}"`,
     "Use at most two clips (split the line at a natural pause only if it's too long for one clip), both to camera. No other lines, no offer, no call to action.",
     personality ? `The delivery carries ${he ? "his" : "her"} personality: ${personality}.` : null,
@@ -62,7 +88,7 @@ async function trialProject(ownerId: string, actorId: string, row: AvatarRow, fr
       ownerId,
       createdBy: actorId,
       studioId: row.studioId,
-      title: `${row.name} · trial video`,
+      title: seated ? `${row.name} · seated video` : `${row.name} · trial video`,
       format: "ad_9x16",
       rig: selfie ? "solo_selfie" : "solo_locked",
       brief: { ...EMPTY_BRIEF, direction: trialDirection(row, selfie, seated) },
@@ -94,7 +120,7 @@ export async function writeTrial(ownerId: string, actorId: string, row: AvatarRo
   if (project.brief?.direction !== direction || JSON.stringify(project.presenter) !== JSON.stringify(presenterInfo(row))) {
     [project] = await db
       .update(creativeProjects)
-      .set({ brief: { ...project.brief, direction }, presenter: presenterInfo(row), title: `${row.name} · trial video`, updatedAt: new Date() })
+      .set({ brief: { ...project.brief, direction }, presenter: presenterInfo(row), title: seated ? `${row.name} · seated video` : `${row.name} · trial video`, updatedAt: new Date() })
       .where(eq(creativeProjects.id, project.id))
       .returning();
   }
@@ -105,7 +131,11 @@ export async function writeTrial(ownerId: string, actorId: string, row: AvatarRo
     if (frames.length) await removeOldFrames(project.id, frames.map((f) => f.id));
   }
   const result = await generateScript(await scriptInputFor(project, "write"));
-  await replaceScript(project, { frameSpec: result.frame, notes: result.notes, clips: result.clips, rig: result.rig, title: `${row.name} · trial video` }, "Replaced by a new script");
+  await replaceScript(
+    project,
+    { frameSpec: result.frame, notes: result.notes, clips: result.clips, rig: result.rig, title: seated ? `${row.name} · seated video` : `${row.name} · trial video` },
+    "Replaced by a new script"
+  );
   const [written] = await db.select().from(creativeProjects).where(eq(creativeProjects.id, project.id)).limit(1);
   return written;
 }

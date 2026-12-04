@@ -108,6 +108,8 @@ export interface AvatarView {
 
 /** About what the trial video costs on Kling (8–12 seconds at 12 credits a second). */
 export const TRIAL_CREDITS = "100–150";
+/** The seated video, a longer pitch (about 20–30 seconds). */
+export const SEATED_TRIAL_CREDITS = "250–400";
 
 /** The main photo first, then the Kling picks — what Kling's Element is built from. */
 export function klingPhotosOf(a: Pick<AvatarView, "mainPhotoId" | "klingPhotoIds" | "photos">): string[] {
