@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Freeze, interpolate, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Freeze, interpolate, OffthreadVideo, Sequence, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { MediaCue, MediaTrack } from "../types";
 import { FB_SAFE_TOP } from "../theme";
 import { windowRect } from "../media-box";
@@ -17,6 +17,10 @@ import { intoBand, useStage } from "../stage";
  * In split and corner the presenter is a muted copy of the cut at the same
  * moment. Rigs draw this right after the plate, so captions and text
  * overlays stay on top.
+ *
+ * look="creator" (the new way's rigs only): a window springs up with a
+ * frosted edge instead of the white frame, and a full-screen clip settles
+ * in from a slight zoom. Absence = exactly as before.
  */
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -49,7 +53,38 @@ const PresenterCopy: React.FC<{ src: string; startFrame: number; style: React.CS
   <OffthreadVideo src={src} muted trimBefore={startFrame} style={style} />
 );
 
-const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: boolean; total: number }> = ({ cue, src, plateSrc, vertical, total }) => {
+export type MediaLook = "creator";
+
+/** The new way's window: springs up (a touch of tilt), glass edge, and sinks away at the end. */
+const CreatorWindow: React.FC<{ cue: MediaCue; src: string; total: number; rect: { left: number; top: number; width: number; height: number } }> = ({ cue, src, total, rect }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const up = spring({ frame, fps, config: { damping: 13, stiffness: 170, mass: 0.8 } });
+  const out = Math.max(1, Math.round(0.22 * fps));
+  const leave = total > out * 2 ? interpolate(frame, [total - out, total], [0, 1], clamp) : 0;
+  const scale = (0.55 + 0.45 * up) * (1 - 0.12 * leave);
+  const radius = Math.round(rect.width * 0.1);
+  return (
+    <AbsoluteFill style={{ opacity: Math.min(1, frame / Math.max(1, Math.round(0.08 * fps))) * (1 - leave) }}>
+      <div
+        style={{
+          position: "absolute",
+          ...rect,
+          borderRadius: radius,
+          overflow: "hidden",
+          background: "#000",
+          boxShadow: "0 34px 90px rgba(0,0,0,0.55), 0 0 0 1.5px rgba(255,255,255,0.4)",
+          transform: `translateY(${Math.round((1 - up) * 70 + leave * 30)}px) rotate(${((1 - up) * -5).toFixed(2)}deg) scale(${scale.toFixed(4)})`,
+        }}
+      >
+        <ClipVideo src={src} cue={cue} fps={fps} total={total} style={{ ...COVER, objectFit: cue.fit === "fit" ? "contain" : "cover" }} />
+        <div style={{ position: "absolute", inset: 0, borderRadius: radius, boxShadow: "inset 0 0 0 3px rgba(255,255,255,0.28), inset 0 2px 0 rgba(255,255,255,0.55)" }} />
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: boolean; total: number; look?: MediaLook }> = ({ cue, src, plateSrc, vertical, total, look }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const stage = useStage();
@@ -64,6 +99,7 @@ const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: bo
   if (cue.layout === "window") {
     // The presenter stays the main picture; the clip plays in a 9:16 frame on top, popping in slightly.
     const r = intoBand(windowRect(cue.box, vertical, width, height), stage);
+    if (look === "creator") return <CreatorWindow cue={cue} src={src} total={total} rect={r} />;
     const pop = total > ease * 2 ? interpolate(frame, [0, ease * 2], [0.92, 1], clamp) : 1;
     const radius = Math.round(r.width * 0.07);
     return (
@@ -115,8 +151,10 @@ const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: bo
           return { left: width - 40 - w, top: vertical ? FB_SAFE_TOP + 24 : 40, width: w, height: h };
         })()
       : null;
+  // The new way: a full-screen clip settles in from a slight zoom.
+  const settle = look === "creator" && !bubble ? interpolate(frame, [0, Math.round(0.5 * fps)], [1.08, 1], { ...clamp, easing: (t) => 1 - Math.pow(1 - t, 3) }) : 1;
   return (
-    <AbsoluteFill style={{ opacity, background: "#000" }}>
+    <AbsoluteFill style={{ opacity, background: "#000", ...(settle !== 1 ? { transform: `scale(${settle.toFixed(4)})` } : {}) }}>
       {stage.feed ? (
         // A feed version: the clip fills the 4:5 window (more of a wide clip shows than in the 9:16's crop).
         <div style={{ position: "absolute", left: 0, top: bandTop, width, height: band, overflow: "hidden" }}>
@@ -144,7 +182,7 @@ const Cue: React.FC<{ cue: MediaCue; src: string; plateSrc: string; vertical: bo
   );
 };
 
-export const MediaLayer: React.FC<{ media: MediaTrack; plateSrc: string; vertical: boolean }> = ({ media, plateSrc, vertical }) => {
+export const MediaLayer: React.FC<{ media: MediaTrack; plateSrc: string; vertical: boolean; look?: MediaLook }> = ({ media, plateSrc, vertical, look }) => {
   const { fps, durationInFrames } = useVideoConfig();
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
@@ -156,7 +194,7 @@ export const MediaLayer: React.FC<{ media: MediaTrack; plateSrc: string; vertica
         if (total <= 0) return null;
         return (
           <Sequence key={i} from={from} durationInFrames={total} premountFor={fps}>
-            <Cue cue={cue} src={clip.src} plateSrc={plateSrc} vertical={vertical} total={total} />
+            <Cue cue={cue} src={clip.src} plateSrc={plateSrc} vertical={vertical} total={total} {...(look ? { look } : {})} />
           </Sequence>
         );
       })}

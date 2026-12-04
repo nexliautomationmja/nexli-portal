@@ -715,7 +715,12 @@ export interface EditPropsStored {
 
 /** Clips on screen in an edit: the clips (by asset) and their cues, as MediaTrack minus the signed URLs. */
 export interface StoredMedia {
-  clips: { mediaId: string; aspect: number }[];
+  /**
+   * `avatar` = an AI avatar's video popping up where Daniela mentions AI
+   * avatars (avatar-broll.ts): mediaId is that video's final cut, not a clip
+   * of this project. Absent = an uploaded clip or stock B-roll, as before.
+   */
+  clips: { mediaId: string; aspect: number; avatar?: string }[];
   cues: import("@/remotion/types").MediaCue[];
 }
 

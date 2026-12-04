@@ -11,6 +11,7 @@ import { isCreatorStyle } from "@/lib/creative-studio/edit-styles";
 import { applySwaps } from "@/lib/creative-studio/words";
 import { captionWords, editContext, finalCutFor, latestEdit } from "@/lib/creative-studio/edit-service";
 import { firmBrief, studioById } from "@/lib/creative-studio/studios";
+import { clearOfCta, ctaStartOf, onscreenOf } from "@/lib/creative-studio/avatar-broll-plan";
 
 export const maxDuration = 300;
 
@@ -53,7 +54,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           lines: scriptLines,
           direction: project.brief?.direction ?? "",
           firm,
-          ...(edit.props.media?.cues.length ? { onscreen: edit.props.media.cues.map((c) => ({ start: c.start, end: c.end })) } : {}),
+          ...(edit.props.media?.cues.length ? { onscreen: onscreenOf(edit.props.media) } : {}),
           ...(edit.props.instruction ? { instruction: edit.props.instruction } : {}),
         },
         edit.props.creator,
@@ -90,6 +91,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
             ...(asked === null ? {} : { captions: asked }),
           },
           creator: result.plan,
+          // An AI avatar popping up under the (moved) call to action comes off.
+          ...(edit.props.media ? { media: clearOfCta(edit.props.media, ctaStartOf(result.plan)) } : {}),
         },
         notes: `${result.notes}${fixed}`.trim() || null,
         note,

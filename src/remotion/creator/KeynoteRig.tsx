@@ -8,7 +8,7 @@ import { compact } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
 import { autoTwoTier } from "./plan";
-import { CARD_Y, clamp, easeOut, INTER, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
+import { CARD_Y, clamp, easeOut, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
 import { BUTTON_TAP_DELAY, Cursor, TwoTierCaptions } from "./CinematicRig";
 
 /**
@@ -41,11 +41,11 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
   // The Cinematic captions: the plan's, or (edits made before Keynote had them) made from the words.
   const captions = useMemo(() => plan.captions ?? autoTwoTier(words, shown, blocked), [plan.captions, words, shown, blocked]);
   const titled = Boolean(overlays.title);
-  const sfx = useMemo(() => keynoteSfx(plan), [plan]);
+  const sfx = useMemo(() => [...keynoteSfx(plan), ...mediaSfx(media)], [plan, media]);
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade="contrast(1.04) saturate(1.03)" cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical />}
+      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical look="creator" />}
       {overlays.captions !== false && <TwoTierCaptions captions={captions} cards={[]} words={words} shown={shown} durationS={durationS} hideDuring={blocked} />}
       {plan.slides.map((s, i) => (
         <Slide key={i} slide={s} titled={titled} />

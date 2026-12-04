@@ -255,10 +255,16 @@ export async function projectDetail(project: Project) {
   });
   // A YouTube chapter's stock B-roll shots (youtube-studio/broll.ts), for the edit's preview.
   const broll = extras.filter((a) => a.kind === "broll" && a.status === "ready" && a.storagePath);
+  // AI avatars popping up in Daniela's new-way edits (avatar-broll.ts): their videos' cuts, for the preview.
+  const avatarIds = [...new Set(edits.flatMap((e) => (e.props?.media?.clips ?? []).filter((c) => c.avatar).map((c) => c.mediaId)))];
+  const avatarCuts = avatarIds.length
+    ? await db.select().from(creativeAssets).where(and(inArray(creativeAssets.id, avatarIds), eq(creativeAssets.kind, "final_cut")))
+    : [];
   const signed = await signPaths(
     [
       ...mediaFiles,
       ...broll.map((a) => a.storagePath),
+      ...avatarCuts.map((a) => a.storagePath),
       ...[...frames, ...videos, ...options, ...finalCuts, ...cutAssets, ...extras.filter((a) => a.kind === "render" || a.kind === "feed_render")].map((a) => a.storagePath),
       ...(source ? [source.storagePath, sourceMeta.proxyPath, ...(sourceMeta.stills ?? []).map((st) => st.path)] : []),
     ],
@@ -464,6 +470,8 @@ export async function projectDetail(project: Project) {
       const m = (a.metadata ?? {}) as { start?: number; end?: number; query?: string; credit?: string };
       return { id: a.id, proxyUrl: url(a.storagePath), start: m.start ?? 0, end: m.end ?? 0, query: m.query ?? "", credit: m.credit ?? "" };
     }),
+    /** The AI avatars' videos that pop up in this video's edits (played by the preview like clips on screen). */
+    avatarBroll: avatarCuts.map((a) => ({ id: a.id, proxyUrl: url(a.storagePath) })),
     adCopies: extras
       .filter((a) => a.kind === "ad_copy")
       .map((a) => ({ id: a.id, ...normalizeCopy(a.metadata), createdAt: a.createdAt.toISOString() })),

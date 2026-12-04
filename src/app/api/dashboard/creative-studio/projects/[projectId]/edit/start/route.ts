@@ -8,6 +8,8 @@ import { claudeError } from "@/lib/creative-studio/script";
 import { proposeLayout } from "@/lib/creative-studio/edit";
 import { isCreatorStyle, isEditStyle } from "@/lib/creative-studio/edit-styles";
 import { proposeCreatorPlan, titleAskOf, withDisplay } from "@/lib/creative-studio/creator-edit";
+import { withAvatarBroll } from "@/lib/creative-studio/avatar-broll";
+import { clearOfCta, ctaStartOf, onscreenOf } from "@/lib/creative-studio/avatar-broll-plan";
 import { captionWords, durationOf, editContext, finalCutFor, latestEdit, ownFit, reactionTrack, mediaTrack } from "@/lib/creative-studio/edit-service";
 import { ownEditBasis, rememberLength } from "@/lib/creative-studio/own-cut-service";
 import { sameCut as sameOwnCut } from "@/lib/creative-studio/own-cut";
@@ -119,6 +121,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const titleAsk = body?.title !== undefined ? titleAskOf(body.title) : before ? ({ mode: "text", text: before.text } as const) : ({ mode: "none" } as const);
       // The captions read the way the script writes them ("You're flatlining,").
       const shown = withDisplay(words, lines.map((l) => l.line));
+      // Daniela's own video: an AI avatar pops up wherever she mentions AI avatars (avatar-broll.ts).
+      const avatars = await withAvatarBroll(project, shown, durationS, onscreen.media, keep?.media);
       const planned = await proposeCreatorPlan(
         {
           style,
@@ -127,11 +131,13 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           lines,
           direction: project.brief?.direction ?? "",
           firm,
-          ...(onscreen.media?.cues.length ? { onscreen: onscreen.media.cues.map((c) => ({ start: c.start, end: c.end })) } : {}),
+          ...(avatars.media?.cues.length ? { onscreen: onscreenOf(avatars.media) } : {}),
           ...(instruction ? { instruction } : {}),
         },
         titleAsk
       );
+      // The closing call to action wins over an avatar popping up under it.
+      const media = clearOfCta(avatars.media, ctaStartOf(planned.plan));
       const title = planned.title
         ? {
             text: planned.title,
@@ -160,11 +166,11 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           },
           creator: planned.plan,
           ...(instruction ? { instruction } : {}),
-          ...(onscreen.media ? { media: onscreen.media } : {}),
+          ...(media ? { media } : {}),
           ...((sameCut && prev.props.format === project.format ? prev.props.fit : ownFit(project, finalCut)) ? { fit: "contain" as const } : {}),
           ...(own?.cut ? { cut: own.cut } : {}),
         },
-        notes: `${planned.notes}${unalignedNote}${onscreen.note}`.trim() || null,
+        notes: `${planned.notes}${unalignedNote}${onscreen.note}${avatars.noteFor(media)}`.trim() || null,
         note: instruction || null,
       });
       return NextResponse.json(await projectDetail(project));

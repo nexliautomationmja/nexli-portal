@@ -7,7 +7,7 @@ import type { MixPlan } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { Card, cinematicSfx, CLOSE, GRADE, TwoTierCaptions } from "./CinematicRig";
 import { keynoteSfx, Slide } from "./KeynoteRig";
-import { Grain, shownWords, SfxTrack, type SfxCue } from "./shared";
+import { Grain, mediaSfx, shownWords, SfxTrack, type SfxCue } from "./shared";
 
 /**
  * The new way, "Mix" (Dec 4 2026; Marcel picked it from a draft): Cinematic's
@@ -28,12 +28,12 @@ export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, duratio
       // The slides arrive on a whoosh here (the camera's whips), not Keynote's soft swoosh.
       c.src === "swoosh-soft" ? { ...c, src: "whoosh" as const, volume: 0.26 } : c
     );
-    return [...cinematicSfx({ shots: plan.shots, captions: plan.captions, cards: plan.cards }), ...slideSounds];
-  }, [plan]);
+    return [...cinematicSfx({ shots: plan.shots, captions: plan.captions, cards: plan.cards }), ...slideSounds, ...mediaSfx(media)];
+  }, [plan, media]);
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical />}
+      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical look="creator" />}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse 85% 70% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%)" }} />
       <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
       <Grain opacity={0.06} />

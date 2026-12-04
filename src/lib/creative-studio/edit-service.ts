@@ -230,7 +230,8 @@ async function signedMedia(stored: StoredMedia, seconds: number): Promise<MediaT
   const assets = await Promise.all(
     stored.clips.map(async (c) => (await db.select().from(creativeAssets).where(eq(creativeAssets.id, c.mediaId)).limit(1))[0] ?? null)
   );
-  const paths = assets.map((a) => (a ? sourceMeta(a).proxyPath ?? null : null));
+  // An avatar's video (avatar-broll.ts) plays its approved cut as it is.
+  const paths = assets.map((a, i) => (a ? sourceMeta(a).proxyPath ?? (stored.clips[i].avatar ? a.storagePath : null) : null));
   const signed = await signPaths(paths, seconds);
   return {
     clips: stored.clips.map((c, i) => ({ src: (paths[i] && signed.get(paths[i]!)) || "", aspect: c.aspect })),

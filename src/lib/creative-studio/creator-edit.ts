@@ -40,8 +40,12 @@ export interface CreatorContext {
   direction: string;
   /** A client studio's firm brief (studios.ts firmBrief); empty for Nexli. */
   firm?: string;
-  /** Clips on screen (uploaded clips or B-roll): when they cover the frame. */
-  onscreen?: { start: number; end: number }[];
+  /**
+   * Clips on screen (uploaded clips or B-roll): when they show. avatar = an AI
+   * avatar popping up (avatar-broll.ts): the closing calendar may still start
+   * over it (the pop-up comes off).
+   */
+  onscreen?: { start: number; end: number; avatar?: true }[];
   /** Anything the user asked for when starting it. */
   instruction?: string;
 }
@@ -433,7 +437,7 @@ function contextText(c: CreatorContext, title: TitleAsk): string {
     `Script:\n${lines || "(no script — use the words)"}`,
     `Words (start time, as the script writes them):\n${words}`,
     c.onscreen?.length
-      ? `Uploaded clips cover the frame at these times (no cards or slides there; she keeps talking): ${c.onscreen.map((o) => `${t2(o.start)}–${t2(o.end)}s`).join(", ")}`
+      ? `Clips show on screen at these times (no cards or slides there; she keeps talking): ${c.onscreen.map((o) => `${t2(o.start)}–${t2(o.end)}s`).join(", ")}`
       : "",
     c.instruction ? `What the user asked for, in their words:\n${c.instruction}` : "",
     titleText,
@@ -534,7 +538,7 @@ function cleanCards(raw: RawCard[] | null | undefined, c: CreatorContext, said: 
   for (const k of raw ?? []) {
     const start = T(k.start);
     const end = k.kind === "calendar" ? D : T(k.end);
-    if (start < 1 || end - start < 1 || overlaps({ start, end }, cue)) continue;
+    if (start < 1 || end - start < 1 || overlaps({ start, end }, k.kind === "calendar" ? cue.filter((o) => !o.avatar) : cue)) continue;
     const inside = (t: unknown) => T(t) >= start && T(t) <= end;
     if (k.kind === "people") {
       let at = (k.people_at ?? []).map(T).filter((t) => t >= start && t < end).sort((a, b) => a - b).slice(0, 6);

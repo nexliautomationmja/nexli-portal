@@ -7,7 +7,7 @@ import type { CalendarCard, CheckCard, CinematicCard, CinematicPlan, CounterCard
 import { full } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
-import { CAPTION_Y, CARD_Y, clamp, easeOut, Grain, HBlurDefs, INTER, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
+import { CAPTION_Y, CARD_Y, clamp, easeOut, Grain, HBlurDefs, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
 
 /**
  * The new way, "Cinematic" (Dec 4 2026): dark and warm, everything over the
@@ -31,11 +31,11 @@ export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, d
   );
   const shown = useMemo(() => shownWords(words), [words]);
   const captionsOn = overlays.captions !== false;
-  const sfx = useMemo(() => cinematicSfx(plan), [plan]);
+  const sfx = useMemo(() => [...cinematicSfx(plan), ...mediaSfx(media)], [plan, media]);
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical />}
+      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical look="creator" />}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse 85% 70% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%)" }} />
       <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
       <Grain opacity={0.06} />

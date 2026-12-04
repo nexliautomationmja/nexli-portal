@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Audio, interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { loadFont as loadInterTight } from "@remotion/google-fonts/InterTight";
 import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
-import type { CaptionWord } from "../types";
+import type { CaptionWord, MediaTrack } from "../types";
 import { displayWord } from "../components/Captions";
 
 /** The new way's type: Inter Tight for headlines and captions, Inter for labels. */
@@ -43,6 +43,22 @@ export interface SfxCue {
   at: number;
   src: SfxName;
   volume: number;
+}
+
+/**
+ * Clips on screen (uploaded clips, an AI avatar popping up where she
+ * mentions them): a soft swoosh and a pop as a window springs up, a whoosh as
+ * a full-screen clip cuts in.
+ */
+export function mediaSfx(media: MediaTrack | undefined): SfxCue[] {
+  return (media?.cues ?? []).flatMap((c): SfxCue[] =>
+    c.layout === "window"
+      ? [
+          { at: Math.max(0, c.start - 0.04), src: "swoosh-soft", volume: 0.2 },
+          { at: c.start + 0.1, src: "pop", volume: 0.2 },
+        ]
+      : [{ at: Math.max(0, c.start - 0.1), src: "whoosh", volume: 0.24 }]
+  );
 }
 
 /** How long each sound plays (seconds): its Sequence — and the audio tag it holds — lasts just that long. */

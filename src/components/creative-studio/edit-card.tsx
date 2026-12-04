@@ -324,7 +324,11 @@ export function EditCard({
   // A reaction video: the corner video plays the light copy of the video she reacts to.
   const sourceUrl = detail.reaction?.source?.proxyUrl ?? null;
   // Clips on screen: each plays its light copy (a YouTube chapter's stock B-roll the same way).
-  const mediaItems = useMemo(() => [...(detail.media?.items ?? []), ...(detail.broll ?? [])], [detail.media?.items, detail.broll]);
+  // …and the AI avatars that pop up where Daniela mentions them.
+  const mediaItems = useMemo(
+    () => [...(detail.media?.items ?? []), ...(detail.broll ?? []), ...(detail.avatarBroll ?? [])],
+    [detail.media?.items, detail.broll, detail.avatarBroll]
+  );
   const props: EditProps | null = useMemo(() => {
     if (!latest?.props) return null;
     const cut = finalCuts.find((f) => f.id === latest.finalCutId);
@@ -1628,7 +1632,9 @@ export function EditCard({
                   <div key={i} className={`rounded-lg border px-2.5 py-1.5 ${cueDraft?.index === i ? "border-cyan-400/40 bg-cyan-500/[0.04]" : "border-white/5 bg-white/[0.02]"}`}>
                   <div className="flex flex-wrap items-center gap-2">
                     <button type="button" onClick={() => jump(c.start + 0.3)} className="min-h-8 flex-1 text-left text-xs text-neutral-200 hover:text-white">
-                      <span className="mr-2 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200">Clip {c.clip + 1}</span>
+                      <span className="mr-2 rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-200">
+                        {latest.props!.media!.clips[c.clip]?.avatar ? `AI avatar · ${latest.props!.media!.clips[c.clip].avatar}` : `Clip ${c.clip + 1}`}
+                      </span>
                       <span className="text-neutral-400" style={NUM_FONT}>
                         {c.start.toFixed(1)}–{c.end.toFixed(1)}s
                       </span>
