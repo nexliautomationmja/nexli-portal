@@ -135,6 +135,8 @@ export interface AvatarPhotoTask {
   /** Its first question was answered automatically. */
   answered: boolean;
   at: string;
+  /** What Manus is making: 3 more angles (absent, every task before Dec 4 2026) or the seated photo (avatar-seat.ts). */
+  purpose?: "angles" | "seat";
 }
 
 /** What Claude saw in an avatar's photos (besides what's stored in its own columns). */
@@ -151,6 +153,12 @@ export interface AvatarRead {
   intro?: string;
   /** The selfie-style photo the trial video starts from (asset id; null = none, the main photo is used). */
   selfie?: string | null;
+  /**
+   * The seated photo (Dec 4 2026, avatar-seat.ts): sitting in a chair facing the
+   * camera like Daniela's seated ads — made by Manus or uploaded. A trial video
+   * from it is shot seated, not as a selfie.
+   */
+  seated?: string | null;
   at: string;
 }
 

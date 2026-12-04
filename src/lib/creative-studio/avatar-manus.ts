@@ -8,6 +8,7 @@ import { AVATAR_MAX_PHOTOS, KLING_EXTRA_PHOTOS } from "@/lib/creative-studio/ava
 import { writeStorage } from "@/lib/creative-studio/frames";
 import { checkFrameTask, replyToTask, startManusTask } from "@/lib/creative-studio/manus";
 import { signPaths } from "@/lib/creative-studio/storage";
+import { pollSeatPhoto } from "@/lib/creative-studio/avatar-seat";
 
 /**
  * More photos of an avatar from Manus — for a zip with too few angles
@@ -56,13 +57,15 @@ export async function startMorePhotos(row: AvatarRow): Promise<void> {
     title: `Creative Studio · ${row.name || "avatar"} · more photos`,
     hideInTaskList: true,
   });
-  await setTask(row.id, { taskId: task.taskId, taskUrl: task.taskUrl, status: "running", waiting: null, error: null, answered: false, at: new Date().toISOString() });
+  await setTask(row.id, { taskId: task.taskId, taskUrl: task.taskUrl, status: "running", waiting: null, error: null, answered: false, at: new Date().toISOString(), purpose: "angles" });
 }
 
 /** Check Manus; when it's done, the new photos join the avatar's. */
 export async function pollMorePhotos(row: AvatarRow): Promise<void> {
   const t = row.photoTask;
   if (!t || t.status === "failed") return;
+  // The seated photo uses the same task slot and poller (avatar-seat.ts).
+  if (t.purpose === "seat") return pollSeatPhoto(row);
   const { state } = await checkFrameTask(t.taskId);
   if (state.state === "running") {
     if (t.status !== "running") await setTask(row.id, { ...t, status: "running", waiting: null });

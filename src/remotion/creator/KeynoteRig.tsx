@@ -8,8 +8,8 @@ import { compact } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
 import { autoTwoTier } from "./plan";
-import { CAPTION_Y, clamp, easeOut, INTER, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
-import { TwoTierCaptions } from "./CinematicRig";
+import { CARD_Y, clamp, easeOut, INTER, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
+import { BUTTON_TAP_DELAY, Cursor, TwoTierCaptions } from "./CinematicRig";
 
 /**
  * The new way, "Keynote" (Dec 4 2026): the presenter stays clean — the same
@@ -18,9 +18,9 @@ import { TwoTierCaptions } from "./CinematicRig";
  * draft), one angle with hard punch-ins on the words
  * that matter — and the numbers and ideas worth seeing cut away to bright
  * full-screen slides: a white sheet tilted in 3D that drifts while it's up,
- * huge type, charts that build as she says each figure. A black label pill
- * closes it over the presenter. The Instagram-style title sits on top when
- * the edit has one (the slides' content moves down to make room).
+ * huge type, charts that build as she says each figure. The Instagram-style title sits on top when
+ * the edit has one (the slides' content moves down to make room). It closes
+ * on Cinematic's white CTA button, tapped by a cursor.
  */
 
 const PUNCH = 1.16;
@@ -298,37 +298,66 @@ const Flow: React.FC<{ slide: FlowSlide }> = ({ slide }) => {
   );
 };
 
+/**
+ * The closing CTA: the same white button as Cinematic's (Dec 4 2026, Marcel:
+ * "look like how it does in the cinematic … not like the black version") —
+ * it pops in over her, a cursor glides in and taps it.
+ */
 const ClosingPill: React.FC<{ text: string; at: number }> = ({ text, at }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
   if (t < at) return null;
-  const s = spring({ frame: frame - Math.round(at * fps), fps, config: { damping: 12, stiffness: 180, mass: 0.7 } });
+  const s = spring({ frame: frame - Math.round(at * fps), fps, config: { damping: 15, stiffness: 160, mass: 0.7 } });
   const bob = Math.sin(t * Math.PI * 2 * 1.3) * 7;
+  const tap = at + BUTTON_TAP_DELAY;
+  const glide = ramp(t, at + 0.15, tap - 0.1);
+  const cx = 900 + (540 + 120 - 900) * glide;
+  const cy = 1420 + (CARD_Y + 20 - 1420) * glide;
+  const press = interpolate(t, [tap - 0.06, tap, tap + 0.1], [0, 1, 0], clamp);
+  const pressed = interpolate(t, [tap - 0.05, tap, tap + 0.14], [1, 0.95, 1], clamp);
+  const cursorIn = ramp(t, at + 0.1, at + 0.35) * (1 - ramp(t, tap + 0.5, tap + 0.8));
   return (
     <AbsoluteFill style={{ pointerEvents: "none" }}>
-      <div style={{ position: "absolute", left: 0, right: 0, top: CAPTION_Y, display: "flex", justifyContent: "center", transform: `translateY(-50%) scale(${0.6 + 0.4 * s})`, opacity: Math.min(1, s * 1.6) }}>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: CARD_Y,
+          display: "flex",
+          justifyContent: "center",
+          transform: `translateY(-50%) scale(${(0.7 + 0.3 * s) * pressed})`,
+          opacity: Math.min(1, s * 1.5),
+          filter: s < 0.95 ? `blur(${((1 - s) * 14).toFixed(2)}px)` : undefined,
+        }}
+      >
         <div
           style={{
             display: "flex",
             alignItems: "center",
             gap: 18,
-            padding: "26px 50px",
+            padding: "30px 56px",
             borderRadius: 999,
-            background: INK,
-            color: "#fff",
+            background: "#fff",
+            boxShadow: "0 24px 70px rgba(0,0,0,0.45)",
             fontFamily: TIGHT,
             fontWeight: 800,
-            fontSize: text.length > 18 ? 54 : 64,
+            fontSize: text.length > 18 ? 52 : 62,
             letterSpacing: "-0.03em",
-            boxShadow: "0 20px 60px rgba(0,0,0,0.4)",
+            color: NEXLI.ink,
             whiteSpace: "nowrap",
           }}
         >
           {text}
-          <span style={{ display: "inline-block", transform: `translateY(${bob}px)`, color: "#22D3EE" }}>↓</span>
+          <span style={{ display: "inline-block", transform: `translateY(${bob}px)`, backgroundImage: NEXLI.gradient, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>↓</span>
         </div>
       </div>
+      {cursorIn > 0 && (
+        <div style={{ opacity: cursorIn }}>
+          <Cursor x={cx} y={cy} press={press} />
+        </div>
+      )}
     </AbsoluteFill>
   );
 };
@@ -357,6 +386,9 @@ export function keynoteSfx(plan: KeynotePlan): SfxCue[] {
       if (s.doneAt !== undefined) cues.push({ at: s.doneAt, src: "tick", volume: 0.2 });
     }
   }
-  if (plan.pill) cues.push({ at: plan.pill.at, src: "chime", volume: 0.16 });
+  if (plan.pill) {
+    cues.push({ at: plan.pill.at, src: "chime", volume: 0.16 });
+    cues.push({ at: plan.pill.at + BUTTON_TAP_DELAY - 0.02, src: "click", volume: 0.32 });
+  }
   return cues.sort((a, b) => a.at - b.at);
 }

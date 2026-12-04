@@ -154,7 +154,10 @@ export async function avatarViews(ownerId: string, rows: AvatarRow[]): Promise<A
       personality: read?.personality ?? "",
       intro: read?.intro ?? "",
       trial: r.trialProjectId && trials.get(r.trialProjectId) ? { projectId: r.trialProjectId, ...trials.get(r.trialProjectId)! } : null,
-      photoTask: r.photoTask ? { status: r.photoTask.status, taskUrl: r.photoTask.taskUrl, waiting: r.photoTask.waiting, error: r.photoTask.error } : null,
+      photoTask: r.photoTask
+        ? { status: r.photoTask.status, taskUrl: r.photoTask.taskUrl, waiting: r.photoTask.waiting, error: r.photoTask.error, purpose: r.photoTask.purpose ?? "angles" }
+        : null,
+      seatedPhotoId: r.avatarRead?.seated && own.some((p) => p.id === r.avatarRead?.seated) ? r.avatarRead.seated : null,
       createdAt: r.createdAt.toISOString(),
     };
   });

@@ -99,8 +99,10 @@ export interface AvatarView {
   trialPhotoId: string | null;
   /** The trial video (a normal video in the studio it was made in), if one was made. */
   trial: { projectId: string; status: string; title: string } | null;
-  /** Manus making more photos of them, while it runs (or failed). */
-  photoTask: { status: "running" | "waiting" | "failed"; taskUrl: string | null; waiting: string | null; error: string | null } | null;
+  /** Manus making more photos of them (angles) or their seated photo, while it runs (or failed). */
+  photoTask: { status: "running" | "waiting" | "failed"; taskUrl: string | null; waiting: string | null; error: string | null; purpose: "angles" | "seat" } | null;
+  /** Their seated photo (avatar-seat.ts): sitting facing the camera like Daniela's seated ads. Null = none yet. */
+  seatedPhotoId: string | null;
   createdAt: string;
 }
 

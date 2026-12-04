@@ -32,14 +32,16 @@ export function trialLine(row: Pick<AvatarRow, "name" | "avatarRead">): string {
 }
 
 /** What the script writer is told: the line word for word, at most two clips, to camera, in their personality. */
-export function trialDirection(row: Pick<AvatarRow, "name" | "pronoun" | "avatarRead">, selfie = false): string {
+export function trialDirection(row: Pick<AvatarRow, "name" | "pronoun" | "avatarRead">, selfie = false, seated = false): string {
   const he = row.pronoun === "he";
   const personality = row.avatarRead?.personality?.trim();
   return [
     `A short trial video that introduces ${row.name}, a new on-camera presenter, so firms can see and hear ${he ? "him" : "her"}.`,
-    selfie
-      ? `The frame is a selfie: ${row.name} holds the phone and talks straight into it (a handheld selfie shot), and says exactly this, word for word:`
-      : `${row.name} talks straight to the camera in this one frame and says exactly this, word for word:`,
+    seated
+      ? `${row.name} sits in the chair, facing the camera (a still, locked-off seated shot), talks straight to the camera and says exactly this, word for word:`
+      : selfie
+        ? `The frame is a selfie: ${row.name} holds the phone and talks straight into it (a handheld selfie shot), and says exactly this, word for word:`
+        : `${row.name} talks straight to the camera in this one frame and says exactly this, word for word:`,
     `"${trialLine(row)}"`,
     "Use at most two clips (split the line at a natural pause only if it's too long for one clip), both to camera. No other lines, no offer, no call to action.",
     personality ? `The delivery carries ${he ? "his" : "her"} personality: ${personality}.` : null,
@@ -49,7 +51,7 @@ export function trialDirection(row: Pick<AvatarRow, "name" | "pronoun" | "avatar
 }
 
 /** The trial video to (re)write: the last one if it never went to Kling, else a new one. */
-async function trialProject(ownerId: string, actorId: string, row: AvatarRow, fresh: boolean, selfie: boolean): Promise<Project> {
+async function trialProject(ownerId: string, actorId: string, row: AvatarRow, fresh: boolean, selfie: boolean, seated: boolean): Promise<Project> {
   if (row.trialProjectId && !fresh) {
     const [last] = await db.select().from(creativeProjects).where(and(eq(creativeProjects.id, row.trialProjectId), eq(creativeProjects.ownerId, ownerId))).limit(1);
     if (last && (last.status === "draft" || last.status === "scripted")) return last;
@@ -63,7 +65,7 @@ async function trialProject(ownerId: string, actorId: string, row: AvatarRow, fr
       title: `${row.name} · trial video`,
       format: "ad_9x16",
       rig: selfie ? "solo_selfie" : "solo_locked",
-      brief: { ...EMPTY_BRIEF, direction: trialDirection(row, selfie) },
+      brief: { ...EMPTY_BRIEF, direction: trialDirection(row, selfie, seated) },
       presenter: presenterInfo(row),
     })
     .returning();
@@ -82,11 +84,13 @@ export async function writeTrial(ownerId: string, actorId: string, row: AvatarRo
   const frameId = trialPhotoOf(row, photos.map((p) => p.id));
   const frame = photos.find((p) => p.id === frameId);
   if (!frame?.storagePath) throw new Error("The avatar has no photos.");
-  const selfie = Boolean(row.avatarRead?.selfie && row.avatarRead.selfie === frame.id);
+  // The seated photo is shot seated and locked off; the selfie-style photo as a selfie.
+  const seated = Boolean(row.avatarRead?.seated && row.avatarRead.seated === frame.id);
+  const selfie = !seated && Boolean(row.avatarRead?.selfie && row.avatarRead.selfie === frame.id);
 
-  let project = await trialProject(ownerId, actorId, row, fresh, selfie);
+  let project = await trialProject(ownerId, actorId, row, fresh, selfie, seated);
   // The line may have changed since the last try.
-  const direction = trialDirection(row, selfie);
+  const direction = trialDirection(row, selfie, seated);
   if (project.brief?.direction !== direction || JSON.stringify(project.presenter) !== JSON.stringify(presenterInfo(row))) {
     [project] = await db
       .update(creativeProjects)

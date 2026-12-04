@@ -9,7 +9,7 @@ import { Button, FIELD, Segmented, Sheet } from "@/components/rainmaker";
 import { AssistantCard, Chip, ErrorStrip, SP, StudioCanvas, StudioTabs, SvgIcon, ThinkingCard } from "@/components/creative-studio/canvas";
 import { inStudioQs, studioHref } from "@/components/creative-studio/client";
 import { StudioSwitch } from "@/components/creative-studio/home";
-import { uploadReferenceFile } from "@/components/creative-studio/upload";
+import { uploadReferenceFile, uploadToTarget } from "@/components/creative-studio/upload";
 import { entriesOf, filesFromEntries, photosFromDrop, type PhotoPick } from "@/components/creative-studio/avatar-zip";
 
 const API = "/api/dashboard/creative-studio/avatars";
@@ -170,6 +170,40 @@ export function AvatarLibrary({ studio }: { studio: StudioView }) {
     });
   }, []);
 
+  // Seated photos for every locked-in avatar that has none (Dec 4 2026), one Manus task each.
+  const [seating, setSeating] = useState<string | null>(null);
+  const unseated = (avatars ?? []).filter((a) => a.locked && !a.seatedPhotoId && !(a.photoTask && a.photoTask.status !== "failed"));
+  async function seatAll() {
+    if (!unseated.length) return;
+    if (!confirm(`Make a seated photo of ${unseated.length} avatar${unseated.length > 1 ? "s" : ""} with Manus? Each one is its own Manus task (usually 3–8 minutes).`)) return;
+    setError(null);
+    for (const [i, a] of unseated.entries()) {
+      setSeating(`Starting ${i + 1} of ${unseated.length}…`);
+      try {
+        upsert((await call<{ avatar: AvatarView }>(`${API}/${a.id}/seat`, "POST", { action: "generate" })).avatar);
+      } catch (err) {
+        setError(`${a.name}: ${err instanceof Error ? err.message : "Manus couldn't start."}`);
+      }
+    }
+    setSeating(null);
+  }
+  // While Manus makes photos for avatars that aren't open: check them every 15 seconds.
+  const runningIds = (avatars ?? [])
+    .filter((a) => a.id !== openId && a.photoTask && a.photoTask.status !== "failed")
+    .map((a) => a.id)
+    .join(",");
+  useEffect(() => {
+    if (!runningIds) return;
+    const t = setInterval(() => {
+      for (const id of runningIds.split(",")) {
+        void call<{ avatar: AvatarView }>(`${API}/${id}/photos`, "GET")
+          .then((b) => upsert(b.avatar))
+          .catch(() => {});
+      }
+    }, 15000);
+    return () => clearInterval(t);
+  }, [runningIds, upsert]);
+
   const open = avatars?.find((a) => a.id === openId) ?? null;
   const drafts = (avatars ?? []).filter((a) => !a.locked);
   const available = (avatars ?? []).filter((a) => a.locked && !a.assigned);
@@ -223,6 +257,17 @@ export function AvatarLibrary({ studio }: { studio: StudioView }) {
             <p className="py-8 text-center text-sm text-neutral-500">No avatars yet. Drop the first zip above.</p>
           ) : (
             <>
+              {(available.length > 0 || assigned.length > 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-400/20 bg-violet-500/[0.05] px-4 py-3">
+                  <p className="min-w-0 flex-1 text-xs leading-relaxed text-neutral-300">
+                    <b className="text-white">Seated photos</b> — each avatar sitting and facing the camera, like Daniela&apos;s seated ads, for their new trial videos.{" "}
+                    {(avatars ?? []).filter((a) => a.locked && a.seatedPhotoId).length} of {available.length + assigned.length} have one.
+                  </p>
+                  <Button size="sm" variant="secondary" busy={Boolean(seating)} disabled={Boolean(seating) || unseated.length === 0} onClick={() => void seatAll()}>
+                    {seating ?? (unseated.length ? `✨ Make the ${unseated.length} missing` : "All have one")}
+                  </Button>
+                </div>
+              )}
               <AvatarGroup title="Drafts" sub="Not locked in yet — open one to finish it." list={drafts} onOpen={setOpenId} />
               <AvatarGroup title="Available" sub="Locked in and ready to give to a firm." list={available} onOpen={setOpenId} />
               <AvatarGroup title="Assigned" sub="Each one belongs to one firm's studio." list={assigned} onOpen={setOpenId} />
@@ -279,8 +324,9 @@ function AvatarTile({ a, onOpen }: { a: AvatarView; onOpen: () => void }) {
             <span className="flex h-full w-full items-center justify-center text-xs text-neutral-600">No photos</span>
           )}
           <span className="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black via-black/60 to-transparent" />
-          <span className="absolute left-2 top-2">
+          <span className="absolute left-2 top-2 flex flex-col items-start gap-1">
             <StatusChip a={a} />
+            {a.seatedPhotoId && <span className="rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-bold text-violet-100">Seated ✓</span>}
           </span>
           <span className="absolute inset-x-0 bottom-0 p-3">
             <span className="block truncate text-base font-bold text-white" style={SYNE}>
@@ -950,6 +996,7 @@ function AvatarSheet({
                 Rebuild
               </Button>
             </div>
+            <SeatedRow a={a} busy={busy} onRun={run} />
             <TrialRow a={a} busy={busy} dirty={dirty} onRun={run} onSave={() => call(`${API}/${a.id}`, "PATCH", formBody)} />
           </section>
         )}
@@ -1033,7 +1080,9 @@ type Run = (label: string, fn: () => Promise<{ avatar?: AvatarView; note?: strin
 
 /** Manus makes 3 more angles of them — for a zip with too few (Kling needs the main photo plus one more). */
 function MorePhotos({ a, busy, usable, onRun }: { a: AvatarView; busy: string | null; usable: number; onRun: Run }) {
-  const t = a.photoTask;
+  // The seated photo has its own row (SeatedRow).
+  const t = a.photoTask?.purpose === "seat" ? null : a.photoTask;
+  if (a.photoTask?.purpose === "seat" && a.photoTask.status !== "failed") return null;
   if (t && t.status !== "failed") {
     return (
       <div className="mt-3 rounded-xl border border-violet-400/25 bg-violet-500/[0.06] px-3 py-2.5 text-xs text-violet-100">
@@ -1067,6 +1116,94 @@ function MorePhotos({ a, busy, usable, onRun }: { a: AvatarView; busy: string | 
   );
 }
 
+/** Upload a photo as the avatar's seated photo (made 9:16 on the server). */
+async function uploadSeated(a: AvatarView, file: File): Promise<{ avatar: AvatarView }> {
+  const mime = file.type || "image/jpeg";
+  const target = await call<{ path: string; token: string }>(`${API}/${a.id}/seat`, "POST", { action: "sign", mime });
+  await uploadToTarget(target, file, mime);
+  return call<{ avatar: AvatarView }>(`${API}/${a.id}/seat`, "POST", { action: "register", path: target.path });
+}
+
+/**
+ * The seated photo (Dec 4 2026): sitting in a chair facing the camera, like
+ * Daniela's seated ads — Manus makes it from their photos (and one of
+ * Daniela's seated frames for the pose), or upload one. It becomes the photo
+ * the trial video starts from, shot seated.
+ */
+function SeatedRow({ a, busy, onRun }: { a: AvatarView; busy: string | null; onRun: Run }) {
+  const file = useRef<HTMLInputElement>(null);
+  const photo = a.photos.find((p) => p.id === a.seatedPhotoId);
+  const t = a.photoTask?.purpose === "seat" ? a.photoTask : null;
+  const making = t && t.status !== "failed";
+  const otherTask = a.photoTask && a.photoTask.purpose !== "seat" && a.photoTask.status !== "failed";
+  return (
+    <div className="mt-2 border-t border-white/10 pt-3">
+      <h4 className="text-[11px] font-black uppercase tracking-[0.16em] text-neutral-400">Seated photo</h4>
+      <div className="mt-2 flex flex-wrap items-start gap-3">
+        {photo?.url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- signed storage URL
+          <img src={photo.url} alt={`${a.name} seated`} className="h-28 w-16 rounded-lg border border-violet-400/50 object-cover" />
+        ) : (
+          <div className="flex h-28 w-16 items-center justify-center rounded-lg border border-dashed border-white/15 text-center text-[10px] leading-tight text-neutral-600">No seated photo</div>
+        )}
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className="text-xs leading-relaxed text-neutral-400">
+            {photo
+              ? `${a.name} sitting and facing the camera, like Daniela's seated ads. The trial video below starts from it, shot seated — when it's cut, open it and pick The new way (Cinematic, Keynote or Mix).`
+              : `${a.name} sitting in a chair, looking straight at the camera, like Daniela's seated ads. Manus makes it from their photos, or upload your own.`}
+          </p>
+          {making ? (
+            <p className="rounded-xl border border-violet-400/25 bg-violet-500/[0.06] px-3 py-2 text-xs text-violet-100">
+              {t.status === "waiting" ? (
+                <>
+                  Manus is waiting for an OK: “{t.waiting}”.{" "}
+                  {t.taskUrl && (
+                    <a href={t.taskUrl} target="_blank" rel="noreferrer" className="font-bold underline">
+                      Open it in Manus
+                    </a>
+                  )}
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-2">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-violet-300" /> Manus is making {a.name}&apos;s seated photo — usually 3–8 minutes. It shows up here.
+                </span>
+              )}
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant={photo ? "ghost" : "secondary"}
+                busy={busy === "seat"}
+                disabled={Boolean(busy) || Boolean(otherTask) || a.photos.length >= AVATAR_MAX_PHOTOS}
+                onClick={() => void onRun("seat", () => call(`${API}/${a.id}/seat`, "POST", { action: "generate" }))}
+              >
+                ✨ {photo ? "Make another" : "Make a seated photo"}
+              </Button>
+              <Button size="sm" variant="ghost" busy={busy === "seat-upload"} disabled={Boolean(busy) || a.photos.length >= AVATAR_MAX_PHOTOS} onClick={() => file.current?.click()}>
+                Upload one
+              </Button>
+              {t?.status === "failed" && <span className="text-[11px] text-rose-300">Last try: {t.error}</span>}
+              {otherTask && <span className="text-[11px] text-neutral-500">Manus is making their other photos first.</span>}
+            </div>
+          )}
+          <input
+            ref={file}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void onRun("seat-upload", () => uploadSeated(a, f));
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * The trial video: the avatar introducing itself, made as a normal video (so
  * its page has the auto-cut, captions and download). Made automatically when
@@ -1077,7 +1214,8 @@ function TrialRow({ a, busy, dirty, onRun, onSave }: { a: AvatarView; busy: stri
   const [picking, setPicking] = useState(false);
   const framePhoto = a.photos.find((p) => p.id === a.trialPhotoId);
   const flagged = new Set(a.read?.otherPerson ?? []);
-  const isSelfie = Boolean(a.read?.selfie && a.read.selfie === a.trialPhotoId);
+  const isSeated = Boolean(a.seatedPhotoId && a.seatedPhotoId === a.trialPhotoId);
+  const isSelfie = !isSeated && Boolean(a.read?.selfie && a.read.selfie === a.trialPhotoId);
   const sent = t && t.status !== "draft" && t.status !== "scripted";
   const go = (fresh: boolean) => {
     if (!confirm(`${fresh ? "Make a new trial video" : "Make the trial video"} of ${a.name} on Kling? About ${TRIAL_CREDITS} Kling credits.`)) return;
@@ -1096,8 +1234,8 @@ function TrialRow({ a, busy, dirty, onRun, onSave }: { a: AvatarView; busy: stri
           <img src={framePhoto.url} alt="" className="h-16 w-12 rounded-lg border border-cyan-400/50 object-cover" />
         )}
         <p className="min-w-0 flex-1 text-xs text-neutral-400">
-          Starts from {isSelfie ? "their selfie-style photo" : "their main photo"}
-          {isSelfie ? "" : a.read ? " (Claude found no selfie-style photo)" : ""}.{" "}
+          Starts from {isSeated ? "their seated photo (shot seated)" : isSelfie ? "their selfie-style photo" : "their main photo"}
+          {isSeated || isSelfie ? "" : a.read ? " (Claude found no selfie-style photo)" : ""}.{" "}
           <button type="button" onClick={() => setPicking((v) => !v)} className="font-semibold text-cyan-300 hover:text-white">
             {picking ? "Done" : "Change"}
           </button>

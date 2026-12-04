@@ -375,7 +375,7 @@ const CAL_X = 540 - CAL_W / 2;
 const CAL_TOP = CARD_Y - 174;
 const CELL = (CAL_W - 72) / 7;
 
-const Cursor: React.FC<{ x: number; y: number; press: number }> = ({ x, y, press }) => (
+export const Cursor: React.FC<{ x: number; y: number; press: number }> = ({ x, y, press }) => (
   <div style={{ position: "absolute", left: x - 8, top: y - 6, transform: `scale(${1 - press * 0.16})`, transformOrigin: "8px 6px", filter: "drop-shadow(0 8px 14px rgba(0,0,0,0.45))" }}>
     <svg width="58" height="70" viewBox="0 0 29 35">
       <path d="M2 2l23 15.5-10.5 2.2L20 31l-4.2 2-5.6-11.3L3 29z" fill="#fff" stroke="#0B0F1A" strokeWidth="2" strokeLinejoin="round" />

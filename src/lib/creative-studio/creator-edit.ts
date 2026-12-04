@@ -252,7 +252,7 @@ slides: 3–5 in a 30–60 s ad (fewer when shorter), each 1.8–4 s (bars up to
 - flow: 2–3 steps joined by a line (e.g. "First ad" → "Booked call"). label, nodes = [{text (≤ 3 words), icon, at}], done_at (a green check on the last step) or null.
 Leave every other slide field null.
 
-pill: the closing label over her in the last 2–4 s (≤ 20 characters, no arrow, e.g. "Watch it below"), at = the word start where it pops; or null when there's no call to action.`;
+pill: the closing CTA button over her in the last 2–4 s (a white button a cursor taps; ≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call"), at = the word start where it pops; or null when there's no call to action.`;
 
 /** A piece of another style's rules, from one heading up to the next. */
 function part(rules: string, from: string, to?: string): string {
