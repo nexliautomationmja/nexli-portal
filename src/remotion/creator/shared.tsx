@@ -147,3 +147,4 @@ export function shownWords(words: CaptionWord[]): string[] {
   });
   return out;
 }
+

@@ -17,6 +17,8 @@
  * All times are seconds on the cut's timeline.
  */
 
+import type { CaptionWord } from "../types";
+
 export type CreatorStyle = "cinematic" | "keynote";
 
 /** Icons the cards and slides can carry (drawn as SVG in icons.tsx). */
@@ -152,6 +154,11 @@ export interface FlowSlide extends CardBase {
 export type KeynoteSlide = StatSlide | BarsSlide | TrendSlide | FlowSlide;
 
 export interface KeynotePlan {
+  /**
+   * The same two-tier captions as Cinematic (Dec 4 2026: "all of it to look
+   * exactly like in the draft"). Absence = made from the words (autoTwoTier).
+   */
+  captions?: TwoTierCaption[];
   /** Hard punch-ins on the presenter. */
   punches: { start: number; end: number }[];
   slides: KeynoteSlide[];
@@ -176,3 +183,34 @@ export function compact(value: number, money: boolean): string {
 
 /** $15,000 — a figure in full. */
 export const full = (value: number, prefix = "") => `${prefix}${Math.round(value).toLocaleString("en-US")}`;
+
+/**
+ * Two-tier captions made from the words alone (no plan): a phrase ends at
+ * punctuation, a pause or seven words; its last few words are the big line.
+ * Words inside `blocked` (cards, slides) get none.
+ */
+export function autoTwoTier(words: CaptionWord[], shown: string[], blocked: { start: number; end: number }[] = []): TwoTierCaption[] {
+  const out: TwoTierCaption[] = [];
+  let run: number[] = [];
+  const close = () => {
+    if (!run.length) return;
+    const n = run.length;
+    const big = n <= 3 ? 0 : Math.max(2, Math.round(n * 0.45));
+    const last = words[run[n - 1]];
+    out.push({ from: words[run[0]].start, to: Math.round((last.end + 0.01) * 100) / 100, ...(big ? { split: words[run[n - big]].start } : {}) });
+    run = [];
+  };
+  words.forEach((w, i) => {
+    if (blocked.some((b) => w.start >= b.start && w.start < b.end)) {
+      close();
+      return;
+    }
+    const prev = words[i - 1];
+    if (run.length && (run.length >= 7 || (prev && w.start - prev.end > 0.35))) close();
+    run.push(i);
+    if (/[.,?!]$/.test(shown[i] ?? "")) close();
+  });
+  close();
+  for (let i = 0; i < out.length - 1; i++) out[i] = { ...out[i], to: Math.min(out[i].to, out[i + 1].from) };
+  return out;
+}

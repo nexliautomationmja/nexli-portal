@@ -20,8 +20,8 @@ import { CAPTION_Y, CARD_Y, clamp, easeOut, Grain, HBlurDefs, INTER, NEXLI, ramp
  * the edit has one.
  */
 
-const CLOSE = 1.22;
-const GRADE = "contrast(1.07) saturate(1.05) brightness(0.97)";
+export const CLOSE = 1.22;
+export const GRADE = "contrast(1.07) saturate(1.05) brightness(0.97)";
 
 export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit }) => {
   const plan: CinematicPlan = useMemo(() => (creator?.style === "cinematic" ? creator.cinematic : { shots: [], captions: [], cards: [] }), [creator]);
@@ -67,16 +67,19 @@ const BIG_INK: React.CSSProperties = {
   color: "transparent",
 };
 
-const TwoTierCaptions: React.FC<{ captions: TwoTierCaption[]; cards: CinematicCard[]; words: CaptionWord[]; shown: string[]; durationS: number }> = ({
-  captions,
-  cards,
-  words,
-  shown,
-  durationS,
-}) => {
+export const TwoTierCaptions: React.FC<{
+  captions: TwoTierCaption[];
+  cards: CinematicCard[];
+  words: CaptionWord[];
+  shown: string[];
+  durationS: number;
+  /** Other spans with no caption (the mix's full-screen slides). Absence = only the cards'. */
+  hideDuring?: { start: number; end: number }[];
+}> = ({ captions, cards, words, shown, durationS, hideDuring }) => {
   const t = useT();
-  // Never under a card.
+  // Never under a card (or a slide).
   if (cards.some((c) => t >= c.start && t < (c.kind === "calendar" ? durationS + 1 : c.end))) return null;
+  if (hideDuring?.some((s) => t >= s.start && t < s.end)) return null;
   const i = captions.findIndex((c, k) => t >= c.from - 0.03 && t < until(captions, k, words, durationS));
   if (i < 0) return null;
   return <Caption cap={captions[i]} until={until(captions, i, words, durationS)} idx={i} words={words} shown={shown} />;
@@ -176,7 +179,7 @@ const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words
 
 // ---------------------------------------------------------------- cards
 
-const Card: React.FC<{ card: CinematicCard }> = ({ card }) => {
+export const Card: React.FC<{ card: CinematicCard }> = ({ card }) => {
   switch (card.kind) {
     case "people":
       return <People card={card} />;
@@ -514,7 +517,7 @@ const Calendar: React.FC<{ card: CalendarCard }> = ({ card }) => {
 
 // ---------------------------------------------------------------- sound
 
-function cinematicSfx(plan: CinematicPlan): SfxCue[] {
+export function cinematicSfx(plan: CinematicPlan): SfxCue[] {
   const cues: SfxCue[] = [];
   for (const s of plan.shots) if (s.whip) cues.push({ at: Math.max(0, s.at - 0.11), src: "whoosh", volume: 0.28 });
   for (const c of plan.cards) {

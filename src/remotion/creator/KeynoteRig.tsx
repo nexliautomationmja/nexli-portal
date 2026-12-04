@@ -1,18 +1,21 @@
 import React, { useMemo } from "react";
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import type { CaptionWord, EditProps } from "../types";
+import type { EditProps } from "../types";
 import { TitleBanner } from "../components/Overlays";
 import { MediaLayer } from "../components/MediaLayer";
 import type { BarsSlide, FlowSlide, KeynotePlan, KeynoteSlide, StatSlide, TrendSlide } from "./plan";
 import { compact } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
+import { autoTwoTier } from "./plan";
 import { CAPTION_Y, clamp, easeOut, INTER, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
+import { TwoTierCaptions } from "./CinematicRig";
 
 /**
- * The new way, "Keynote" (Dec 4 2026): the presenter stays clean — plain
- * white captions in sentence case (the word being said in the Nexli blue
- * gradient, as Marcel asked), one angle with hard punch-ins on the words
+ * The new way, "Keynote" (Dec 4 2026): the presenter stays clean — the same
+ * two-tier captions as Cinematic (white setup line, the punchline big in the
+ * Nexli cyan gradient; Marcel wanted every new-way video to look like the
+ * draft), one angle with hard punch-ins on the words
  * that matter — and the numbers and ideas worth seeing cut away to bright
  * full-screen slides: a white sheet tilted in 3D that drifts while it's up,
  * huge type, charts that build as she says each figure. A black label pill
@@ -33,108 +36,23 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
     return out;
   }, [plan.punches]);
   const shown = useMemo(() => shownWords(words), [words]);
-  const chunks = useMemo(() => plainChunks(words, shown), [words, shown]);
+  // Never under a slide or the closing pill.
+  const blocked = useMemo(() => [...plan.slides, ...(plan.pill ? [{ start: plan.pill.at, end: durationS + 1 }] : [])], [plan, durationS]);
+  // The Cinematic captions: the plan's, or (edits made before Keynote had them) made from the words.
+  const captions = useMemo(() => plan.captions ?? autoTwoTier(words, shown, blocked), [plan.captions, words, shown, blocked]);
   const titled = Boolean(overlays.title);
   const sfx = useMemo(() => keynoteSfx(plan), [plan]);
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade="contrast(1.04) saturate(1.03)" cut={cut} fit={fit} />
       {media && <MediaLayer media={media} plateSrc={videoUrl} vertical />}
-      {overlays.captions !== false && <PlainCaptions chunks={chunks} plan={plan} />}
+      {overlays.captions !== false && <TwoTierCaptions captions={captions} cards={[]} words={words} shown={shown} durationS={durationS} hideDuring={blocked} />}
       {plan.slides.map((s, i) => (
         <Slide key={i} slide={s} titled={titled} />
       ))}
       {plan.pill && <ClosingPill text={plan.pill.text} at={plan.pill.at} />}
       {overlays.title && <TitleBanner title={overlays.title} vertical at={overlays.layout?.title} scale={overlays.sizes?.title} />}
       <SfxTrack cues={sfx} />
-    </AbsoluteFill>
-  );
-};
-
-// ---------------------------------------------------------------- plain captions
-
-interface Chunk {
-  words: { text: string; start: number; end: number }[];
-  start: number;
-  end: number;
-}
-
-/** Phrases end at punctuation or a pause; a long phrase splits into even pieces of up to four words. */
-export function plainChunks(words: CaptionWord[], shown: string[]): Chunk[] {
-  const phrases: number[][] = [];
-  let cur: number[] = [];
-  words.forEach((w, i) => {
-    const prev = words[i - 1];
-    if (cur.length && prev && w.start - prev.end > 0.35) {
-      phrases.push(cur);
-      cur = [];
-    }
-    cur.push(i);
-    if (/[.,?!;:]$/.test(shown[i] ?? "")) {
-      phrases.push(cur);
-      cur = [];
-    }
-  });
-  if (cur.length) phrases.push(cur);
-  const pieces: number[][] = [];
-  for (const ph of phrases) {
-    const n = Math.ceil(ph.length / 4);
-    const size = Math.ceil(ph.length / n);
-    for (let i = 0; i < ph.length; i += size) pieces.push(ph.slice(i, i + size));
-  }
-  return pieces.map((idx, k) => {
-    const next = pieces[k + 1];
-    const lastEnd = words[idx[idx.length - 1]].end;
-    const end = next && words[next[0]].start - lastEnd < 0.6 ? words[next[0]].start : lastEnd + 0.3;
-    return { words: idx.map((i) => ({ text: shown[i], start: words[i].start, end: words[i].end })), start: words[idx[0]].start, end };
-  });
-}
-
-const ACTIVE_WORD: React.CSSProperties = {
-  backgroundImage: NEXLI.gradient,
-  WebkitBackgroundClip: "text",
-  backgroundClip: "text",
-  color: "transparent",
-  textShadow: "none",
-  filter: "drop-shadow(0 3px 12px rgba(0,0,0,0.55))",
-};
-
-const PlainCaptions: React.FC<{ chunks: Chunk[]; plan: KeynotePlan }> = ({ chunks, plan }) => {
-  const t = useT();
-  if (plan.slides.some((s) => t >= s.start && t < s.end) || (plan.pill && t >= plan.pill.at)) return null;
-  const c = chunks.find((k) => t >= k.start - 0.03 && t < k.end);
-  if (!c) return null;
-  return (
-    <AbsoluteFill style={{ pointerEvents: "none" }}>
-      <div
-        style={{
-          position: "absolute",
-          left: 80,
-          right: 80,
-          top: CAPTION_Y,
-          transform: "translateY(-50%)",
-          textAlign: "center",
-          fontFamily: INTER,
-          fontWeight: 600,
-          fontSize: 62,
-          lineHeight: 1.15,
-          letterSpacing: "-0.015em",
-          color: "#fff",
-          textShadow: "0 2px 14px rgba(0,0,0,0.55), 0 0 2px rgba(0,0,0,0.4)",
-          opacity: ramp(t, c.start - 0.03, c.start + 0.05),
-        }}
-      >
-        {c.words.map((w, i) => {
-          // The word being said lights up in the Nexli gradient, like the rulebook captions.
-          const active = t >= w.start && t < w.end + 0.08;
-          return (
-            <React.Fragment key={i}>
-              {i > 0 && " "}
-              <span style={active ? ACTIVE_WORD : undefined}>{w.text}</span>
-            </React.Fragment>
-          );
-        })}
-      </div>
     </AbsoluteFill>
   );
 };
@@ -147,7 +65,7 @@ const SUB = "#4B4F5C";
 /** Content moves down this far under an Instagram-style title. */
 const TITLE_ROOM = 120;
 
-const Slide: React.FC<{ slide: KeynoteSlide; titled: boolean }> = ({ slide, titled }) => {
+export const Slide: React.FC<{ slide: KeynoteSlide; titled: boolean }> = ({ slide, titled }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
@@ -417,7 +335,7 @@ const ClosingPill: React.FC<{ text: string; at: number }> = ({ text, at }) => {
 
 // ---------------------------------------------------------------- sound
 
-function keynoteSfx(plan: KeynotePlan): SfxCue[] {
+export function keynoteSfx(plan: KeynotePlan): SfxCue[] {
   const cues: SfxCue[] = [];
   for (const s of plan.slides) {
     cues.push({ at: Math.max(0, s.start - 0.05), src: "swoosh-soft", volume: 0.22 });

@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { CaptionWord } from "@/remotion/types";
 import {
+  autoTwoTier,
   CREATOR_ICONS,
   type CalendarCard,
   type CinematicCard,
@@ -237,7 +238,9 @@ cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time, each 1.3–3
 - calendar: the booking CTA, last thing in the video, on the closing lines (from the line about the call or the video to the end). tap_at = the word start where she mentions the call or booking; button (≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call") and button_at = the word start of "tap"/"below"/"click". At most one.
 Leave every other card field null.`;
 
-const KEYNOTE_RULES = `Style: KEYNOTE — she stays clean (plain white captions run automatically and hide during slides), with bright full-screen slides for the numbers and ideas worth seeing.
+const KEYNOTE_RULES = `Style: KEYNOTE — she stays clean, with bright full-screen slides for the numbers and ideas worth seeing.
+
+captions: two-tier captions for everything she says outside the slides and the closing pill. Each caption covers the words that start in [from, to): from = its first word's start, to = the next caption's from (or its last word's end). 2–9 words, 0.8–3.5 s. The small white top line is the setup; the big cyan line is the punch — the 2–5 words that land (usually the end of the phrase). split = the start time of the first big word; null = the whole caption is the big line (only for a 1–3 word callout). Captions never overlap each other.
 
 punches: 6–10 hard punch-ins on the words that matter (a feeling, a stake, a promise), each 0.6–1.6 s, starting on a word start. Never during a slide.
 
@@ -296,6 +299,7 @@ const CINEMATIC_SCHEMA = obj({
 });
 
 const KEYNOTE_SCHEMA = obj({
+  captions: { type: "array", items: obj({ from: NUM, to: NUM, split: NNUM }) },
   punches: { type: "array", items: obj({ start: NUM, end: NUM }) },
   slides: {
     type: "array",
@@ -364,7 +368,12 @@ interface RawCommon {
   notes: string;
 }
 type RawCinematic = RawCommon & { shots: CreatorShot[]; captions: { from: number; to: number; split: number | null; whip: boolean }[]; cards: RawCard[] };
-type RawKeynote = RawCommon & { punches: { start: number; end: number }[]; slides: RawSlide[]; pill: { text: string; at: number } | null };
+type RawKeynote = RawCommon & {
+  captions: { from: number; to: number; split: number | null }[];
+  punches: { start: number; end: number }[];
+  slides: RawSlide[];
+  pill: { text: string; at: number } | null;
+};
 
 const t2 = (n: number) => n.toFixed(2);
 
@@ -449,30 +458,27 @@ export function calendarMonth(now = new Date()): Pick<CalendarCard, "month" | "f
   return { month: first.toLocaleString("en-US", { month: "long" }), firstWeekday, pick: 10 - firstWeekday };
 }
 
-/** Two-tier captions from the sentences, when Claude gave none: setup words on top, the last few words big. */
-function autoCaptions(words: CaptionWord[], blocked: { start: number; end: number }[]): TwoTierCaption[] {
-  const out: TwoTierCaption[] = [];
-  let run: CaptionWord[] = [];
-  const close = () => {
-    if (!run.length) return;
-    const n = run.length;
-    const big = n <= 3 ? 0 : Math.max(2, Math.round(n * 0.45));
-    out.push({ from: run[0].start, to: r2(run[n - 1].end + 0.01), ...(big ? { split: run[n - big].start } : {}) });
-    run = [];
-  };
-  words.forEach((w, i) => {
-    if (blocked.some((b) => w.start >= b.start && w.start < b.end)) {
-      close();
-      return;
-    }
-    const prev = words[i - 1];
-    if (run.length && (run.length >= 7 || (prev && w.start - prev.end > 0.35))) close();
-    run.push(w);
-    if (/[.,?!]$/.test(w.display ?? "")) close();
-  });
-  close();
-  for (let i = 0; i < out.length - 1; i++) out[i] = { ...out[i], to: Math.min(out[i].to, out[i + 1].from) };
-  return out;
+/** Two-tier captions in order, on word starts, never under a card or slide; none from Claude = made from the words. */
+function cleanCaptions(
+  raw: { from: number; to: number; split: number | null; whip?: boolean }[] | null | undefined,
+  c: CreatorContext,
+  blocked: { start: number; end: number }[]
+): TwoTierCaption[] {
+  const D = c.durationS;
+  const T = (t: unknown) => r2(Math.min(D, Math.max(0, typeof t === "number" && Number.isFinite(t) ? t : 0)));
+  const captions: TwoTierCaption[] = [];
+  const sorted = [...(raw ?? [])].map((x) => ({ from: T(x.from), to: T(x.to), split: x.split === null ? null : T(x.split), whip: Boolean(x.whip) })).sort((a, b) => a.from - b.from);
+  for (const x of sorted) {
+    const prev = captions[captions.length - 1];
+    const from = prev ? Math.max(x.from, prev.to) : x.from;
+    const own = c.words.filter((w) => w.start >= from - 0.001 && w.start < x.to - 0.001 && !blocked.some((b) => w.start >= b.start && w.start < b.end));
+    if (!own.length || x.to <= from) continue;
+    // The split lands on a word start inside the caption; at its first word = all big.
+    const split = x.split === null ? null : (own.find((w) => w.start >= x.split! - 0.06)?.start ?? null);
+    captions.push({ from: own[0].start, to: x.to, ...(split !== null && split > own[0].start ? { split } : {}), ...(x.whip ? { whip: true } : {}) });
+  }
+  if (captions.length) return captions;
+  return autoTwoTier(c.words, c.words.map((w) => w.display ?? w.word.toLowerCase()), blocked);
 }
 
 function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dropped: string[]): CinematicPlan {
@@ -561,19 +567,7 @@ function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dr
     }
   }
 
-  // Captions: in order, on words, never under a card.
-  let captions: TwoTierCaption[] = [];
-  const sorted = [...(raw.captions ?? [])].map((x) => ({ from: T(x.from), to: T(x.to), split: x.split === null ? null : T(x.split), whip: Boolean(x.whip) })).sort((a, b) => a.from - b.from);
-  for (const x of sorted) {
-    const prev = captions[captions.length - 1];
-    const from = prev ? Math.max(x.from, prev.to) : x.from;
-    const own = c.words.filter((w) => w.start >= from - 0.001 && w.start < x.to - 0.001 && !blocked.some((b) => w.start >= b.start && w.start < b.end));
-    if (!own.length || x.to <= from) continue;
-    // The split lands on a word start inside the caption; at its first word = all big.
-    const split = x.split === null ? null : own.find((w) => w.start >= x.split! - 0.06)?.start ?? null;
-    captions.push({ from: own[0].start, to: x.to, ...(split !== null && split > own[0].start ? { split } : {}), ...(x.whip ? { whip: true } : {}) });
-  }
-  if (!captions.length) captions = autoCaptions(c.words, blocked);
+  const captions = cleanCaptions(raw.captions, c, blocked);
   return { shots, captions, cards: finalCards };
 }
 
@@ -638,13 +632,14 @@ function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], droppe
     if (at < D - 0.6) pill = { text: pillText, at: Math.max(at, r2(D - 6)) };
   }
   const blocked = [...kept, ...(pill ? [{ start: pill.at, end: D + 1 }] : [])];
+  const captions = cleanCaptions(raw.captions, c, blocked);
   const punches = oneAtATime(
     (raw.punches ?? [])
       .map((p) => ({ start: T(p.start), end: T(Math.min(p.end, p.start + 2.5)) }))
       .filter((p) => p.end - p.start >= 0.4 && !overlaps(p, blocked)),
     0.4
   ).slice(0, 14);
-  return { punches, slides: kept, ...(pill ? { pill } : {}) };
+  return { captions, punches, slides: kept, ...(pill ? { pill } : {}) };
 }
 
 function finish(style: CreatorStyle, raw: RawCinematic | RawKeynote, c: CreatorContext, title: TitleAsk): CreatorResult {
@@ -706,6 +701,7 @@ function asRaw(plan: CreatorPlan): object {
   }
   const p = plan.keynote;
   return {
+    captions: (p.captions ?? []).map((x) => ({ from: x.from, to: x.to, split: x.split ?? null })),
     punches: p.punches,
     slides: p.slides.map((x) => ({
       kind: x.kind,
