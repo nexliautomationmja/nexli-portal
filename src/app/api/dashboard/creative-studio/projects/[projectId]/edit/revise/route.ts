@@ -54,6 +54,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           lines: scriptLines,
           direction: project.brief?.direction ?? "",
           firm,
+          format: edit.props.format,
           ...(edit.props.media?.cues.length ? { onscreen: onscreenOf(edit.props.media) } : {}),
           ...(edit.props.instruction ? { instruction: edit.props.instruction } : {}),
         },

@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeAssets, creativeProjects, type StoredMedia } from "@/lib/creative-studio/tables";
 import type { CaptionWord } from "@/remotion/types";
-import { avatarCues, avatarSpans, BROLL_AVATARS, clock, type AvatarVideo } from "@/lib/creative-studio/avatar-broll-plan";
+import { AVATAR_BOX, AVATAR_BOX_WIDE, avatarCues, avatarSpans, BROLL_AVATARS, clock, type AvatarVideo } from "@/lib/creative-studio/avatar-broll-plan";
 
 /**
  * AI-avatar B-roll in a new-way edit (avatar-broll-plan.ts): Daniela's own
@@ -84,7 +84,8 @@ export async function withAvatarBroll(
     return { media, noteFor: () => ` She mentions AI avatars, but none of ${BROLL_AVATARS.join(", ")} has a video with an approved cut yet, so no avatar pops up.` };
   }
   const base = media?.clips ?? [];
-  const { cues, used } = avatarCues(spans, videos, project.id, base.length);
+  // A 16:9 VSL: the open space to her right, bigger.
+  const { cues, used } = avatarCues(spans, videos, project.id, base.length, project.format === "vsl_16x9" ? AVATAR_BOX_WIDE : AVATAR_BOX);
   const clips: StoredMedia["clips"] = [...base, ...used.map((v) => ({ mediaId: v.assetId, aspect: v.aspect, avatar: v.name }))];
   const kept = cues.map((c) => {
     const id = clips[c.clip]?.mediaId;

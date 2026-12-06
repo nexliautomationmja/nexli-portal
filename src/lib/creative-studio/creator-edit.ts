@@ -18,6 +18,7 @@ import {
 import { LETTER_SPELLINGS, normalizeWord } from "@/lib/creative-studio/words";
 import { TITLE_MAX } from "@/lib/creative-studio/edit-text";
 import { AUDIENCE } from "@/lib/creative-studio/offer-facts";
+import type { CreativeFormat } from "@/lib/creative-studio/tables";
 
 /**
  * The new way (Dec 4 2026; remotion/creator/plan.ts). Claude plans a
@@ -48,7 +49,11 @@ export interface CreatorContext {
   onscreen?: { start: number; end: number; avatar?: true }[];
   /** Anything the user asked for when starting it. */
   instruction?: string;
+  /** The video's shape: a vertical ad (the default) or a 16:9 VSL (Dec 6 2026). */
+  format?: CreativeFormat;
 }
+
+const isVsl = (c: Pick<CreatorContext, "format">) => c.format === "vsl_16x9";
 
 /** The Instagram-style title: none, written by Claude, or the user's exact words. */
 export type TitleAsk = { mode: "none" } | { mode: "write" } | { mode: "text"; text: string };
@@ -279,6 +284,45 @@ const MIX_RULES = [
 
 const RULES: Record<CreatorStyle, string> = { cinematic: CINEMATIC_RULES, keynote: KEYNOTE_RULES, mix: MIX_RULES };
 
+/**
+ * The same rules for a 16:9 VSL (Dec 6 2026, Marcel: Cinematic, Keynote and
+ * Mix "for the VSLs going forward"): a few minutes long, watched on the page,
+ * so a calmer pace — fewer whips, a graphic every half-minute or so instead
+ * of every few seconds — and the layout of the 16:9 frame (captions along
+ * the bottom, cards beside her). Each pair is [as written for ads, for a VSL].
+ */
+export const VSL_SWAPS: [string, string][] = [
+  [
+    "premium creator-style vertical ads (1080×1920)",
+    "premium creator-style video sales letters (VSLs): 16:9 (1920×1080), a few minutes long, watched on a landing page by owners who chose to watch. She is centre-frame; the captions run along the bottom, cards and the closing CTA sit in the open space to her left, slides fill the screen",
+  ],
+  ["Style: CINEMATIC — dark and warm, everything over her chest.", "Style: CINEMATIC — dark and warm: captions along the bottom, frosted-glass cards beside her."],
+  ["Cards sit on her chest, so every card's time must be inside a wide shot.", "Every card's time must be inside a wide shot."],
+  [
+    "Change on sentence or beat boundaries every 1.5–4 s, alternating wide and close. whip=true on 3–6 of the biggest beat changes (the very first shot, topic shifts, the turn to the offer) — never two whips less than 4 s apart.",
+    "Change on sentence or beat boundaries every 3–8 s, alternating wide and close. whip=true only on the big turns (the very first shot, a new section, the turn to the offer) — never two whips less than 12 s apart.",
+  ],
+  ["cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time", "cards: about one every 25–40 s (long stretches of just her talking are the point), one at a time"],
+  [
+    "calendar: the booking CTA, last thing in the video, on the closing lines",
+    "calendar: the booking CTA, last thing in the video, on the final call to action (its last 15 s)",
+  ],
+  ["Style: MIX — Cinematic over her (dark and warm, everything on her chest:", "Style: MIX — Cinematic over her (dark and warm, captions along the bottom, cards beside her:"],
+  ["4–6 in a 30–60 s ad (fewer when shorter), the first by about 6 s.", "about one every 20–35 s, the first by about 10 s."],
+  ["punches: 6–10 hard punch-ins on the words that matter", "punches: about one hard punch-in every 8–15 s, on the words that matter"],
+  [
+    "slides: 3–5 in a 30–60 s ad (fewer when shorter), each 1.8–4 s (bars up to 5 s), never overlapping, the first one by about 6 s when there's anything worth showing.",
+    "slides: about one every 25–40 s, each 1.8–4 s (bars up to 5 s), never overlapping, the first one by about 10 s when there's anything worth showing.",
+  ],
+];
+
+const toVsl = (text: string) => VSL_SWAPS.reduce((acc, [ad, vsl]) => acc.split(ad).join(vsl), text);
+
+/** The system prompt's rules for this video. */
+export function rulesFor(style: CreatorStyle, vsl: boolean): { common: string; rules: string } {
+  return vsl ? { common: toVsl(COMMON), rules: toVsl(RULES[style]) } : { common: COMMON, rules: RULES[style] };
+}
+
 // ---------------------------------------------------------------- schemas
 
 const STR = { type: "string" } as const;
@@ -420,8 +464,10 @@ type RawKeynote = RawCommon & {
 
 const t2 = (n: number) => n.toFixed(2);
 
-function contextText(c: CreatorContext, title: TitleAsk): string {
-  const words = c.words.map((w) => `[${t2(w.start)}]${w.display ?? w.word}`).join(" ");
+function contextText(c: CreatorContext, title: TitleAsk, part?: Part): string {
+  // A part of a long video: its own words (and a few seconds either side); the whole script for context.
+  const shownWords = part ? c.words.filter((w) => w.start >= part.start - 3 && w.start < part.end + 3) : c.words;
+  const words = shownWords.map((w) => `[${t2(w.start)}]${w.display ?? w.word}`).join(" ");
   const lines = c.lines
     .map((l, i) => `${i + 1}.${l.start !== null && l.end !== null ? ` ${t2(l.start)}–${t2(l.end)}s` : ""} ${l.line}`)
     .join("\n");
@@ -435,7 +481,7 @@ function contextText(c: CreatorContext, title: TitleAsk): string {
     `Duration: ${t2(c.durationS)} s`,
     `What the video is about (the user's words): ${c.direction || "(not given)"}`,
     `Script:\n${lines || "(no script — use the words)"}`,
-    `Words (start time, as the script writes them):\n${words}`,
+    `Words (start time, as the script writes them)${part ? `, ${t2(Math.max(0, part.start - 3))}–${t2(Math.min(c.durationS, part.end + 3))} s` : ""}:\n${words}`,
     c.onscreen?.length
       ? `Clips show on screen at these times (no cards or slides there; she keeps talking): ${c.onscreen.map((o) => `${t2(o.start)}–${t2(o.end)}s`).join(", ")}`
       : "",
@@ -446,12 +492,14 @@ function contextText(c: CreatorContext, title: TitleAsk): string {
     .join("\n\n");
 }
 
-async function callPlanner(style: CreatorStyle, content: string, firm = ""): Promise<RawPlan> {
+async function callPlanner(style: CreatorStyle, content: string, firm = "", vsl = false, parted = false): Promise<RawPlan> {
   const client = new Anthropic({ timeout: 280_000, maxRetries: 1 });
+  const { common, rules } = rulesFor(style, vsl);
+  const notes = parted ? "notes: at most one short plain sentence for the user about a judgment call in this part, or \"\"." : "notes: up to three plain sentences for the user about your judgment calls.";
   const params = {
     model: MODEL,
     max_tokens: 20_000,
-    system: `${COMMON}\n\n${RULES[style]}\n\n${TITLE_RULES}\n\nnotes: up to three plain sentences for the user about your judgment calls. swaps: caption-text corrections only, when the user's note asks for one ({find, replace} as the captions read); otherwise [].${firm}`,
+    system: `${common}\n\n${rules}\n\n${TITLE_RULES}\n\n${notes} swaps: caption-text corrections only, when the user's note asks for one ({find, replace} as the captions read); otherwise [].${firm}`,
     messages: [{ role: "user", content }],
     output_config: { effort: "high", format: { type: "json_schema", schema: SCHEMAS[style] } },
     betas: ["server-side-fallback-2026-07-01"],
@@ -493,6 +541,9 @@ function oneAtATime<T extends { start: number; end: number }>(items: T[], min: n
 }
 
 const overlaps = (a: { start: number; end: number }, spans: { start: number; end: number }[]) => spans.some((s) => a.start < s.end && a.end > s.start);
+
+/** At most this many: `base` in an ad, about one per `every` seconds in a longer video. */
+const capFor = (durationS: number, base: number, every: number) => Math.max(base, Math.ceil(durationS / every));
 
 /** The calendar shows this month: its name, the weekday of its 1st (Monday = 0), and a Wednesday in its second week. */
 export function calendarMonth(now = new Date()): Pick<CalendarCard, "month" | "firstWeekday" | "pick"> {
@@ -587,7 +638,7 @@ function cleanCards(raw: RawCard[] | null | undefined, c: CreatorContext, said: 
   const list = oneAtATime(
     cards.filter((x) => x.kind !== "calendar" && (!calendar || x.end <= calendar.start + 0.01)),
     1
-  ).slice(0, 7);
+  ).slice(0, capFor(D, 7, 20));
   return [...list, ...(calendar && (!list.length || calendar.start >= list[list.length - 1].end) ? [calendar] : [])];
 }
 
@@ -602,12 +653,14 @@ function cleanShots(raw: CreatorShot[] | null | undefined, c: CreatorContext, ca
   if (!rawShots.length || rawShots[0].at > 0.05) rawShots.unshift({ at: 0, close: false, whip: false });
   rawShots[0] = { ...rawShots[0], at: 0 };
   const shots: CreatorShot[] = [];
-  let lastWhip = -10;
+  let lastWhip = -100;
+  // A VSL whips only on its big turns.
+  const whipGap = isVsl(c) ? 10 : 4;
   for (const s of rawShots) {
     if (shots.length && s.at >= D - 0.3) continue;
     const prev = shots[shots.length - 1];
     if (prev && s.at - prev.at < 0.8) continue;
-    const whip = s.whip && s.at - lastWhip >= 4;
+    const whip = s.whip && s.at - lastWhip >= whipGap;
     if (whip) lastWhip = s.at;
     shots.push({ at: s.at, close: s.close, ...(whip ? { whip: true } : {}) });
   }
@@ -674,7 +727,7 @@ function cleanSlides(raw: RawSlide[] | null | undefined, c: CreatorContext, said
       slides.push({ kind: "flow", start, end, label, nodes, ...(s.done_at !== null && inside(s.done_at) ? { doneAt: T(s.done_at) } : {}) });
     }
   }
-  return oneAtATime(slides, 1.2).slice(0, 7);
+  return oneAtATime(slides, 1.2).slice(0, capFor(D, 7, 20));
 }
 
 function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dropped: string[]): CinematicPlan {
@@ -703,7 +756,7 @@ function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], droppe
       .map((p) => ({ start: T(p.start), end: T(Math.min(p.end, p.start + 2.5)) }))
       .filter((p) => p.end - p.start >= 0.4 && !overlaps(p, blocked)),
     0.4
-  ).slice(0, 14);
+  ).slice(0, capFor(D, 14, 6));
   return { captions, punches, slides: kept, ...(pill ? { pill } : {}) };
 }
 
@@ -744,11 +797,131 @@ function finish(style: CreatorStyle, raw: RawPlan, c: CreatorContext, title: Tit
   };
 }
 
-/** Plan a new-way edit from the words. */
+// ---------------------------------------------------------------- long videos, planned in parts
+
+/**
+ * A VSL runs for minutes: one plan for all of it is too much to write in one
+ * go (it would run past the time a request has), so a video longer than
+ * LONG_S is planned in parts of about PART_S seconds, side by side, split on
+ * sentence ends. The parts are joined and cleaned up as one plan (one
+ * graphic at a time, whips apart, the CTA last), so the seams don't show.
+ */
+export interface Part {
+  start: number;
+  end: number;
+  index: number;
+  count: number;
+}
+const LONG_S = 100;
+const PART_S = 75;
+/** Parts asked at once. */
+const PARTS_AT_ONCE = 6;
+
+const endsSentence = (w: CaptionWord | undefined) => Boolean(w && /[.!?]["”’)]?$/.test(w.display ?? ""));
+
+/** Where a long video is split: about every PART_S seconds, on a sentence end (or a pause) near there. One part for a short one. */
+export function planParts(words: CaptionWord[], durationS: number): Part[] {
+  const D = durationS;
+  if (D <= LONG_S) return [{ start: 0, end: D, index: 0, count: 1 }];
+  const n = Math.ceil(D / PART_S);
+  const cuts: number[] = [];
+  for (let k = 1; k < n; k++) {
+    const target = (D * k) / n;
+    let best: number | null = null;
+    let score = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const at = words[i].start;
+      if (Math.abs(at - target) > 15 || at <= (cuts[cuts.length - 1] ?? 0) + 20 || at >= D - 20) continue;
+      const pause = Math.max(0, at - words[i - 1].end);
+      const x = Math.abs(at - target) - (endsSentence(words[i - 1]) ? 20 : 0) - Math.min(1, pause) * 10;
+      if (x < score) {
+        score = x;
+        best = at;
+      }
+    }
+    const cut = r2(best ?? target);
+    if (cut > (cuts[cuts.length - 1] ?? 0) + 20 && cut < D - 20) cuts.push(cut);
+  }
+  const edges = [0, ...cuts, D];
+  return edges.slice(0, -1).map((start, i) => ({ start, end: edges[i + 1], index: i, count: edges.length - 1 }));
+}
+
+/** What a part is told about where it sits. */
+function partAsk(style: CreatorStyle, part: Part, D: number): string {
+  const last = part.index === part.count - 1;
+  return [
+    `This video is planned in ${part.count} parts, side by side. You plan part ${part.index + 1} of ${part.count}: ${t2(part.start)}–${t2(part.end)} s of ${t2(D)} s. Everything you return starts inside it; the other parts are planned with the same rules and joined to yours.`,
+    style === "keynote" ? "" : `The first shot of this part is at ${t2(part.start)} s.`,
+    part.index > 0 ? 'Title: return "" (the first part has it).' : "",
+    last
+      ? style === "keynote"
+        ? "This is the last part: the closing pill is yours."
+        : "This is the last part: the calendar CTA is yours."
+      : style === "keynote"
+        ? 'The closing pill is in the last part: return pill text "" and at -1.'
+        : "The calendar CTA is in the last part: no calendar card here.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+const startsIn = (t: unknown, part: Part, first: boolean) => typeof t === "number" && t >= (first ? -1 : part.start) && t < part.end;
+
+/** The parts' plans as one raw plan: each part keeps what starts inside it; the CTA comes from the last part, the title from the first. */
+export function mergeParts(style: CreatorStyle, parts: { part: Part; raw: RawPlan }[]): RawPlan {
+  const pick = <T,>(key: string, at: (x: T) => unknown, keep: (x: T, last: boolean) => boolean = () => true): T[] =>
+    parts.flatMap(({ part, raw }) => {
+      const list = (raw as unknown as Record<string, T[] | null | undefined>)[key] ?? [];
+      return list.filter((x) => startsIn(at(x), part, part.index === 0) && keep(x, part.index === part.count - 1));
+    });
+  const first = parts.find((p) => p.part.index === 0)?.raw ?? parts[0].raw;
+  const last = parts.find((p) => p.part.index === p.part.count - 1)?.raw ?? parts[parts.length - 1].raw;
+  const swaps = parts.flatMap((p) => (Array.isArray(p.raw.swaps) ? p.raw.swaps : []));
+  const common: RawCommon = {
+    title: first.title,
+    swaps: swaps.filter((x, i) => swaps.findIndex((y) => y.find === x.find && y.replace === x.replace) === i),
+    notes: parts
+      .map((p) => (p.raw.notes ?? "").trim())
+      .filter(Boolean)
+      .slice(0, 3)
+      .join(" "),
+  };
+  const shots = pick<CreatorShot>("shots", (x) => x.at);
+  const captions = pick<RawCinematic["captions"][number]>("captions", (x) => x.from);
+  const cards = pick<RawCard>("cards", (x) => x.start, (x, isLast) => x.kind !== "calendar" || isLast);
+  const slides = pick<RawSlide>("slides", (x) => x.start);
+  if (style === "cinematic") return { ...common, shots, captions, cards } as RawCinematic;
+  if (style === "mix") return { ...common, shots, captions, cards, slides } as RawMix;
+  const pill = (last as RawKeynote).pill;
+  return { ...common, captions, punches: pick<{ start: number; end: number }>("punches", (x) => x.start), slides, pill: pill && pill.text ? pill : null } as RawKeynote;
+}
+
+/** Each part planned (at most PARTS_AT_ONCE at a time), in order. */
+async function eachPart<T>(parts: Part[], run: (part: Part) => Promise<T>): Promise<T[]> {
+  const out: T[] = new Array(parts.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < parts.length) {
+      const i = next++;
+      out[i] = await run(parts[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARTS_AT_ONCE, parts.length) }, lane));
+  return out;
+}
+
+/** Plan a new-way edit from the words (a long video in parts). */
 export async function proposeCreatorPlan(c: CreatorContext, title: TitleAsk): Promise<CreatorResult> {
   const ask = `Plan the ${c.style} edit for this cut.`;
-  const raw = await callPlanner(c.style, `${contextText(c, title)}\n\n${ask}`, c.firm);
-  return finish(c.style, raw, c, title);
+  const parts = planParts(c.words, c.durationS);
+  if (parts.length === 1) {
+    const raw = await callPlanner(c.style, `${contextText(c, title)}\n\n${ask}`, c.firm, isVsl(c));
+    return finish(c.style, raw, c, title);
+  }
+  const raws = await eachPart(parts, (part) =>
+    callPlanner(c.style, `${contextText(c, part.index === 0 ? title : { mode: "none" }, part)}\n\n${partAsk(c.style, part, c.durationS)}\n\n${ask}`, c.firm, isVsl(c), true)
+  );
+  return finish(c.style, mergeParts(c.style, parts.map((part, i) => ({ part, raw: raws[i] }))), c, title);
 }
 
 /** Cards as Claude writes them (snake_case fields, nulls where empty). */
@@ -819,14 +992,41 @@ const ABOUT_TITLE = /\b(title|banner|headline)\b/i;
 
 /** Change a new-way edit in plain words: the complete plan back with only that change. */
 export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan, currentTitle: string | null, note: string): Promise<CreatorResult> {
-  const content = [
-    contextText(c, { mode: "none" }),
-    `Current title: ${currentTitle ? `"${currentTitle}"` : "none"}. Return it unchanged in title unless the note is about the title (then the new title, or "" to take it off).`,
-    `Current plan (JSON):\n${JSON.stringify(asRaw(current))}`,
-    `The user's requested change: ${note}`,
-    "Return the complete plan with only that change made. Keep every time you weren't asked to change.",
-  ].join("\n\n");
-  const raw = await callPlanner(c.style, content, c.firm);
+  const titleLine = `Current title: ${currentTitle ? `"${currentTitle}"` : "none"}. Return it unchanged in title unless the note is about the title (then the new title, or "" to take it off).`;
+  const parts = planParts(c.words, c.durationS);
+  let raw: RawPlan;
+  if (parts.length === 1) {
+    const content = [
+      contextText(c, { mode: "none" }),
+      titleLine,
+      `Current plan (JSON):\n${JSON.stringify(asRaw(current))}`,
+      `The user's requested change: ${note}`,
+      "Return the complete plan with only that change made. Keep every time you weren't asked to change.",
+    ].join("\n\n");
+    raw = await callPlanner(c.style, content, c.firm, isVsl(c));
+  } else {
+    // A long video: every part sees the whole plan and the note, and returns its own part with the change made where it falls.
+    const plan = JSON.stringify(asRaw(current));
+    const raws = await eachPart(parts, (part) =>
+      callPlanner(
+        c.style,
+        [
+          contextText(c, { mode: "none" }, part),
+          partAsk(c.style, part, c.durationS),
+          part.index === 0 ? titleLine : "",
+          `Current plan for the whole video (JSON):\n${plan}`,
+          `The user's requested change: ${note}`,
+          `Return the complete plan for your part (${t2(part.start)}–${t2(part.end)} s) with only that change made where it falls in your part — a change elsewhere in the video means your part comes back as it is. Keep every time you weren't asked to change.`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+        c.firm,
+        isVsl(c),
+        true
+      )
+    );
+    raw = mergeParts(c.style, parts.map((part, i) => ({ part, raw: raws[i] })));
+  }
   const returned = clip(raw.title, TITLE_MAX);
   // The title only changes when the note is about it.
   const title: TitleAsk = !ABOUT_TITLE.test(note)

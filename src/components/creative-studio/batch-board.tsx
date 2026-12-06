@@ -258,8 +258,12 @@ export function BatchBoard({ batchId }: { batchId: string }) {
     const instruction = describe.trim();
     void each(toEdit, "Claude is laying out the edits", LIMIT.edit, (v) => {
       const style: EditStyle = instruction ? "custom" : editChoice === "suggested" || !editChoice ? suggestedStyle(summary!.format, v.rig as CreativeRig) : editChoice;
-      // The new way: Claude writes each video's Instagram-style title.
-      return send(api(`${v.id}/edit/start`), "POST", { style, ...(instruction ? { instruction } : {}), ...(isCreatorStyle(style) ? { title: { mode: "write" } } : {}) });
+      // The new way: Claude writes each ad's Instagram-style title (a 16:9 VSL has none).
+      return send(api(`${v.id}/edit/start`), "POST", {
+        style,
+        ...(instruction ? { instruction } : {}),
+        ...(isCreatorStyle(style) ? { title: { mode: summary!.format === "vsl_16x9" ? "none" : "write" } } : {}),
+      });
     });
   }
 
@@ -315,13 +319,10 @@ export function BatchBoard({ batchId }: { batchId: string }) {
                   <p className="text-sm text-neutral-200">
                     {toEdit.length} video{toEdit.length > 1 ? "s" : ""} ready for the Remotion edit. How should they be edited?
                   </p>
-                  {(summary?.format !== "vsl_16x9"
-                    ? [
-                        { label: "New way", choices: NEW_STYLES.map((s) => s.id) as ("suggested" | EditStyle)[] },
-                        { label: "Old way", choices: ["suggested", ...EDIT_STYLES.map((s) => s.id)] as ("suggested" | EditStyle)[] },
-                      ]
-                    : [{ label: "Old way", choices: ["suggested", ...EDIT_STYLES.map((s) => s.id)] as ("suggested" | EditStyle)[] }]
-                  ).map((row) => (
+                  {[
+                    { label: "New way", choices: NEW_STYLES.map((s) => s.id) as ("suggested" | EditStyle)[] },
+                    { label: "Old way", choices: ["suggested", ...EDIT_STYLES.map((s) => s.id)] as ("suggested" | EditStyle)[] },
+                  ].map((row) => (
                     <div key={row.label} className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span className="w-16 text-[10px] font-black uppercase tracking-[0.14em] text-neutral-500">{row.label}</span>
                       {row.choices.map((st) => (

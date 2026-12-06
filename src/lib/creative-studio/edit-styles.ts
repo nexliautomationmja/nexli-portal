@@ -22,7 +22,7 @@ export const STYLE_LABEL: Record<EditStyle, string> = {
 
 /**
  * The new way (Dec 4 2026, remotion/creator/plan.ts): creator-style edits
- * Claude plans beat by beat. Vertical ads only for now.
+ * Claude plans beat by beat. Vertical ads, and 16:9 VSLs since Dec 6.
  */
 export const NEW_STYLES: { id: "cinematic" | "keynote" | "mix"; label: string; blurb: string; slots: string }[] = [
   {

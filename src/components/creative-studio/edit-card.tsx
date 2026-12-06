@@ -431,7 +431,9 @@ export function EditCard({
         : creator
           ? {
               label: `Claude is planning the ${STYLE_LABEL[style]} edit…`,
-              detail: `Beat by beat: the camera, the captions, the ${style === "keynote" ? "slides" : style === "mix" ? "cards and slides" : "cards"} and the sound${newTitle.on ? ", and the title" : ""}. About a minute.`,
+              detail: `Beat by beat: the camera, the captions, the ${style === "keynote" ? "slides" : style === "mix" ? "cards and slides" : "cards"} and the sound${newTitle.on && vertical ? ", and the title" : ""}. ${
+                vertical ? "About a minute." : "A minute or two (a long VSL is planned in parts, side by side)."
+              }`,
             }
           : {
               label: `Claude is laying out the ${STYLE_LABEL[style]} edit…`,
@@ -439,8 +441,8 @@ export function EditCard({
             }
     );
     const durationS = chosenCut.url ? await measureDuration(chosenCut.url) : null;
-    // The new way's Instagram-style title: off, the typed words, or Claude writes it.
-    const title = creator ? (!newTitle.on ? { mode: "none" } : newTitle.text.trim() ? { mode: "text", text: newTitle.text.trim() } : { mode: "write" }) : undefined;
+    // The new way's Instagram-style title (vertical videos): off, the typed words, or Claude writes it.
+    const title = creator ? (!newTitle.on || !vertical ? { mode: "none" } : newTitle.text.trim() ? { mode: "text", text: newTitle.text.trim() } : { mode: "write" }) : undefined;
     const r = await send(api(`${p.id}/edit/start`), "POST", { style, instruction, finalCutId: chosenCut.id, durationS, ...(title ? { title } : {}) });
     setBusy(null);
     if (r.ok) {
@@ -922,12 +924,16 @@ export function EditCard({
             )}
             {!own && way === "new" && (
               <div className="space-y-3">
-                {!vertical ? (
-                  <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-neutral-300">The new way is for vertical videos for now. Use the old way for this one.</p>
-                ) : detail.reaction ? (
+                {detail.reaction ? (
                   <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-neutral-300">Reaction videos use the old way for now.</p>
                 ) : (
                   <>
+                    {!vertical && (
+                      <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-neutral-300">
+                        On a 16:9 VSL: the captions run along the bottom, cards and the closing call to action sit beside her, and slides fill the screen. Paced for a few minutes, not an ad.
+                      </p>
+                    )}
+                    {vertical && (
                     <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
                       <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-white">
                         <input type="checkbox" checked={newTitle.on} onChange={(e) => setNewTitle((t) => ({ ...t, on: e.target.checked }))} className="h-4 w-4 accent-cyan-400" />
@@ -951,6 +957,7 @@ export function EditCard({
                         </>
                       )}
                     </div>
+                    )}
                     <div className="grid gap-3 sm:grid-cols-2">
                       {NEW_STYLES.map((s) => {
                         const current = latest?.style === s.id;

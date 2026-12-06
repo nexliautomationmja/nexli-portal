@@ -7,7 +7,7 @@ import type { MixPlan } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { Card, cinematicSfx, CLOSE, GRADE, TwoTierCaptions } from "./CinematicRig";
 import { keynoteSfx, Slide } from "./KeynoteRig";
-import { Grain, mediaSfx, shownWords, SfxTrack, type SfxCue } from "./shared";
+import { CardSpace, Grain, mediaSfx, shownWords, SfxTrack, useCreatorFrame, type SfxCue } from "./shared";
 
 /**
  * The new way, "Mix" (Dec 4 2026; Marcel picked it from a draft): Cinematic's
@@ -30,23 +30,26 @@ export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, duratio
     );
     return [...cinematicSfx({ shots: plan.shots, captions: plan.captions, cards: plan.cards }), ...slideSounds, ...mediaSfx(media)];
   }, [plan, media]);
+  const f = useCreatorFrame();
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical look="creator" />}
+      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse 85% 70% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%)" }} />
       <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
       <Grain opacity={0.06} />
       {overlays.captions !== false && (
         <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} hideDuring={plan.slides} />
       )}
-      {plan.cards.map((c, i) => (
-        <Card key={i} card={c} />
-      ))}
+      <CardSpace>
+        {plan.cards.map((c, i) => (
+          <Card key={i} card={c} />
+        ))}
+      </CardSpace>
       {plan.slides.map((s, i) => (
         <Slide key={i} slide={s} titled={Boolean(overlays.title)} />
       ))}
-      {overlays.title && <TitleBanner title={overlays.title} vertical at={overlays.layout?.title} scale={overlays.sizes?.title} />}
+      {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
       <SfxTrack cues={sfx} />
     </AbsoluteFill>
   );

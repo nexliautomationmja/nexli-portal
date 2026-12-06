@@ -27,8 +27,9 @@ type Ctx = { params: Promise<{ projectId: string }> };
  * caption fixes carry over while the final cut stays the same.
  * POST { style, instruction?, finalCutId?, durationS? }
  *
- * The new way (cinematic / keynote, Dec 4 2026): Claude plans the edit beat
- * by beat instead (creator-edit.ts), on vertical videos. POST { style,
+ * The new way (cinematic / keynote / mix, Dec 4 2026): Claude plans the edit
+ * beat by beat instead (creator-edit.ts) — on vertical ads, and since Dec 6
+ * on 16:9 VSLs too (planned in parts when long). POST { style,
  * title: { mode: "none" | "write" | "text", text? } } — the Instagram-style
  * title: none, written by Claude, or the user's exact words.
  *
@@ -55,9 +56,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const quick = project.ownVideo && style === "custom" ? quickOf(body.quick) : null;
   const instruction = typeof body.instruction === "string" ? body.instruction.trim().slice(0, 4000) : "";
   if (style === "custom" && !instruction && !quick) return NextResponse.json({ error: "Describe how you want it edited" }, { status: 400 });
-  if (isCreatorStyle(style) && project.format === "vsl_16x9") {
-    return NextResponse.json({ error: "The new way is for vertical videos for now. Pick an old-way style for this one." }, { status: 400 });
-  }
 
   const finalCut = await finalCutFor(project.id, body.finalCutId);
   if (!finalCut) return NextResponse.json({ error: "Approve the auto-cut or upload your final cut first." }, { status: 400 });
@@ -131,6 +129,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           lines,
           direction: project.brief?.direction ?? "",
           firm,
+          format: project.format,
           ...(avatars.media?.cues.length ? { onscreen: onscreenOf(avatars.media) } : {}),
           ...(instruction ? { instruction } : {}),
         },

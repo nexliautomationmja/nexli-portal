@@ -31,6 +31,8 @@ export interface AvatarSpan {
 
 /** The pop-up window: right of Daniela, clear of her face and of the captions below. */
 export const AVATAR_BOX: MediaBox = { x: 0.8, y: 0.37, h: 0.33 };
+/** On a 16:9 VSL (Dec 6 2026): the open space to her right, above the captions (the cards sit on her left). */
+export const AVATAR_BOX_WIDE: MediaBox = { x: 0.8, y: 0.42, h: 0.6 };
 
 /** How long a pop-up stays: at least this… */
 const MIN_S = 2.6;
@@ -41,8 +43,12 @@ const GAP_S = 5;
 /** None in the first second (the hook) or in the last few (the call to action). */
 const HEAD_S = 1;
 const TAIL_S = 3.5;
-/** One per avatar at most. */
+/** One per avatar at most… */
 const MAX_CUES = BROLL_AVATARS.length;
+/** …except in a long video (a VSL), where they cycle, well apart. */
+const LONG_S = 100;
+const LONG_MAX_CUES = BROLL_AVATARS.length * 2;
+const LONG_GAP_S = 20;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const isAvatar = (w: CaptionWord) => /AVATAR/.test(w.word.toUpperCase());
@@ -52,17 +58,21 @@ const overlaps = (a: AvatarSpan, list: AvatarSpan[]) => list.some((b) => a.start
 
 /**
  * Where the pop-ups go: one per mention of "avatar(s)" (from its "AI"),
- * held to the end of the sentence within 2.6–4.2 s, at least 5 s apart,
- * never over clips already on screen, the hook or the call to action.
+ * held to the end of the sentence within 2.6–4.2 s, at least 5 s apart
+ * (20 s in a long video, up to 8 of them), never over clips already on
+ * screen, the hook or the call to action.
  */
 export function avatarSpans(words: CaptionWord[], durationS: number, taken: AvatarSpan[] = []): AvatarSpan[] {
   const spans: AvatarSpan[] = [];
+  const long = durationS > LONG_S;
+  const most = long ? LONG_MAX_CUES : MAX_CUES;
+  const gap = long ? LONG_GAP_S : GAP_S;
   let lastEnd = -Infinity;
-  for (let i = 0; i < words.length && spans.length < MAX_CUES; i++) {
+  for (let i = 0; i < words.length && spans.length < most; i++) {
     if (!isAvatar(words[i])) continue;
     const from = isAi(words[i - 1]) ? words[i - 1] : words[i];
     const start = r2(Math.max(0, from.start - 0.08));
-    if (start < HEAD_S || start > durationS - TAIL_S || start < lastEnd + GAP_S) continue;
+    if (start < HEAD_S || start > durationS - TAIL_S || start < lastEnd + gap) continue;
     const minEnd = start + MIN_S;
     const maxEnd = Math.min(start + MAX_S, durationS - 1.5);
     let end = minEnd;
@@ -102,7 +112,7 @@ function seeded(seed: string): () => number {
  * its video from a random spot past its first half-second. `clipBase` is the
  * index of the first avatar video in the edit's clip list.
  */
-export function avatarCues(spans: AvatarSpan[], videos: AvatarVideo[], seed: string, clipBase = 0): { cues: MediaCue[]; used: AvatarVideo[] } {
+export function avatarCues(spans: AvatarSpan[], videos: AvatarVideo[], seed: string, clipBase = 0, box: MediaBox = AVATAR_BOX): { cues: MediaCue[]; used: AvatarVideo[] } {
   if (!spans.length || !videos.length) return { cues: [], used: [] };
   const rand = seeded(seed);
   const order = videos.map((v, i) => ({ v, i, k: rand() })).sort((a, b) => a.k - b.k);
@@ -120,7 +130,7 @@ export function avatarCues(spans: AvatarSpan[], videos: AvatarVideo[], seed: str
       from,
       to: r2(Math.min(pick.v.durationS, from + length)),
       layout: "window",
-      box: { ...AVATAR_BOX },
+      box: { ...box },
       fit: "fill",
     };
   });

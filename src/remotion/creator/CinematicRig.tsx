@@ -7,7 +7,7 @@ import type { CalendarCard, CheckCard, CinematicCard, CinematicPlan, CounterCard
 import { full } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
-import { CAPTION_Y, CARD_Y, clamp, easeOut, Grain, HBlurDefs, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
+import { CARD_Y, CardSpace, clamp, easeOut, Grain, HBlurDefs, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useCreatorFrame, useT, type SfxCue } from "./shared";
 
 /**
  * The new way, "Cinematic" (Dec 4 2026): dark and warm, everything over the
@@ -32,18 +32,21 @@ export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, d
   const shown = useMemo(() => shownWords(words), [words]);
   const captionsOn = overlays.captions !== false;
   const sfx = useMemo(() => [...cinematicSfx(plan), ...mediaSfx(media)], [plan, media]);
+  const f = useCreatorFrame();
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical look="creator" />}
+      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
       <AbsoluteFill style={{ background: "radial-gradient(ellipse 85% 70% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%)" }} />
       <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
       <Grain opacity={0.06} />
       {captionsOn && <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} />}
-      {plan.cards.map((c, i) => (
-        <Card key={i} card={c} />
-      ))}
-      {overlays.title && <TitleBanner title={overlays.title} vertical at={overlays.layout?.title} scale={overlays.sizes?.title} />}
+      <CardSpace>
+        {plan.cards.map((c, i) => (
+          <Card key={i} card={c} />
+        ))}
+      </CardSpace>
+      {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
       <SfxTrack cues={sfx} />
     </AbsoluteFill>
   );
@@ -95,11 +98,13 @@ function until(captions: TwoTierCaption[], i: number, words: CaptionWord[], dura
 
 const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words: CaptionWord[]; shown: string[] }> = ({ cap, until: end, idx, words, shown }) => {
   const t = useT();
+  const f = useCreatorFrame();
+  const k = f.captionScale;
   const picked = words.map((w, i) => ({ w, text: shown[i] })).filter(({ w }) => w.start >= cap.from - 0.001 && w.start < cap.to - 0.001);
   const top = cap.split !== undefined ? picked.filter(({ w }) => w.start < cap.split! - 0.001) : [];
   const big = cap.split !== undefined ? picked.filter(({ w }) => w.start >= cap.split! - 0.001) : picked;
   if (!big.length && !top.length) return null;
-  const size = bigSize(big.map((x) => x.text).join(" "));
+  const size = bigSize(big.map((x) => x.text).join(" ")) * k;
   const enter = cap.whip ? ramp(t, cap.from - 0.02, cap.from + 0.2) : 1;
   const blur = (1 - enter) * 46;
   const out = interpolate(t, [end - 0.09, end], [1, 0], clamp);
@@ -127,9 +132,9 @@ const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words
       <div
         style={{
           position: "absolute",
-          left: 60,
-          right: 60,
-          top: CAPTION_Y,
+          left: f.captionInset,
+          right: f.captionInset,
+          top: f.captionY,
           transform: `translate(${(1 - enter) * -380}px, -50%)`,
           filter: blur > 0.5 ? `url(#cap-whip-${idx})` : undefined,
           opacity: out,
@@ -144,13 +149,13 @@ const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words
             style={{
               fontFamily: TIGHT,
               fontWeight: 600,
-              fontSize: 58,
+              fontSize: 58 * k,
               lineHeight: 1.05,
               letterSpacing: "-0.025em",
               color: "#fff",
               textShadow: "0 4px 22px rgba(0,0,0,0.6)",
-              transform: "translateX(-28px)",
-              maxWidth: 900,
+              transform: `translateX(${-28 * k}px)`,
+              maxWidth: f.topMax,
             }}
           >
             {top.map((x, i) => word(x, i, false))}
@@ -165,8 +170,8 @@ const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words
               lineHeight: 0.98,
               letterSpacing: "-0.04em",
               marginTop: top.length ? 4 : 0,
-              transform: top.length ? "translateX(26px)" : undefined,
-              maxWidth: 960,
+              transform: top.length ? `translateX(${26 * k}px)` : undefined,
+              maxWidth: f.bigMax,
             }}
           >
             {big.map((x, i) => word(x, i, true))}

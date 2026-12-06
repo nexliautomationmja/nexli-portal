@@ -8,7 +8,7 @@ import { compact } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
 import { autoTwoTier } from "./plan";
-import { CARD_Y, clamp, easeOut, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useT, type SfxCue } from "./shared";
+import { CARD_Y, CardSpace, clamp, easeOut, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useCreatorFrame, useT, type SfxCue } from "./shared";
 import { BUTTON_TAP_DELAY, Cursor, TwoTierCaptions } from "./CinematicRig";
 
 /**
@@ -42,16 +42,21 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
   const captions = useMemo(() => plan.captions ?? autoTwoTier(words, shown, blocked), [plan.captions, words, shown, blocked]);
   const titled = Boolean(overlays.title);
   const sfx = useMemo(() => [...keynoteSfx(plan), ...mediaSfx(media)], [plan, media]);
+  const f = useCreatorFrame();
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade="contrast(1.04) saturate(1.03)" cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical look="creator" />}
+      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
       {overlays.captions !== false && <TwoTierCaptions captions={captions} cards={[]} words={words} shown={shown} durationS={durationS} hideDuring={blocked} />}
       {plan.slides.map((s, i) => (
         <Slide key={i} slide={s} titled={titled} />
       ))}
-      {plan.pill && <ClosingPill text={plan.pill.text} at={plan.pill.at} />}
-      {overlays.title && <TitleBanner title={overlays.title} vertical at={overlays.layout?.title} scale={overlays.sizes?.title} />}
+      {plan.pill && (
+        <CardSpace>
+          <ClosingPill text={plan.pill.text} at={plan.pill.at} />
+        </CardSpace>
+      )}
+      {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
       <SfxTrack cues={sfx} />
     </AbsoluteFill>
   );
@@ -65,7 +70,11 @@ const SUB = "#4B4F5C";
 /** Content moves down this far under an Instagram-style title. */
 const TITLE_ROOM = 120;
 
-export const Slide: React.FC<{ slide: KeynoteSlide; titled: boolean }> = ({ slide, titled }) => {
+/** A full-screen slide: the tall sheet on a vertical video, the wide one on a 16:9 VSL. */
+export const Slide: React.FC<{ slide: KeynoteSlide; titled: boolean }> = ({ slide, titled }) =>
+  useCreatorFrame().wide ? <WideSlide slide={slide} /> : <TallSlide slide={slide} titled={titled} />;
+
+const TallSlide: React.FC<{ slide: KeynoteSlide; titled: boolean }> = ({ slide, titled }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const t = frame / fps;
@@ -291,6 +300,257 @@ const Flow: React.FC<{ slide: FlowSlide }> = ({ slide }) => {
               </svg>
             )}
             <Node at={n.at} top={top} text={n.text} icon={n.icon} done={i === nodes.length - 1 ? done : 0} />
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+};
+
+// ---------------------------------------------------------------- slides on a 16:9 VSL
+
+/**
+ * The same white sheet on a 16:9 VSL (Dec 6 2026): wider than the frame
+ * with its top and bottom edges showing, tilted and drifting the same way,
+ * and laid out side by side — the label and the big figure on the left, the
+ * chart that builds on the right; a flow runs left to right.
+ */
+const WideSlide: React.FC<{ slide: KeynoteSlide }> = ({ slide }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const t = frame / fps;
+  if (t < slide.start || t >= slide.end) return null;
+  const s = spring({ frame: frame - Math.round(slide.start * fps), fps, config: { damping: 18, stiffness: 120, mass: 0.8 } });
+  const life = (t - slide.start) / Math.max(0.1, slide.end - slide.start);
+  const blur = (1 - Math.min(1, s * 1.1)) * 22;
+  return (
+    <AbsoluteFill style={{ background: "linear-gradient(160deg, #E9E8F0 0%, #F7F7FA 45%, #E4E3EC 100%)", overflow: "hidden" }}>
+      <div
+        style={{
+          position: "absolute",
+          left: -110,
+          top: 92,
+          width: 2140,
+          height: 900,
+          transform: `perspective(3400px) translateY(${(1 - s) * 70}px) rotateX(${5 - 1.5 * life}deg) rotateY(${-10 + 3 * s + life * 1.6}deg) rotateZ(${-6.5 + 4 * s - life * 0.9}deg) scale(${1.2 - 0.2 * s + life * 0.03})`,
+          transformOrigin: "45% 45%",
+          background: "linear-gradient(180deg, #FFFFFF, #FBFBFD)",
+          boxShadow: "0 50px 140px rgba(48,36,92,0.22), 0 6px 20px rgba(48,36,92,0.08)",
+          borderRadius: 18,
+          filter: blur > 0.3 ? `blur(${blur.toFixed(2)}px)` : undefined,
+        }}
+      >
+        {slide.kind === "stat" && <WideStat slide={slide} />}
+        {slide.kind === "bars" && <WideBars slide={slide} />}
+        {slide.kind === "trend" && <WideTrend slide={slide} />}
+        {slide.kind === "flow" && <WideFlow slide={slide} />}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+/** Where the wide sheet's content starts (its left edge is off the frame). */
+const W_LEFT = 260;
+const W_LABEL_TOP = 196;
+const W_HUGE_TOP = 258;
+
+const WideLabel: React.FC<{ children: React.ReactNode; width?: number }> = ({ children, width = 1600 }) => (
+  <div style={{ position: "absolute", left: W_LEFT + 14, top: W_LABEL_TOP, width, fontFamily: INTER, fontWeight: 600, fontSize: 50, color: SUB, letterSpacing: "-0.01em" }}>{children}</div>
+);
+
+/** Huge type, shrunk to fit `room` px. */
+const WideHuge: React.FC<{ text: string; suffix?: string; max?: number; room: number }> = ({ text, suffix, max = 240, room }) => {
+  const fit = room - (suffix ? suffix.length * 0.5 * max * 0.34 : 0);
+  const size = Math.round(Math.min(max, fit / Math.max(1, text.length * 0.72)));
+  return (
+    <div style={{ position: "absolute", left: W_LEFT, top: W_HUGE_TOP, display: "flex", alignItems: "baseline", fontFamily: TIGHT, fontWeight: 800, color: INK, letterSpacing: "-0.065em", lineHeight: 1, whiteSpace: "nowrap" }}>
+      <span style={{ fontSize: size, fontVariantNumeric: "tabular-nums" }}>{text}</span>
+      {suffix && <span style={{ fontSize: Math.round(size * 0.34), color: NEXLI.blue, letterSpacing: "-0.03em", marginLeft: 8 }}>{suffix}</span>}
+    </div>
+  );
+};
+
+const WideStat: React.FC<{ slide: StatSlide }> = ({ slide }) => {
+  const t = useT();
+  const line = ramp(t, slide.start + 0.4, slide.start + 1.1);
+  return (
+    <>
+      <WideLabel>{slide.label}</WideLabel>
+      <WideHuge text={slide.value} suffix={slide.suffix} max={250} room={1500} />
+      {slide.sub && <div style={{ position: "absolute", left: W_LEFT + 14, top: 528, fontFamily: TIGHT, fontWeight: 800, fontSize: 84, color: NEXLI.blue, letterSpacing: "-0.03em" }}>{slide.sub}</div>}
+      <div style={{ position: "absolute", left: W_LEFT + 14, top: slide.sub ? 652 : 556, width: 900 * line, height: 14, borderRadius: 14, background: NEXLI.gradient }} />
+    </>
+  );
+};
+
+const WideBars: React.FC<{ slide: BarsSlide }> = ({ slide }) => {
+  const t = useT();
+  const bars = slide.bars.slice(0, 4);
+  if (!bars.length) return null;
+  const max = Math.max(...bars.map((b) => b.value), 1);
+  const barMax = 430;
+  let index = 0;
+  for (let i = 0; i < bars.length; i++) if (t >= bars[i].at - 0.08) index = i;
+  const from = index > 0 ? bars[index - 1].value : bars[index].value;
+  const p = index > 0 ? easeOut(interpolate(t, [bars[index].at - 0.08, bars[index].at + 0.55], [0, 1], clamp)) : 1;
+  const headline = compact(from + (bars[index].value - from) * p, slide.money);
+  const said = Math.max(1, bars.filter((b) => b.at <= slide.end).length);
+  const showSuffix = index === said - 1 && p >= 0.99;
+  const width = bars.length >= 4 ? 150 : 190;
+  return (
+    <>
+      <WideLabel width={760}>{slide.label}</WideLabel>
+      <WideHuge text={headline} suffix={showSuffix ? slide.suffix : undefined} max={230} room={720} />
+      <div style={{ position: "absolute", left: 1090, top: 180, width: 800, height: 600, display: "flex", alignItems: "flex-end", gap: bars.length >= 4 ? 40 : 64 }}>
+        {bars.map((b, i) => {
+          const g = t >= b.at - 0.08 ? ramp(t, b.at - 0.08, b.at + 0.5) : 0;
+          const h = Math.max(14, (b.value / max) * barMax) * g;
+          return (
+            <div key={i} style={{ width, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: 600 }}>
+              {g > 0 && <div style={{ fontFamily: TIGHT, fontWeight: 800, fontSize: 48, color: INK, letterSpacing: "-0.03em", marginBottom: 12, opacity: g, whiteSpace: "nowrap" }}>{b.label}</div>}
+              {g > 0 ? (
+                <div style={{ width, height: h, borderRadius: 24, background: "linear-gradient(180deg, #3B82F6, #06B6D4)", boxShadow: "0 18px 40px rgba(37,99,235,0.25)" }} />
+              ) : slide.ghosts ? (
+                <div style={{ width, height: Math.max(60, (b.value / max) * barMax * 0.8), borderRadius: 24, border: "4px dashed #D4D4DE" }} />
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+};
+
+const WideTrend: React.FC<{ slide: TrendSlide }> = ({ slide }) => {
+  const t = useT();
+  const draw = ramp(t, slide.start + 0.25, slide.start + Math.min(2, (slide.end - slide.start) * 0.6));
+  const tagAt = slide.tagAt ?? slide.start + 1.4;
+  const tag = slide.tag ? ramp(t, tagAt, tagAt + 0.25) : 0;
+  const id = `wtrend-${Math.round(slide.start * 100)}`;
+  return (
+    <>
+      <WideLabel width={760}>{slide.label}</WideLabel>
+      <WideHuge text={slide.word} max={250} room={720} />
+      <svg style={{ position: "absolute", left: 1040, top: 236 }} width="900" height="411" viewBox="0 0 920 420">
+        <defs>
+          <linearGradient id={`${id}-fill`} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stopColor={NEXLI.blue} stopOpacity="0.18" />
+            <stop offset="1" stopColor={NEXLI.blue} stopOpacity="0" />
+          </linearGradient>
+          <clipPath id={`${id}-clip`}>
+            <rect x="0" y="0" width={920 * draw} height="420" />
+          </clipPath>
+        </defs>
+        {[60, 160, 260, 360].map((y) => (
+          <line key={y} x1="0" x2="920" y1={y} y2={y} stroke="#E6E6EE" strokeWidth="2" />
+        ))}
+        <g clipPath={`url(#${id}-clip)`}>
+          <path d={`${TREND[slide.direction]} L 900 420 L 0 420 Z`} fill={`url(#${id}-fill)`} />
+          <path d={TREND[slide.direction]} fill="none" stroke={NEXLI.blue} strokeWidth="9" strokeLinecap="round" />
+        </g>
+        {draw > 0.98 && <circle cx="900" cy={TREND_END[slide.direction]} r={13 + Math.sin(t * 8) * 3} fill={NEXLI.blue} />}
+      </svg>
+      {slide.tag && (
+        <div
+          style={{
+            position: "absolute",
+            left: 1340,
+            top: 680,
+            padding: "16px 30px",
+            borderRadius: 99,
+            background: INK,
+            color: "#fff",
+            fontFamily: TIGHT,
+            fontWeight: 700,
+            fontSize: 44,
+            letterSpacing: "-0.02em",
+            opacity: tag,
+            transform: `scale(${0.8 + 0.2 * tag})`,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {slide.tag}
+        </div>
+      )}
+    </>
+  );
+};
+
+const WideNode: React.FC<{ at: number; left: number; top: number; width: number; height: number; text: string; icon: FlowSlide["nodes"][number]["icon"]; done: number }> = ({
+  at,
+  left,
+  top,
+  width,
+  height,
+  text,
+  icon,
+  done,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const s = spring({ frame: frame - Math.round(at * fps), fps, config: { damping: 13, stiffness: 170, mass: 0.7 } });
+  if (frame < Math.round(at * fps)) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left,
+        top,
+        width,
+        height,
+        borderRadius: 40,
+        background: "#fff",
+        boxShadow: "0 24px 60px rgba(48,36,92,0.16), 0 0 0 2px #EEEEF4",
+        padding: 36,
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        transform: `scale(${0.8 + 0.2 * s})`,
+        opacity: Math.min(1, s * 1.5),
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ width: 104, height: 104, borderRadius: 28, background: NEXLI.gradient, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <CreatorGlyph icon={icon} size={52} />
+        </div>
+        {done > 0 && (
+          <div style={{ width: 78, height: 78, borderRadius: 78, background: "#22C55E", display: "flex", alignItems: "center", justifyContent: "center", transform: `scale(${done})` }}>
+            <CreatorGlyph icon="check" size={42} />
+          </div>
+        )}
+      </div>
+      <div style={{ fontFamily: TIGHT, fontWeight: 800, fontSize: text.length > 14 ? 54 : 64, lineHeight: 1.02, color: INK, letterSpacing: "-0.04em" }}>{text}</div>
+    </div>
+  );
+};
+
+const WideFlow: React.FC<{ slide: FlowSlide }> = ({ slide }) => {
+  const t = useT();
+  const nodes = slide.nodes.slice(0, 3);
+  const three = nodes.length >= 3;
+  const width = three ? 480 : 560;
+  const gap = three ? 130 : 280;
+  const height = 310;
+  const top = 330;
+  const start = (2140 - (nodes.length * width + (nodes.length - 1) * gap)) / 2 + 30;
+  const done = slide.doneAt !== undefined ? ramp(t, slide.doneAt, slide.doneAt + 0.18) : 0;
+  return (
+    <>
+      <WideLabel>{slide.label}</WideLabel>
+      {nodes.map((n, i) => {
+        const left = start + i * (width + gap);
+        const next = nodes[i + 1];
+        const line = next ? ramp(t, n.at + 0.25, next.at) : 0;
+        return (
+          <React.Fragment key={i}>
+            {next && (
+              <svg style={{ position: "absolute", left: left + width, top: top + height / 2 - 40 }} width={gap} height="80" viewBox={`0 0 ${gap} 80`}>
+                <line x1="0" y1="40" x2={gap * line} y2="40" stroke="#C7C9D6" strokeWidth="8" strokeDasharray="4 18" strokeLinecap="round" />
+                {line > 0.99 && <circle cx={14 + ((t * 0.9) % 1) * (gap - 28)} cy="40" r="14" fill={NEXLI.blue} />}
+              </svg>
+            )}
+            <WideNode at={n.at} left={left} top={top} width={width} height={height} text={n.text} icon={n.icon} done={i === nodes.length - 1 ? done : 0} />
           </React.Fragment>
         );
       })}

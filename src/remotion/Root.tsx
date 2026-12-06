@@ -37,7 +37,7 @@ export const RIGS: Record<EditStyle, React.FC<EditProps>> = {
   vsl: feedable(VslRig),
   ladder: feedable(LadderRig),
   custom: feedable(CustomRig),
-  // The new way (creator/plan.ts): vertical only.
+  // The new way (creator/plan.ts): vertical ads and 16:9 VSLs (creator/shared.tsx useCreatorFrame).
   cinematic: feedable(CinematicRig),
   keynote: feedable(KeynoteRig),
   mix: feedable(MixRig),
