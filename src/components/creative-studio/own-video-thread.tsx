@@ -36,7 +36,7 @@ export function OwnVideoThread({ detail, onChange }: { detail: ProjectDetail; on
   async function replace(file: File, note = "") {
     const mime = videoMime(file);
     if (!mime) return setError("Upload an MP4 or MOV video.");
-    if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 1 GB (export it at 1080p).`);
+    if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 3 GB (export it at 1080p).`);
     if (rendering) return setError("Wait for the render to finish first.");
     setError(null);
     setWorking({ label: uploadingLabel(file, 0) });

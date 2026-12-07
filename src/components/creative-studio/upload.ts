@@ -70,7 +70,7 @@ function storageClient() {
 const overLimit = (message: string) => /maximum allowed size|exceeded|too large|payload/i.test(message);
 const overLimitError = (blob: Blob) =>
   new Error(
-    `This file is ${Math.round(blob.size / 1e6)} MB, over your storage upload limit. Raise “Upload file size limit” in Supabase → Storage → Settings (to 1 GB for the Remotion tab), or use a smaller file.`
+    `This file is ${Math.round(blob.size / 1e6)} MB, over your storage upload limit. Raise “Upload file size limit” in Supabase → Storage → Settings (to 3 GB for the Remotion tab), or use a smaller file.`
   );
 
 /**

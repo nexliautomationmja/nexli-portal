@@ -17,7 +17,8 @@ import { COMPOSITION_ID, FPS, type EditProps } from "@/remotion/types";
  */
 // 3008, not 3009: new AWS accounts cap Lambda memory at 3008 MB.
 export const LAMBDA_MEMORY_MB = 3008;
-export const LAMBDA_DISK_MB = 2048;
+/** 10 GB (the most Lambda has): each render copy downloads the videos it plays — your own video up to 3 GB, plus its screen recording. */
+export const LAMBDA_DISK_MB = 10240;
 export const LAMBDA_TIMEOUT_S = 900;
 
 /**

@@ -76,7 +76,7 @@ async function hearScreen(screen: Asset): Promise<TranscriptWord[]> {
   const url = (await signPaths([screen.storagePath], 3600)).get(screen.storagePath);
   if (!url) return [];
   try {
-    // Never read whole on the server (it can be 1 GB): by its link only.
+    // Never read whole on the server (it can be 3 GB): by its link only.
     return (await transcribeUrl(url, () => Promise.reject(new Error("by link only")))).words;
   } catch (err) {
     console.warn("[creative-studio] hearing the screen recording failed (treated as no sound):", err instanceof Error ? err.message : err);

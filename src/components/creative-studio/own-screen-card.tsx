@@ -58,7 +58,7 @@ export function OwnScreenCard({ detail, onChange }: { detail: ProjectDetail; onC
   async function upload(file: File) {
     const mime = videoMime(file);
     if (!mime) return setError("Upload an MP4 or MOV video.");
-    if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 1 GB (export it at 1080p).`);
+    if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 3 GB (export it at 1080p).`);
     setError(null);
     setUploading(uploadingLabel(file, 0));
     try {
@@ -169,7 +169,7 @@ export function OwnScreenCard({ detail, onChange }: { detail: ProjectDetail; onC
           >
             <SvgIcon d={SP.upload} size={20} />
             <span className="text-sm font-semibold text-white">{uploading ?? "Add your screen recording"}</span>
-            <span className="text-xs text-neutral-500">MP4 or MOV, up to 1 GB. With the microphone on, it lines up by itself.</span>
+            <span className="text-xs text-neutral-500">MP4 or MOV, up to 3 GB. With the microphone on, it lines up by itself.</span>
           </button>
         </div>
       ) : (

@@ -29,8 +29,12 @@ interface OwnRow {
   edit: { status: string; version: number } | null;
 }
 
-/** The biggest video the tab takes (the bucket's limit; Supabase → Storage → Settings must allow it too). */
-export const OWN_MAX_BYTES = 1024 * 1024 * 1024;
+/**
+ * The biggest video the tab takes (the bucket's limit; Supabase → Storage →
+ * Settings must allow it too — Marcel set it to 3 GB on Dec 7 2026). Renders
+ * have the disk for it (remotion.ts LAMBDA_DISK_MB).
+ */
+export const OWN_MAX_BYTES = 3 * 1024 * 1024 * 1024;
 
 /** "Uploading IMG_4821.MOV · 980 MB… 42%" */
 export const uploadingLabel = (file: File, done: number) =>
@@ -110,7 +114,7 @@ export function OwnVideos({ studio }: { studio: StudioProp }) {
       setError(null);
       const mime = videoMime(file);
       if (!mime) return setError("Drop an MP4 or MOV video.");
-      if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Drop one under 1 GB (export it at 1080p).`);
+      if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Drop one under 3 GB (export it at 1080p).`);
       working.current = true;
       let id: string | null = null;
       try {
@@ -218,7 +222,7 @@ export function OwnVideos({ studio }: { studio: StudioProp }) {
                     <span className="[@media(hover:none)]:hidden">Drop or paste your video</span>
                     <span className="[@media(hover:hover)]:hidden">Tap to pick your video</span>
                   </span>
-                  <span className="text-xs text-neutral-400">MP4 or MOV, up to 1 GB. Vertical videos come out 9:16, wide ones 16:9.</span>
+                  <span className="text-xs text-neutral-400">MP4 or MOV, up to 3 GB. Vertical videos come out 9:16, wide ones 16:9.</span>
                 </>
               )}
             </button>
