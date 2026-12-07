@@ -606,7 +606,7 @@ export function StudioThread({ projectId }: { projectId: string }) {
           <Link
             href={p.youtube ? `/dashboard/youtube-studio/${p.youtube.videoId}` : studioHref(p.studio.key)}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 text-neutral-400 hover:bg-white/5 hover:text-white"
-            aria-label={p.youtube ? "Back to the YouTube video" : `Back to ${p.studio.name} studio`}
+            aria-label={p.youtube ? (p.youtube.training ? "Back to the training" : "Back to the YouTube video") : `Back to ${p.studio.name} studio`}
           >
             <SvgIcon d={SP.chevronLeft} />
           </Link>
@@ -644,7 +644,7 @@ export function StudioThread({ projectId }: { projectId: string }) {
               )}
               {p.youtube && (
                 <Link href={`/dashboard/youtube-studio/${p.youtube.videoId}`} className="inline-flex min-h-6 items-center text-[11px] font-semibold text-red-300 hover:text-white">
-                  ← YouTube video · Chapter {p.youtube.index + 1}
+                  ← {p.youtube.training ? "Free training · Part" : "YouTube video · Chapter"} {p.youtube.index + 1}
                 </Link>
               )}
               {p.hookOf && (

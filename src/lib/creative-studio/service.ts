@@ -325,8 +325,8 @@ export async function projectDetail(project: Project) {
       })),
       direction: project.brief?.direction ?? "",
       batchId: project.batchId ?? null,
-      /** A chapter of a YouTube Studio video (its page links back to the video); null on every other video. */
-      youtube: project.youtubeVideoId ? { videoId: project.youtubeVideoId, index: project.youtubeIndex ?? 0 } : null,
+      /** A chapter of a YouTube Studio video or a free training (its page links back to it); null on every other video. */
+      youtube: project.youtubeVideoId ? { videoId: project.youtubeVideoId, index: project.youtubeIndex ?? 0, training: await isTrainingChapter(project.youtubeVideoId) } : null,
       /** Your own video, dropped in for the Remotion edit only (the Remotion tab): no frame, script or clips. */
       ownVideo: project.ownVideo,
       /** Which studio this video lives in (Nexli's or a client firm's). */
@@ -636,4 +636,11 @@ export async function rebuildPrompts(project: Project): Promise<void> {
       .set({ prompt: d.prompt, durationS: d.durationS, model: d.model, updatedAt: new Date() })
       .where(eq(creativeClips.id, c.id));
   }
+}
+
+/** Whether a chapter's long video is a free training (Dec 7 2026), not a YouTube video. */
+async function isTrainingChapter(videoId: string): Promise<boolean> {
+  const { youtubeVideos } = await import("@/lib/youtube-studio/tables");
+  const [row] = await db.select({ kind: youtubeVideos.kind }).from(youtubeVideos).where(eq(youtubeVideos.id, videoId)).limit(1);
+  return row?.kind === "training";
 }

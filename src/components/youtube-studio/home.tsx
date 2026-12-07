@@ -249,6 +249,7 @@ export function YoutubeHome() {
                   <div className="min-w-0 flex-1">
                     <p className="line-clamp-2 text-sm font-bold text-white group-hover:text-red-100">{v.title}</p>
                     <p className="mt-1 text-[11px] text-neutral-400">
+                      {v.kind === "training" ? <span className="mr-1 rounded bg-blue-500/20 px-1.5 py-0.5 font-bold text-blue-200">Free training</span> : null}
                       {v.stage}
                       {v.broll ? " · B-roll" : ""}
                     </p>

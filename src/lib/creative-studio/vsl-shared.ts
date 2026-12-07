@@ -69,6 +69,21 @@ export const VSL_QUALIFIER: Record<VslAudience, string> = {
   all_in_one: "We work with established C-P-A firms doing 1 million to 5 million plus a year whose owners want the firm to stop running on them.",
 };
 
+/**
+ * Who a free training (Dec 7 2026) is for, by audience: the same four as the
+ * sales VSL, said as who's watching and what they want to learn.
+ */
+export const TRAINING_AUDIENCE: Record<VslAudience, string> = {
+  running_ads:
+    "For owners and partners of established U.S. C-P-A firms already spending about ten thousand dollars or more a month on Meta ads: their ads bring leads, not fifteen-thousand-dollar planning engagements, their creative runs dry, and booked prospects arrive cold. Teach what they're missing. Don't use the 1 million to 5 million range.",
+  better_clients:
+    "For owners of established U.S. C-P-A firms doing 1 million to 5 million plus a year that don't run ads yet and want better clients: business owners who pay for tax planning, fifteen thousand dollars and up, instead of more returns. Ads are new to them: teach the mechanism plainly. Never say or imply they already run ads.",
+  better_systems:
+    "For owners of established U.S. C-P-A firms doing 1 million to 5 million plus a year whose growth still runs through them (referrals, networking, their own follow-up). Teach the pillars as the parts of one acquisition system that runs without them. Never assume they run ads or that they don't; time versus money stays out of the opening.",
+  all_in_one:
+    "For owners of established U.S. C-P-A firms doing 1 million to 5 million plus a year who carry everything: the firm looks successful and funds the family's life, it runs on them, they wait on referrals, they're exhausted. Name it calmly and specifically in second person (never claimed experience, family in neutral words), then teach the way out. Never promise their life, time or finances will improve.",
+};
+
 /** The framework's edit specification (§8), for Claude's layout of a Nexli VSL's edit. */
 export const VSL_EDIT_SPEC = `This is one of Nexli's own VSLs, edited to the Nexli VSL framework (v3):
 - Captions on: word-level captions all the way through. No music.

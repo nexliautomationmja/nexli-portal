@@ -26,6 +26,15 @@ export const youtubeVideos = pgTable("youtube_videos", {
     .references(() => users.id, { onDelete: "cascade" }),
   createdBy: uuid("created_by"),
   title: text("title").notNull().default("Untitled YouTube video"),
+  /**
+   * "youtube" = a YouTube video (the default); "training" = a Nexli free-training
+   * VSL (Dec 7 2026, Marcel: "more of a VSL that is going to be like a free
+   * training … 20, 25 to 30 minutes"): the same chapters, written and edited
+   * as a training for the landing page, with no YouTube package.
+   */
+  kind: text("kind").$type<"youtube" | "training">().notNull().default("youtube"),
+  /** A training's audience (one of the VSL's four, vsl-shared.ts). Null on YouTube videos. */
+  vslAudience: text("vsl_audience").$type<import("@/lib/creative-studio/vsl-shared").VslAudience | null>(),
   topic: text("topic").notNull().default(""),
   targetMinutes: integer("target_minutes").notNull(),
   /** Who presents: a saved presenter, or null = Daniela. */
@@ -80,6 +89,9 @@ export function ensureYoutubeTables(): Promise<void> {
         )
       `);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS "youtube_videos_owner_idx" ON "youtube_videos" ("owner_id", "created_at")`);
+      // Dec 7 2026: free trainings (a VSL made the YouTube way) live here too.
+      await db.execute(sql`ALTER TABLE "youtube_videos" ADD COLUMN IF NOT EXISTS "kind" text NOT NULL DEFAULT 'youtube'`);
+      await db.execute(sql`ALTER TABLE "youtube_videos" ADD COLUMN IF NOT EXISTS "vsl_audience" text`);
     })().catch((err) => {
       ensured = null; // retry on the next request
       throw err;

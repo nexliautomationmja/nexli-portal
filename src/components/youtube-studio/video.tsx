@@ -113,6 +113,7 @@ export function YoutubeVideo({ videoId }: { videoId: string }) {
               {video.title}
             </h1>
             <p className="text-[11px] text-neutral-400">
+              {video.kind === "training" ? "Free training · " : ""}
               {video.targetMinutes === 60 ? "1 hour" : `${video.targetMinutes} min`} after cuts · {video.broll ? "presenter + stock B-roll" : "presenter only"} · {video.presenter?.name ?? "Daniela"}
             </p>
           </div>
@@ -133,7 +134,7 @@ export function YoutubeVideo({ videoId }: { videoId: string }) {
             <>
               {/* Made: the chapters lead; the outline they came from folds away. */}
               <ChapterBoard video={video} onVideo={setVideo} onError={setError} />
-              <ThumbnailCard videoId={video.id} />
+              {video.kind !== "training" && <ThumbnailCard videoId={video.id} />}
               <details className="group rounded-3xl border border-white/10 bg-white/[0.02]">
                 <summary className="cursor-pointer list-none px-4 py-3 text-sm font-bold text-neutral-300 hover:text-white">
                   The outline <span className="font-normal text-neutral-500">· {video.outline.chapters.length} chapters · {video.outlineMinutes} min</span>

@@ -16,6 +16,9 @@ import { CREDITS_PER_SECOND } from "@/lib/creative-studio/prompts";
 export const LENGTHS = [5, 10, 15, 20, 30, 45, 60] as const;
 export type Length = (typeof LENGTHS)[number];
 
+/** A free training's lengths (Dec 7 2026, Marcel: "20, 25 to 30 minutes … I don't need it to be an hour"). */
+export const TRAINING_LENGTHS = [20, 25, 30] as const;
+
 // ── Calibration (starting values; the board measures each chapter's real words) ──
 
 /** Spoken words per minute AFTER the auto-cut (2.4 words/s as written × the cut's 1.2× speed). */
@@ -184,6 +187,28 @@ export function youtubeEditInstruction(index: number, count: number, chapterTitl
     last ? "No qualifier band. At the very end, one card: “Book a call: link in the description”." : "No qualifier band and no call-to-action banner.",
   ].join(" ");
 }
+
+/**
+ * How a free training's chapter is edited (Remotion's "custom" style): the
+ * captions on (a landing-page video often plays muted), "Part N" for the
+ * first seconds of each module after the first, cards for the key numbers
+ * and named steps, and the last module ends on the call to action.
+ */
+export function trainingEditInstruction(index: number, count: number, chapterTitle: string): string {
+  const first = index === 0;
+  const last = index === count - 1;
+  return [
+    "A chapter of a Nexli free training (a long VSL on a landing page), 16:9. Captions on.",
+    first ? "No title banner: this chapter opens the training." : `Title banner "Part ${index + 1}: ${chapterTitle.replace(/"/g, "'")}" for the first 4 seconds only.`,
+    "Cards for the key numbers and the named steps (the script's “Card:” notes), short, about one every 30–45 seconds, never while a full-screen clip is on screen.",
+    "Gentle zooms (1.06–1.12) on the strongest lines, at most one every 20 seconds.",
+    last ? "No qualifier band until the end: in the last 10 seconds, one CTA card “See if your firm qualifies ↓”." : "No qualifier band and no call-to-action banner.",
+  ].join(" ");
+}
+
+/** The edit instruction for a chapter of this kind of video. */
+export const chapterEditInstruction = (kind: "youtube" | "training", index: number, count: number, chapterTitle: string) =>
+  kind === "training" ? trainingEditInstruction(index, count, chapterTitle) : youtubeEditInstruction(index, count, chapterTitle);
 
 /** "0:00", "4:12", "1:02:03": a YouTube chapter timestamp. */
 export function fmtTimestamp(seconds: number): string {

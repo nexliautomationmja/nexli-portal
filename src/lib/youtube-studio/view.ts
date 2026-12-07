@@ -20,6 +20,9 @@ export interface ChapterLite {
 /** What the YouTube video page gets. */
 export interface YoutubeVideoView {
   id: string;
+  /** "training" = a Nexli free training (a VSL made the YouTube way): no YouTube package or thumbnail. */
+  kind: "youtube" | "training";
+  vslAudience: string | null;
   title: string;
   topic: string;
   targetMinutes: number;
@@ -42,6 +45,7 @@ export interface YoutubeVideoView {
 /** A video in the home page's list. */
 export interface YoutubeVideoCard {
   id: string;
+  kind: "youtube" | "training";
   title: string;
   targetMinutes: number;
   broll: boolean;
@@ -66,6 +70,8 @@ export async function videoView(video: YoutubeVideo): Promise<YoutubeVideoView> 
   const urls = await signPaths([video.frame?.path]);
   return {
     id: video.id,
+    kind: video.kind === "training" ? "training" : "youtube",
+    vslAudience: video.vslAudience ?? null,
     title: video.title,
     topic: video.topic,
     targetMinutes: video.targetMinutes,
@@ -122,6 +128,7 @@ export async function videoCards(ownerId: string): Promise<YoutubeVideoCard[]> {
     const stage = mine.length ? `${mine.length} chapters` : r.outline ? "Outline ready" : "Planning";
     return {
       id: r.id,
+      kind: r.kind === "training" ? ("training" as const) : ("youtube" as const),
       title: r.title,
       targetMinutes: r.targetMinutes,
       broll: r.broll,

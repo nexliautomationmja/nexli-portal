@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { ChapterVideo } from "@/lib/youtube-studio/chapters";
 import type { YoutubeVideoView } from "@/lib/youtube-studio/view";
-import { FIT_OFF, chapterSize, fitNote, minutesOfWords, youtubeEditInstruction } from "@/lib/youtube-studio/shared";
+import { FIT_OFF, chapterEditInstruction, chapterSize, fitNote, minutesOfWords } from "@/lib/youtube-studio/shared";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { SYNE } from "@/components/launch-pad";
 import { api, send } from "@/components/creative-studio/client";
@@ -77,7 +77,7 @@ export function ChapterBoard({ video, onVideo, onError }: { video: YoutubeVideoV
         Make the {n} chapters
       </p>
       <p className="mt-1 text-xs leading-relaxed text-neutral-300">
-        Each chapter becomes its own video: {video.frameUrl ? "every one starts from your frame" : "Manus makes the look on chapter 1 and you pick it for all of them"}, Claude writes its script with the YouTube rules (chapter 1 first), and you
+        Each chapter becomes its own video: {video.frameUrl ? "every one starts from your frame" : "Manus makes the look on chapter 1 and you pick it for all of them"}, Claude writes its script with the {video.kind === "training" ? "free-training" : "YouTube"} rules (chapter 1 first), and you
         approve them all at once before anything goes to Kling. Save any outline changes first: the chapters are made from it as it is.
       </p>
       <button type="button" onClick={() => void make()} disabled={making || n < 3} className={`${YT_CTA_CLASSES} mt-3 !inline-flex`}>
@@ -220,7 +220,7 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
         if (v.finalCut && !v.edit && count("edit") < LIMIT.edit) {
           const title = outline.chapters[v.index]?.title ?? "";
           run(p, "edit", "Claude is laying out the edit…", () =>
-            send(api(`${p}/edit/start`), "POST", { style: "custom", instruction: youtubeEditInstruction(v.index, list.length, title) })
+            send(api(`${p}/edit/start`), "POST", { style: "custom", instruction: chapterEditInstruction(video.kind, v.index, list.length, title) })
           );
           continue;
         }
@@ -233,7 +233,7 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
       stopped = true;
       clearInterval(t);
     };
-  }, [refresh, run, outline, video.id]);
+  }, [refresh, run, outline, video.id, video.kind]);
 
   if (!chapters || !outline) return <div className="h-32 animate-pulse rounded-3xl bg-white/5" />;
 
@@ -388,7 +388,8 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
       </div>
 
       {(done === chapters.length || video.stitch) && <FinalCard video={video} ready={done === chapters.length} onVideo={onVideo} />}
-      {chapters.every((v) => v.finalCut) && <PackageCard key={video.package?.at ?? "none"} video={video} onVideo={onVideo} />}
+      {/* A free training goes on a landing page: no YouTube title, description, tags or captions file. */}
+      {video.kind !== "training" && chapters.every((v) => v.finalCut) && <PackageCard key={video.package?.at ?? "none"} video={video} onVideo={onVideo} />}
 
       <ol className="space-y-2">
         {chapters.map((v) => {
@@ -473,7 +474,7 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
     <div className="rounded-3xl border border-red-500/30 bg-red-500/[0.06] p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[15px] font-bold text-white" style={SYNE}>
-          The YouTube video
+          {video.kind === "training" ? "The training" : "The YouTube video"}
         </p>
         {st?.status === "done" && (
           <Chip tone={st.current ? "green" : "amber"}>
@@ -500,7 +501,9 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
       ) : (
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <p className="min-w-0 flex-1 text-sm text-neutral-200">
-            {ready ? "Every chapter is rendered. Join them into one MP4 for YouTube: the video is copied as it is (no quality loss), only the sound is evened out at the joins." : "Render every chapter first."}
+            {ready
+              ? `Every chapter is rendered. Join them into one MP4 for ${video.kind === "training" ? "your landing page" : "YouTube"}: the video is copied as it is (no quality loss), only the sound is evened out at the joins.`
+              : "Render every chapter first."}
           </p>
           {ready && (
             <button type="button" onClick={() => void join()} disabled={live} className={`${YT_CTA_CLASSES} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>

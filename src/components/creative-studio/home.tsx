@@ -14,6 +14,9 @@ import { META_LIME, MetaChip, MetaLogo } from "@/components/creative-studio/meta
 import { assignFrames, BATCH_MAX } from "@/lib/creative-studio/batch-shared";
 import { MAX_SCENES } from "@/lib/creative-studio/prompts";
 import { VSL_AUDIENCES, type VslAudience } from "@/lib/creative-studio/vsl-shared";
+import { TrainingOptions, type TrainingMinutes } from "@/components/creative-studio/training-options";
+import { ytApi, ytHref, ytSend } from "@/components/youtube-studio/ui";
+import { uploadVideoFrame } from "@/components/youtube-studio/upload";
 import { useIsTouch } from "@/lib/use-media";
 import { inStudioQs, studioHref } from "@/components/creative-studio/client";
 import type { StudioView } from "@/lib/creative-studio/studios";
@@ -79,6 +82,10 @@ export function StudioHome({ studio }: { studio: StudioView }) {
   const [count, setCount] = useState(1);
   // Who a Nexli VSL speaks to: firms already running ads (v3) or firms that want better clients.
   const [audience, setAudience] = useState<VslAudience>("running_ads");
+  // A Nexli VSL's style (Dec 7 2026): the Jeremy Haynes sales VSL, or a 20–30 minute free training (made in chapters).
+  const [vslStyle, setVslStyle] = useState<"sales" | "training">("sales");
+  const [trainingMinutes, setTrainingMinutes] = useState<TrainingMinutes>(25);
+  const [trainingBroll, setTrainingBroll] = useState(false);
   // Who presents the next video (null = the studio's default: Daniela in Nexli's; a firm's AI avatar when it has one).
   const [presenter, setPresenter] = useState<{ id: string; name: string } | null>(studio.avatar ?? null);
   const [batches, setBatches] = useState<BatchRow[]>([]);
@@ -112,6 +119,35 @@ export function StudioHome({ studio }: { studio: StudioView }) {
   }, [qs, client, studio.avatar]);
 
   const nexliVsl = (f: CreativeFormat) => f === "vsl_16x9" && !client;
+  const training = nexliVsl(format) && vslStyle === "training";
+
+  /** A free training: a long VSL made in chapters (YouTube Studio's engine); it opens there to plan the modules. */
+  async function startTraining(text: string, frame: File | undefined): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    const r = await ytSend<{ id: string }>(ytApi(), "POST", {
+      kind: "training",
+      vslAudience: audience,
+      topic: text,
+      targetMinutes: trainingMinutes,
+      presenterId: presenter?.id ?? null,
+      broll: trainingBroll,
+    });
+    if (!r.ok) {
+      setBusy(false);
+      setError(r.error);
+      return false;
+    }
+    if (frame) {
+      try {
+        await uploadVideoFrame(r.data.id, frame);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Couldn't upload the frame. Add it on the training's page.");
+      }
+    }
+    router.push(ytHref(r.data.id));
+    return true;
+  }
 
   function changeFormat(f: CreativeFormat) {
     setFormat(f);
@@ -240,6 +276,13 @@ export function StudioHome({ studio }: { studio: StudioView }) {
   }
 
   async function start({ text, images, video, videos, videoMode, format: fmt, count: n, recreate }: ComposerSubmit): Promise<boolean> {
+    if (nexliVsl(fmt) && vslStyle === "training") {
+      if (video || videos.length) {
+        setError("A training is made from the outline: take the video off (one image can be the frame).");
+        return false;
+      }
+      return startTraining(text, images[0]);
+    }
     if (videos.length > 1 && videoMode === "recreate") return recreateMany(videos, text, fmt);
     if (video && n > 1) {
       setError("Videos with an uploaded video are made one at a time. Set it to 1 video, or take the video off to plan a batch.");
@@ -321,8 +364,38 @@ export function StudioHome({ studio }: { studio: StudioView }) {
         )}
 
         {nexliVsl(format) && (
-          <div className="lp-card mt-6 flex flex-col items-center gap-2" style={{ animationDelay: "0.12s" }}>
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">Who the VSL is for</p>
+          <div className="lp-card mt-6 flex flex-col items-center gap-2" style={{ animationDelay: "0.11s" }}>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">What kind of VSL</p>
+            <div className="grid w-full max-w-3xl grid-cols-1 gap-1 rounded-2xl border border-white/10 bg-white/[0.04] p-1 sm:grid-cols-2" role="group" aria-label="What kind of VSL">
+              {(
+                [
+                  { id: "sales", label: "Sales VSL", hint: "Jeremy Haynes structure (J1–J8): 6–9 minutes that sell the call" },
+                  { id: "training", label: "Free training", hint: "20–30 minutes that teach the concepts, then a soft next step" },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    setVslStyle(s.id);
+                    if (s.id === "training") setCount(1);
+                  }}
+                  aria-pressed={vslStyle === s.id}
+                  className={`min-h-11 flex-1 rounded-xl px-3 py-2 text-left transition-colors ${
+                    vslStyle === s.id ? "bg-blue-600 text-white shadow shadow-blue-600/30" : "text-neutral-300 hover:bg-white/5 hover:text-white"
+                  }`}
+                >
+                  <span className="block text-sm font-bold">{s.label}</span>
+                  <span className={`block text-[11px] leading-snug ${vslStyle === s.id ? "text-blue-100" : "text-neutral-400"}`}>{s.hint}</span>
+                </button>
+              ))}
+            </div>
+            {training && <TrainingOptions minutes={trainingMinutes} onMinutes={setTrainingMinutes} broll={trainingBroll} onBroll={setTrainingBroll} />}
+          </div>
+        )}
+        {nexliVsl(format) && (
+          <div className="lp-card mt-4 flex flex-col items-center gap-2" style={{ animationDelay: "0.12s" }}>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">{training ? "Who the training is for" : "Who the VSL is for"}</p>
             <div className="grid w-full max-w-3xl grid-cols-1 gap-1 rounded-2xl border border-white/10 bg-white/[0.04] p-1 sm:grid-cols-2" role="group" aria-label="Who the VSL is for">
               {VSL_AUDIENCES.map((a) => (
                 <button
@@ -358,25 +431,27 @@ export function StudioHome({ studio }: { studio: StudioView }) {
             autoFocus
             defaultText={prefill ?? undefined}
             placeholder={
-              count > 1
+              training
+                ? "What should the training teach? e.g. “How $1M–$5M firms bring in planning clients without referrals: the three pillars, with real numbers” — paste a frame if you have one"
+                : count > 1
                 ? `Describe the batch, e.g. “${count} ${format === "vsl_16x9" ? "VSLs" : "ads"} on scope creep” — paste frames if you have them`
                 : client
                   ? "Describe the video — paste the frame if you have it"
                   : `Describe the video — paste ${presenter ? `${presenter.name}'s frames` : "Daniela's frame"} if you have ${presenter ? "them" : "it"} (several = a story)`
             }
-            hint={count > 1 ? "Enter → Claude plans the batch for you to review" : "Enter to start · Shift+Enter for a new line"}
+            hint={training ? "Enter → Claude plans the training's modules for you to approve" : count > 1 ? "Enter → Claude plans the batch for you to review" : "Enter to start · Shift+Enter for a new line"}
             busy={busy || Boolean(planning) || Boolean(creating)}
             allowFormat
-            allowVideo={count === 1}
+            allowVideo={count === 1 && !training}
             videoLabel="React to"
             format={format}
             onFormat={changeFormat}
             count={count}
             onCount={setCount}
-            maxCount={BATCH_MAX[format]}
+            maxCount={training ? 1 : BATCH_MAX[format]}
             maxImages={MAX_SCENES}
-            allowRecreate={count === 1}
-            videoModes={count === 1}
+            allowRecreate={count === 1 && !training}
+            videoModes={count === 1 && !training}
             onSubmit={start}
           />
           {creating && !plan && (
