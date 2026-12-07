@@ -45,6 +45,7 @@ import { FxIcon, ICON_INFO } from "@/remotion/components/fx-icons";
 import { CTA_CLASSES, ProgressRing } from "@/components/launch-pad";
 import { OwnEditQuestions, type OwnStart } from "@/components/creative-studio/own-edit-questions";
 import { ScreenEditPanel } from "@/components/creative-studio/screen-edit-panel";
+import { LogosRow } from "@/components/creative-studio/logos-row";
 import { screenSpansOnCut } from "@/remotion/screen";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { api, send, videoFileName } from "@/components/creative-studio/client";
@@ -1485,6 +1486,11 @@ export function EditCard({
                 {/* Your own video's screen recording: how and when it shows in this edit. */}
                 {own && latest.props && !rendering && (latest.props.screen || detail.screen?.sync) && (
                   <ScreenEditPanel detail={detail} latest={latest} disabled={Boolean(busy)} onChange={onChange} onError={onError} onSeek={jump} />
+                )}
+
+                {/* Brand logos that pop up in the new way's captions where a brand is named. */}
+                {isCreatorStyle(latest.style) && latest.props && !rendering && (
+                  <LogosRow projectId={p.id} logos={latest.props.logos} vertical={vertical} disabled={Boolean(busy)} onChange={onChange} onError={onError} />
                 )}
 
                 {latest.status === "done" && latest.specs && (

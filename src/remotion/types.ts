@@ -265,6 +265,11 @@ export type EditProps = {
    * column. Custom and new-way rigs. Absence = exactly as before.
    */
   screen?: import("./screen").ScreenTrack;
+  /**
+   * Brand logos that pop up in the new way's captions where the brand is
+   * said (logos.ts). Absence = exactly as before.
+   */
+  logos?: import("./logos").BrandLogo[];
 };
 
 export const FPS = 60;

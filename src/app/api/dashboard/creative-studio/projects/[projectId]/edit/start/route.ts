@@ -19,6 +19,7 @@ import { screenChoiceOf, screenOf, screenTrackFor } from "@/lib/creative-studio/
 import { boardOnCut, settleScreen } from "@/lib/creative-studio/screen-edit";
 import type { StoredScreen } from "@/lib/creative-studio/tables";
 import { trainingPartOf } from "@/lib/youtube-studio/training-part";
+import { logosForWords } from "@/lib/creative-studio/brand-logos";
 import { trainingCreatorNote } from "@/lib/youtube-studio/shared";
 
 // A long VSL is planned in ad-sized parts, eight at a time (a cut-off part is asked once more).
@@ -169,6 +170,14 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const shown = withDisplay(words, lines.map((l) => l.line));
       // Daniela's own video: an AI avatar pops up wherever she mentions AI avatars (avatar-broll.ts).
       const avatars = await withAvatarBroll(project, shown, durationS, onscreen.media, keep?.media);
+      // Brand logos in the captions (brand-logos.ts), found beside the plan; the same as before on the same cut.
+      const keptLogos = keep && "logos" in keep ? keep.logos : undefined;
+      const logosP = keptLogos
+        ? Promise.resolve(keptLogos)
+        : logosForWords(access.ownerId, shown, { vertical: project.format !== "vsl_16x9", prev: prev?.props.logos }).catch((err) => {
+            console.error("[creative-studio] brand logos failed:", err instanceof Error ? err.message : err);
+            return null;
+          });
       // A free training's part (Dec 7 2026): Claude is told where it sits, and only the last part has the booking CTA.
       const part = await trainingPartOf(project);
       const planned = await proposeCreatorPlan(
@@ -193,6 +202,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const settled = settleScreen({ creator: answered, cut: own?.cut ?? undefined, durationS }, screenTrack);
       // The closing call to action wins over an avatar popping up under it.
       const media = clearOfCta(avatars.media, ctaStartOf(answered));
+      const logos = await logosP;
       const title = planned.title
         ? {
             text: planned.title,
@@ -233,6 +243,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           ...(instruction ? { instruction } : {}),
           ...(media ? { media } : {}),
           ...(settled.screen ? { screen: settled.screen } : {}),
+          ...(logos ? { logos } : {}),
           ...((sameCut && prev.props.format === project.format ? prev.props.fit : ownFit(project, finalCut)) ? { fit: "contain" as const } : {}),
           ...(own?.cut ? { cut: own.cut } : {}),
         },

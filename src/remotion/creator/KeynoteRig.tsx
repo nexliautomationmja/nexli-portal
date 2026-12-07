@@ -26,7 +26,7 @@ import { BUTTON_TAP_DELAY, Cursor, TwoTierCaptions } from "./CinematicRig";
 
 const PUNCH = 1.16;
 
-export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit, screen }) => {
+export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit, screen, logos }) => {
   const plan: KeynotePlan = useMemo(() => (creator?.style === "keynote" ? creator.keynote : { punches: [], slides: [] }), [creator]);
   const shots: PlateShot[] = useMemo(() => {
     const out: PlateShot[] = [{ at: 0, scale: 1, push: 0.03 }];
@@ -52,7 +52,7 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
           <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade="contrast(1.04) saturate(1.03)" cut={cut} fit={fit} />
         </ScreenStage>
         {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
-        {overlays.captions !== false && <TwoTierCaptions captions={captions} cards={[]} words={words} shown={shown} durationS={durationS} hideDuring={blocked} />}
+        {overlays.captions !== false && <TwoTierCaptions captions={captions} cards={[]} words={words} shown={shown} durationS={durationS} hideDuring={blocked} logos={logos} />}
         {plan.slides.map((s, i) => (
           <Slide key={i} slide={s} titled={titled} />
         ))}

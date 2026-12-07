@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
-import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { CaptionWord, EditProps } from "../types";
+import { logoCues, type BrandLogo } from "../logos";
 import { TitleBanner } from "../components/Overlays";
 import { MediaLayer } from "../components/MediaLayer";
 import { ScreenFade, ScreenProvider, ScreenStage } from "../components/ScreenStage";
@@ -24,7 +25,7 @@ import { CaptionsByHand, CARD_Y, CardSpace, clamp, easeOut, Grain, HBlurDefs, IN
 export const CLOSE = 1.22;
 export const GRADE = "contrast(1.07) saturate(1.05) brightness(0.97)";
 
-export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit, screen }) => {
+export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit, screen, logos }) => {
   const plan: CinematicPlan = useMemo(() => (creator?.style === "cinematic" ? creator.cinematic : { shots: [], captions: [], cards: [] }), [creator]);
   const shots: PlateShot[] = useMemo(
     () => plan.shots.map((s, i) => ({ at: s.at, scale: s.close ? CLOSE : 1, whip: s.whip, push: s.close ? 0 : i === 0 ? 0.04 : 0.03 })),
@@ -47,7 +48,7 @@ export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, d
           <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
         </ScreenFade>
         <Grain opacity={0.06} />
-        {captionsOn && <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} />}
+        {captionsOn && <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} logos={logos} />}
         <CardSpace>
           {plan.cards.map((c, i) => (
             <Card key={i} card={c} />
@@ -87,14 +88,17 @@ export const TwoTierCaptions: React.FC<{
   durationS: number;
   /** Other spans with no caption (the mix's full-screen slides). Absence = only the cards'. */
   hideDuring?: { start: number; end: number }[];
-}> = ({ captions, cards, words, shown, durationS, hideDuring }) => {
+  /** Brand logos that pop up with the words that name them (logos.ts). Absence = exactly as before. */
+  logos?: BrandLogo[];
+}> = ({ captions, cards, words, shown, durationS, hideDuring, logos }) => {
   const t = useT();
+  const logoAt = useMemo(() => logoCues(words, logos), [words, logos]);
   // Never under a card (or a slide).
   if (cards.some((c) => t >= c.start && t < (c.kind === "calendar" ? durationS + 1 : c.end))) return null;
   if (hideDuring?.some((s) => t >= s.start && t < s.end)) return null;
   const i = captions.findIndex((c, k) => t >= c.from - 0.03 && t < until(captions, k, words, durationS));
   if (i < 0) return null;
-  return <Caption cap={captions[i]} until={until(captions, i, words, durationS)} idx={i} words={words} shown={shown} />;
+  return <Caption cap={captions[i]} until={until(captions, i, words, durationS)} idx={i} words={words} shown={shown} logoAt={logoAt.size ? logoAt : undefined} />;
 };
 
 /** A caption leaves when the next one comes, or shortly after its last word. */
@@ -105,11 +109,18 @@ function until(captions: TwoTierCaption[], i: number, words: CaptionWord[], dura
   return Math.min(captions[i + 1]?.from ?? durationS, lastEnd + 0.35, durationS);
 }
 
-const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words: CaptionWord[]; shown: string[] }> = ({ cap, until: end, idx, words, shown }) => {
+const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words: CaptionWord[]; shown: string[]; logoAt?: Map<number, string> }> = ({
+  cap,
+  until: end,
+  idx,
+  words,
+  shown,
+  logoAt,
+}) => {
   const t = useT();
   const f = useCreatorFrame();
   const k = f.captionScale;
-  const picked = words.map((w, i) => ({ w, text: shown[i] })).filter(({ w }) => w.start >= cap.from - 0.001 && w.start < cap.to - 0.001);
+  const picked = words.map((w, i) => ({ w, text: shown[i], at: i })).filter(({ w }) => w.start >= cap.from - 0.001 && w.start < cap.to - 0.001);
   const top = cap.split !== undefined ? picked.filter(({ w }) => w.start < cap.split! - 0.001) : [];
   const big = cap.split !== undefined ? picked.filter(({ w }) => w.start >= cap.split! - 0.001) : picked;
   if (!big.length && !top.length) return null;
@@ -117,11 +128,12 @@ const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words
   const enter = cap.whip ? ramp(t, cap.from - 0.02, cap.from + 0.2) : 1;
   const blur = (1 - enter) * 46;
   const out = interpolate(t, [end - 0.09, end], [1, 0], clamp);
-  const word = (x: { w: CaptionWord; text: string }, i: number, bigLine: boolean) => {
+  const word = (x: { w: CaptionWord; text: string; at: number }, i: number, bigLine: boolean) => {
     const o = ramp(t, x.w.start - 0.05, x.w.start + 0.12);
-    return (
+    const logo = logoAt?.get(x.at);
+    const body = (
       <span
-        key={i}
+        key={logo ? undefined : i}
         style={{
           display: "inline-block",
           opacity: o,
@@ -133,6 +145,13 @@ const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words
       >
         {x.text}
       </span>
+    );
+    if (!logo) return body;
+    return (
+      <React.Fragment key={i}>
+        <LogoMark src={logo} o={o} />
+        {body}
+      </React.Fragment>
     );
   };
   return (
@@ -190,6 +209,24 @@ const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words
     </AbsoluteFill>
   );
 };
+
+/** A brand's logo, popping in just before the word that names it (logos.ts), as the word does. */
+const LogoMark: React.FC<{ src: string; o: number }> = ({ src, o }) => (
+  <span
+    style={{
+      display: "inline-block",
+      width: "0.9em",
+      height: "0.9em",
+      marginRight: "0.2em",
+      verticalAlign: "-0.12em",
+      opacity: o,
+      transform: `translateY(${(1 - o) * 16}px) scale(${0.6 + 0.4 * o})`,
+      filter: `blur(${((1 - o) * 12).toFixed(2)}px) drop-shadow(0 6px 18px rgba(0,0,0,0.5))`,
+    }}
+  >
+    <Img src={src} style={{ display: "block", width: "100%", height: "100%", objectFit: "contain", borderRadius: "22%" }} />
+  </span>
+);
 
 // ---------------------------------------------------------------- cards
 

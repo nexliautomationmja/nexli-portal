@@ -713,6 +713,8 @@ export interface EditPropsStored {
   creator?: import("@/remotion/creator/plan").CreatorPlan;
   /** Your own video's screen recording beside you (remotion/screen.ts). Absent on every other edit. */
   screen?: StoredScreen;
+  /** Brand logos in the new way's captions (remotion/logos.ts; small data URIs, nothing to sign). Absent = none. */
+  logos?: import("@/remotion/logos").BrandLogo[];
 }
 
 /** Your screen recording in an edit: the Remotion track, with the recording's asset id (kind screen_video) instead of a signed URL. */
@@ -875,6 +877,27 @@ export const creativeFeedRenders = pgTable("creative_feed_renders", {
   outputKey: text("output_key"),
   specs: jsonb("specs").$type<RenderSpecs | null>(),
   error: text("error"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+/**
+ * The brand logos found so far (Dec 7 2026, brand-logos.ts): one per brand
+ * per workspace, so a brand is fetched once and an uploaded logo is used from
+ * then on. The image is a small data URI (128 px WebP).
+ */
+export const creativeBrandLogos = pgTable("creative_brand_logos", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  ownerId: uuid("owner_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  /** The brand's name as matching sees it (logoToken of the whole name). */
+  key: text("key").notNull(),
+  name: text("name").notNull(),
+  domain: text("domain"),
+  /** Where the logo came from: the brand's site icon, the Simple Icons set, or an upload. */
+  source: text("source").$type<"site" | "simple-icons" | "upload">().notNull(),
+  dataUri: text("data_uri").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -1325,6 +1348,21 @@ export function ensureCreativeStudioTables(): Promise<void> {
       `);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_feed_renders_project_idx" ON "creative_feed_renders" ("project_id")`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_feed_renders_status_idx" ON "creative_feed_renders" ("status", "updated_at")`);
+      // Dec 7 2026: brand logos in the captions (brand-logos.ts), one per brand per workspace.
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "creative_brand_logos" (
+          "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          "owner_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+          "key" text NOT NULL,
+          "name" text NOT NULL,
+          "domain" text,
+          "source" text NOT NULL,
+          "data_uri" text NOT NULL,
+          "created_at" timestamp NOT NULL DEFAULT now(),
+          "updated_at" timestamp NOT NULL DEFAULT now(),
+          UNIQUE ("owner_id", "key")
+        )
+      `);
     })().catch((err) => {
       ensured = null; // retry on the next request
       throw err;

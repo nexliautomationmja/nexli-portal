@@ -17,7 +17,7 @@ import { CaptionsByHand, CardSpace, Grain, mediaSfx, shownWords, SfxTrack, useCr
  * full-screen slides for the numbers and the big ideas, each slide arriving
  * on a whoosh. One graphic at a time across cards and slides.
  */
-export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, media, cut, fit, creator, screen }) => {
+export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, media, cut, fit, creator, screen, logos }) => {
   const plan = useMemo<MixPlan>(() => (creator?.style === "mix" ? creator.mix : { shots: [], captions: [], cards: [], slides: [] }), [creator]);
   const shots: PlateShot[] = useMemo(
     () => plan.shots.map((s, i) => ({ at: s.at, scale: s.close ? CLOSE : 1, whip: s.whip, push: s.close ? 0 : i === 0 ? 0.04 : 0.03 })),
@@ -46,7 +46,7 @@ export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, duratio
         </ScreenFade>
         <Grain opacity={0.06} />
         {overlays.captions !== false && (
-          <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} hideDuring={plan.slides} />
+          <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} hideDuring={plan.slides} logos={logos} />
         )}
         <CardSpace>
           {plan.cards.map((c, i) => (

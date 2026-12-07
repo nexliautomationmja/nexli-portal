@@ -39,6 +39,7 @@
     "remotion": "4.0.540",
     "resend": "^6.9.3",
     "sharp": "^0.34.5",
+    "simple-icons": "16.38.1",
     "stripe": "^21.0.1",
     "web-push": "^4.0.0"
   },
