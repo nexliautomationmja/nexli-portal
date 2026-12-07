@@ -549,6 +549,13 @@ const overlaps = (a: { start: number; end: number }, spans: { start: number; end
 
 /** At most this many: `base` in an ad, about one per `every` seconds in a longer video. */
 const capFor = (durationS: number, base: number, every: number) => Math.max(base, Math.ceil(durationS / every));
+/**
+ * How often a long video may have a card or slide, and a punch-in: an ad keeps
+ * its caps; a 16:9 VSL runs at the ad's pace per second (Dec 7 2026, Marcel:
+ * the VSL should look the same as the ad), a graphic every ~10 s.
+ */
+const graphicEvery = (c: Pick<CreatorContext, "format">) => (isVsl(c) ? 10 : 20);
+const punchEvery = (c: Pick<CreatorContext, "format">) => (isVsl(c) ? 4 : 6);
 
 /** The calendar shows this month: its name, the weekday of its 1st (Monday = 0), and a Wednesday in its second week. */
 export function calendarMonth(now = new Date()): Pick<CalendarCard, "month" | "firstWeekday" | "pick"> {
@@ -644,7 +651,7 @@ function cleanCards(raw: RawCard[] | null | undefined, c: CreatorContext, said: 
   const list = oneAtATime(
     cards.filter((x) => x.kind !== "calendar" && (!calendar || x.end <= calendar.start + 0.01)),
     1
-  ).slice(0, capFor(D, 7, 20));
+  ).slice(0, capFor(D, 7, graphicEvery(c)));
   return [...list, ...(calendar && (!list.length || calendar.start >= list[list.length - 1].end) ? [calendar] : [])];
 }
 
@@ -734,7 +741,7 @@ function cleanSlides(raw: RawSlide[] | null | undefined, c: CreatorContext, said
       slides.push({ kind: "flow", start, end, label, nodes, ...(s.done_at !== null && inside(s.done_at) ? { doneAt: T(s.done_at) } : {}) });
     }
   }
-  return oneAtATime(slides, 1.2).slice(0, capFor(D, 7, 20));
+  return oneAtATime(slides, 1.2).slice(0, capFor(D, 7, graphicEvery(c)));
 }
 
 function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dropped: string[]): CinematicPlan {
@@ -763,7 +770,7 @@ function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], droppe
       .map((p) => ({ start: T(p.start), end: T(Math.min(p.end, p.start + 2.5)) }))
       .filter((p) => p.end - p.start >= 0.4 && !overlaps(p, blocked) && !overlaps(p, c.board ?? [])),
     0.4
-  ).slice(0, capFor(D, 14, 6));
+  ).slice(0, capFor(D, 14, punchEvery(c)));
   return { captions, punches, slides: kept, ...(pill ? { pill } : {}) };
 }
 
