@@ -13,6 +13,7 @@ import { EditCard, measureDuration } from "@/components/creative-studio/edit-car
 import { uploadFinalCut } from "@/components/creative-studio/final-cut-card";
 import { OWN_MAX_BYTES, formatForShape, readVideoShape, uploadingLabel, videoMime } from "@/components/creative-studio/own-videos";
 import { OwnCutCard } from "@/components/creative-studio/own-cut-card";
+import { clearRenderCopies, forUpload, heavyNote } from "@/components/creative-studio/render-copy";
 import { OwnScreenCard } from "@/components/creative-studio/own-screen-card";
 
 /**
@@ -33,14 +34,17 @@ export function OwnVideoThread({ detail, onChange }: { detail: ProjectDetail; on
   const rendering = latest?.status === "rendering";
 
   /** A new upload replaces the video (the edit card then offers to put the edit on it). */
-  async function replace(file: File, note = "") {
-    const mime = videoMime(file);
-    if (!mime) return setError("Upload an MP4 or MOV video.");
-    if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 3 GB (export it at 1080p).`);
+  async function replace(original: File, note = "") {
+    if (!videoMime(original)) return setError("Upload an MP4 or MOV video.");
     if (rendering) return setError("Wait for the render to finish first.");
     setError(null);
-    setWorking({ label: uploadingLabel(file, 0) });
+    setWorking({ label: "Reading your video…" });
     try {
+      // Too heavy to render (4K, very high bitrate)? A 1080p copy goes up instead (render-copy.ts).
+      const ready = await forUpload(original, (label) => setWorking({ label }));
+      const file = ready.file;
+      const mime = videoMime(file);
+      if (file.size > OWN_MAX_BYTES) throw new Error(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 3 GB (export it at 1080p).`);
       const shape = await readVideoShape(file);
       let d = await uploadFinalCut(p.id, new File([file], file.name, { type: mime }), note, shape, (done) => setWorking({ label: uploadingLabel(file, done) }));
       // A wide video replacing a vertical one (or the other way round) changes the frame for the next edit.
@@ -50,6 +54,8 @@ export function OwnVideoThread({ detail, onChange }: { detail: ProjectDetail; on
         if (r.ok) d = r.data;
       }
       onChange(d);
+      if (ready.copied) void clearRenderCopies();
+      if (ready.note) setError(ready.note);
     } catch (err) {
       setError(err instanceof Error ? `Upload failed: ${err.message}` : "Upload failed");
     } finally {
@@ -155,6 +161,7 @@ export function OwnVideoThread({ detail, onChange }: { detail: ProjectDetail; on
                 <div className="min-w-0 flex-1 space-y-2 text-xs">
                   <p className="truncate font-semibold text-white">{video.filename}</p>
                   <p className="text-neutral-400">Uploaded {new Date(video.uploadedAt).toLocaleString()}</p>
+                  {heavyNote(video) && <p className="text-amber-200">{heavyNote(video)}</p>}
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}

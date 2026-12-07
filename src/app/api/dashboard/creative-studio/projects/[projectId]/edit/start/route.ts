@@ -82,7 +82,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   }
   const screenFor = async (sourceS: number): Promise<{ track?: StoredScreen; note: string }> => {
     if (screenAsk === null) return { note: "" };
-    if (screenAsk === undefined) return { track: prev && prev.finalCutAssetId === finalCut.id ? prev.props.screen : undefined, note: "" };
+    // As the last edit had it: on the same video, or when the same edit is put on a new one (a render copy has the same timeline).
+    if (screenAsk === undefined) return { track: prev && (prev.finalCutAssetId === finalCut.id || body.keepLook === true) ? prev.props.screen : undefined, note: "" };
     const screen = await screenOf(project.id);
     if (!screen) throw new ScreenAskError("Upload your screen recording first, or pick “No screen recording”.");
     try {
@@ -207,8 +208,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           overlays: {
             ...EMPTY_OVERLAYS,
             title,
-            // Your own video can have the new way without captions.
-            captions: !(project.ownVideo && body.captions === false),
+            // Your own video can have the new way without captions (asked, or as the edit put on a new video had it).
+            captions: !(project.ownVideo && (body.captions === false || (body.captions === undefined && keep?.overlays.captions === false))),
             // The title and the captions can be placed by hand in the new way (and the captions sized).
             ...(layout?.title || layout?.captions ? { layout: { ...(layout.title ? { title: layout.title } : {}), ...(layout.captions ? { captions: layout.captions } : {}) } } : {}),
             ...(sizes?.title ? { sizes: { title: sizes.title } } : {}),

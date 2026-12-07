@@ -392,6 +392,9 @@ export async function projectDetail(project: Project) {
       /** Its shape as the browser read it at upload (null for older uploads). */
       width: f.width ?? null,
       height: f.height ?? null,
+      /** Its size and length (your own video: too heavy a file crashes the renders; render-copy.ts). */
+      sizeBytes: ((f.metadata ?? {}) as { sizeBytes?: number }).sizeBytes ?? null,
+      durationS: f.durationMs ? f.durationMs / 1000 : null,
       /** Your own video: Scribe has heard it, and its auto-cut (fillers out, 1.2×) once found. */
       ...(project.ownVideo ? ownCutDetail(f) : {}),
       uploadedAt: f.createdAt.toISOString(),

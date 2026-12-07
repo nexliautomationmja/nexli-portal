@@ -9,6 +9,7 @@ import { AssistantCard, CAPTIONS_ICON, Chip, ErrorStrip, GradientText, SP, Studi
 import { StudioSwitch } from "@/components/creative-studio/home";
 import { inStudioQs, studioHref } from "@/components/creative-studio/client";
 import { uploadFinalCut } from "@/components/creative-studio/final-cut-card";
+import { clearRenderCopies, forUpload } from "@/components/creative-studio/render-copy";
 import type { CreativeFormat } from "@/lib/creative-studio/tables";
 import type { StudioView } from "@/lib/creative-studio/studios";
 
@@ -112,13 +113,16 @@ export function OwnVideos({ studio }: { studio: StudioProp }) {
     async (file: File) => {
       if (working.current) return;
       setError(null);
-      const mime = videoMime(file);
-      if (!mime) return setError("Drop an MP4 or MOV video.");
-      if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Drop one under 3 GB (export it at 1080p).`);
+      if (!videoMime(file)) return setError("Drop an MP4 or MOV video.");
       working.current = true;
       let id: string | null = null;
       try {
-        setBusy("Reading your video…");
+        // Too heavy to render (4K, very high bitrate)? A 1080p copy goes up instead (render-copy.ts).
+        const ready = await forUpload(file, setBusy);
+        file = ready.file;
+        const mime = videoMime(file);
+        if (file.size > OWN_MAX_BYTES) throw new Error(`That file is ${Math.round(file.size / 1e6)} MB. Drop one under 3 GB (export it at 1080p).`);
+        if (ready.note) console.warn(ready.note);
         const shape = await readVideoShape(file);
         const r = await fetch(`/api/dashboard/creative-studio/projects${qs}`, {
           method: "POST",
@@ -130,6 +134,7 @@ export function OwnVideos({ studio }: { studio: StudioProp }) {
         id = d.id as string;
         setBusy(uploadingLabel(file, 0));
         await uploadFinalCut(id, new File([file], file.name, { type: mime }), "", shape, (done) => setBusy(uploadingLabel(file, done)));
+        if (ready.copied) void clearRenderCopies();
         setBusy("Opening your video…");
         router.push(`/dashboard/creative-studio/${id}`);
       } catch (err) {

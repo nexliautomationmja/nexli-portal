@@ -6,6 +6,7 @@ import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { api, send } from "@/components/creative-studio/client";
 import { AssistantCard, Chip, ErrorStrip, SP, SvgIcon } from "@/components/creative-studio/canvas";
 import { uploadToTarget } from "@/components/creative-studio/upload";
+import { clearRenderCopies, forUpload, heavyNote } from "@/components/creative-studio/render-copy";
 import { OWN_MAX_BYTES, readVideoShape, uploadingLabel, videoMime } from "@/components/creative-studio/own-videos";
 
 /**
@@ -55,13 +56,17 @@ export function OwnScreenCard({ detail, onChange }: { detail: ProjectDetail; onC
   const latest = detail.edits[detail.edits.length - 1];
   const rendering = latest?.status === "rendering";
 
-  async function upload(file: File) {
-    const mime = videoMime(file);
-    if (!mime) return setError("Upload an MP4 or MOV video.");
-    if (file.size > OWN_MAX_BYTES) return setError(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 3 GB (export it at 1080p).`);
+  async function upload(original: File) {
+    if (!videoMime(original)) return setError("Upload an MP4 or MOV video.");
     setError(null);
-    setUploading(uploadingLabel(file, 0));
+    setUploading("Reading your screen recording…");
     try {
+      // Bigger than the frame (a 2388×1668 iPad, 4K)? A copy that fits goes up instead (render-copy.ts).
+      const ready = await forUpload(original, setUploading);
+      const file = ready.file;
+      const mime = videoMime(file);
+      if (file.size > OWN_MAX_BYTES) throw new Error(`That file is ${Math.round(file.size / 1e6)} MB. Upload one under 3 GB (export it at 1080p).`);
+      if (ready.note) console.warn(ready.note);
       const shape = await readVideoShape(file);
       if (!shape?.durationS) throw new Error("Your browser couldn't read that video. Export it as an MP4 and try again.");
       const sign = await fetch(api(`${p.id}/screen`), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sign", mime }) });
@@ -80,6 +85,7 @@ export function OwnScreenCard({ detail, onChange }: { detail: ProjectDetail; onC
       });
       if (!r.ok) throw new Error(r.error);
       onChange(r.data);
+      if (ready.copied) void clearRenderCopies();
     } catch (err) {
       setError(err instanceof Error ? `Upload failed: ${err.message}` : "Upload failed");
     } finally {
@@ -187,6 +193,9 @@ export function OwnScreenCard({ detail, onChange }: { detail: ProjectDetail; onC
             )}
             <div className="min-w-0 flex-1 space-y-2 text-xs">
               <p className="truncate font-semibold text-white">{screen.filename}</p>
+              {heavyNote({ width: screen.width, height: screen.height, sizeBytes: screen.sizeBytes, durationS: screen.lengthS }) && (
+                <p className="text-amber-200">{heavyNote({ width: screen.width, height: screen.height, sizeBytes: screen.sizeBytes, durationS: screen.lengthS })}</p>
+              )}
               {/* Lined up? */}
               {screen.sync ? (
                 <p className="text-emerald-200">

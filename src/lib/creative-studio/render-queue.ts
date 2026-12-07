@@ -27,7 +27,7 @@ export const MAX_RENDER_ATTEMPTS = 4;
 /** Crashed copies before giving up: the first crash retries once with lighter settings. */
 const MAX_RENDER_CRASHES = 2;
 
-export function plainError(message: string, limit: number, durationS: number): string {
+export function plainError(message: string, limit: number, durationS: number, own = false): string {
   if (isRateLimit(message)) {
     return `AWS only lets this account run ${limit} Lambda copies at once and refused even a single one. Ask AWS to raise the limit, then try again.`;
   }
@@ -36,7 +36,9 @@ export function plainError(message: string, limit: number, durationS: number): s
     return (
       `A Lambda machine crashed twice while rendering, even with lighter settings — most likely it ran out of memory. ` +
       `With AWS's ${limit}-copy limit, each machine renders about ${per} seconds of this video. ` +
-      `Try again; if it keeps failing, raising the AWS limit gives each machine a much shorter piece.`
+      (own
+        ? `If your video (or its screen recording) is 4K or a very large file, that's the likely cause: tap Replace and pick the same file — a 1080p copy goes up and renders reliably.`
+        : `Try again; if it keeps failing, raising the AWS limit gives each machine a much shorter piece.`)
     );
   }
   return `Remotion: ${message}`.slice(0, 500);
@@ -156,7 +158,8 @@ export async function requeueOrFail(edit: Edit, message: string, limit?: number)
       status: "failed",
       renderId: null,
       renderBucket: null,
-      error: plainError(message, limit ?? (await lambdaLimits()).limit, edit.props.durationS),
+      // Your own video (it has an auto-cut or a screen recording): its file is the usual cause.
+      error: plainError(message, limit ?? (await lambdaLimits()).limit, edit.props.durationS, Boolean(edit.props.cut || edit.props.screen)),
       updatedAt: new Date(),
     })
     .where(eq(creativeEdits.id, edit.id));
