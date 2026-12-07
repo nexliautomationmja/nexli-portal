@@ -209,9 +209,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
             title,
             // Your own video can have the new way without captions.
             captions: !(project.ownVideo && body.captions === false),
-            // Only the title can be placed or sized by hand in the new way.
-            ...(layout?.title ? { layout: { title: layout.title } } : {}),
+            // The title and the captions can be placed by hand in the new way (and the captions sized).
+            ...(layout?.title || layout?.captions ? { layout: { ...(layout.title ? { title: layout.title } : {}), ...(layout.captions ? { captions: layout.captions } : {}) } } : {}),
             ...(sizes?.title ? { sizes: { title: sizes.title } } : {}),
+            ...(captionStyle?.scale ? { captionStyle: { scale: captionStyle.scale } } : {}),
           },
           creator: settled.creator ?? answered,
           ...(instruction ? { instruction } : {}),

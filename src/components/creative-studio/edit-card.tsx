@@ -45,6 +45,7 @@ import { FxIcon, ICON_INFO } from "@/remotion/components/fx-icons";
 import { CTA_CLASSES, ProgressRing } from "@/components/launch-pad";
 import { OwnEditQuestions, type OwnStart } from "@/components/creative-studio/own-edit-questions";
 import { ScreenEditPanel } from "@/components/creative-studio/screen-edit-panel";
+import { screenSpansOnCut } from "@/remotion/screen";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { api, send, videoFileName } from "@/components/creative-studio/client";
 import { TITLE_MAX } from "@/lib/creative-studio/edit-text";
@@ -78,6 +79,12 @@ function withLook(o: EditOverlays, look: CaptionStyle): EditOverlays {
   void _old;
   const clean = plainLook(look);
   return Object.keys(clean).length ? { ...rest, captionStyle: clean } : rest;
+}
+
+/** The captions at a size set while moving things (1 = the style's size). */
+function withCaptionScale(o: EditOverlays, scale: number): EditOverlays {
+  if (scale === (o.captionStyle?.scale ?? 1)) return o;
+  return withLook(o, { ...(o.captionStyle ?? {}), scale });
 }
 
 const LOOK_PRESETS: { label: string; look: CaptionStyle }[] = [
@@ -225,7 +232,7 @@ export function EditCard({
   const [busy, setBusy] = useState<{ label: string; detail?: string } | null>(null);
   const [seek, setSeek] = useState<{ t: number; n: number; still?: boolean } | null>(null);
   // Move mode: tap or drag on the preview to place the picked element (a reaction video's corner video also has a size and captions).
-  const [moving, setMoving] = useState<{ slot: MoveKey; layout: EditLayout; rungs: RungSpots; pip?: { size: PipSize; captions: boolean } } | null>(null);
+  const [moving, setMoving] = useState<{ slot: MoveKey; layout: EditLayout; rungs: RungSpots; pip?: { size: PipSize; captions: boolean }; captionScale: number } | null>(null);
   const dragging = useRef(false);
   // Sizing a clip's 9:16 window: drag it on the preview, resize from its corner or the slider.
   const [cueDraft, setCueDraft] = useState<{ index: number; box: MediaBox; fit: "fill" | "fit" } | null>(null);
@@ -392,8 +399,14 @@ export function EditCard({
       });
     if (o.qualifier) list.push({ slot: "qualifier", label: "Qualifier", t: at(o.qualifier) });
     if (o.cta) list.push({ slot: "cta", label: "CTA", t: at(o.cta) });
-    // The new way's captions sit where the style puts them (only its title moves).
-    if (latest.style !== "pov" && !isCreatorStyle(latest.style) && o.captions !== false && words.length) list.push({ slot: "captions", label: "Captions", t: words[0].start + 0.15 });
+    // Captions move in every style that runs them (the new way too since Dec 7 2026), shown at a
+    // moment you're full screen (under a screen recording they keep to the strip under it).
+    if (latest.style !== "pov" && o.captions !== false && words.length) {
+      const screen = latest.props?.screen;
+      const board = screen ? screenSpansOnCut(screen.spans, latest.props?.cut, latest.durationS) : [];
+      const free = words.find((w) => !board.some((b) => w.start >= b.start - 0.5 && w.start < b.end + 0.5)) ?? words[0];
+      list.push({ slot: "captions", label: "Captions", t: free.start + 0.15 });
+    }
     if (o.stickers.length) list.push({ slot: "stickers", label: "Stickers", t: at(o.stickers[0]) });
     if (o.cards.length) list.push({ slot: "cards", label: "Cards", t: at(o.cards[0]) });
     const pip = latest.props?.pip;
@@ -523,6 +536,7 @@ export function EditCard({
       layout: { ...(latest.props.overlays.layout ?? {}) },
       rungs: latest.props.overlays.rungs.map((r) => ({ ...(r.pillAt ? { pillAt: r.pillAt } : {}), ...(r.tagAt ? { tagAt: r.tagAt } : {}) })),
       ...(pip ? { pip: { size: pip.size ?? "m", captions: pip.captions !== false } } : {}),
+      captionScale: latest.props.overlays.captionStyle?.scale ?? 1,
     });
     still(first.t);
   }
@@ -605,6 +619,7 @@ export function EditCard({
       layout: moving.layout,
       rungs: moving.rungs.map((x) => ({ pillAt: x.pillAt ?? null, tagAt: x.tagAt ?? null })),
       ...(moving.pip ? { pip: moving.pip } : {}),
+      captionScale: moving.captionScale,
     });
     setBusy(null);
     if (r.ok) {
@@ -742,7 +757,10 @@ export function EditCard({
     props && moving
       ? {
           ...props,
-          overlays: { ...props.overlays, layout: moving.layout, rungs: props.overlays.rungs.map((r, i) => placeRung(r, moving.rungs[i])) },
+          overlays: withCaptionScale(
+            { ...props.overlays, layout: moving.layout, rungs: props.overlays.rungs.map((r, i) => placeRung(r, moving.rungs[i])) },
+            moving.captionScale
+          ),
           ...(props.pip && moving.pip ? { pip: { ...props.pip, ...moving.pip } } : {}),
         }
       : props;
@@ -1289,6 +1307,34 @@ export function EditCard({
                         />
                         Caption its words while it plays
                       </label>
+                    </div>
+                  )}
+                  {moving.slot === "captions" && (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-xs font-semibold text-neutral-400">Size</span>
+                        <input
+                          type="range"
+                          min={0.6}
+                          max={1.8}
+                          step={0.05}
+                          value={moving.captionScale}
+                          onChange={(e) => setMoving((m) => (m ? { ...m, captionScale: Math.round(Number(e.target.value) * 100) / 100 } : m))}
+                          className="h-9 w-44 accent-cyan-500"
+                          aria-label="Caption size"
+                        />
+                        <span className="w-12 text-xs font-bold text-white" style={NUM_FONT}>
+                          {Math.round(moving.captionScale * 100)}%
+                        </span>
+                        {moving.captionScale !== 1 && (
+                          <button type="button" onClick={() => setMoving((m) => (m ? { ...m, captionScale: 1 } : m))} className="text-xs font-semibold text-neutral-500 hover:text-white">
+                            Usual size
+                          </button>
+                        )}
+                      </div>
+                      {latest.props?.screen && (
+                        <p className="text-[11px] text-neutral-400">While your screen recording shows, the captions keep to the strip under it (at this size).</p>
+                      )}
                     </div>
                   )}
                   {outsideBand && (

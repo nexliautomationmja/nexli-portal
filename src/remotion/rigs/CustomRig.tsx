@@ -21,7 +21,7 @@ export const CustomRig: React.FC<EditProps> = ({ videoUrl, words, overlays, form
   const at = overlays.layout ?? {};
   const plate = <ZoomPlate src={videoUrl} zooms={overlays.zooms ?? []} volume={pip ? plateVolume(pip.windows) : undefined} fit={fit} cut={cut} />;
   return (
-    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false && words.length > 0} titled={Boolean(overlays.title)}>
+    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false && words.length > 0} titled={Boolean(overlays.title)} captionScale={overlays.captionStyle?.scale}>
     <AbsoluteFill>
       {/* Your screen recording beside you (absent = the plate as it is). */}
       {screen ? <ScreenStage>{plate}</ScreenStage> : plate}

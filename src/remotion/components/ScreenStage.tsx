@@ -45,8 +45,10 @@ export const ScreenProvider: React.FC<{
   captions: boolean;
   /** A title banner on top: the screen starts under it. */
   titled: boolean;
+  /** The captions' size set by hand (their band grows with it). */
+  captionScale?: number;
   children: React.ReactNode;
-}> = ({ screen, cut, durationS, captions, titled, children }) => {
+}> = ({ screen, cut, durationS, captions, titled, captionScale, children }) => {
   const stage = useStage();
   const info = React.useMemo<ScreenInfo | null>(() => {
     if (!screen) return null;
@@ -56,6 +58,7 @@ export const ScreenProvider: React.FC<{
         screenLook(l, stage.width, stage.height, screen.aspect, {
           captions,
           titled,
+          ...(captionScale ? { captionScale } : {}),
           corner: screen.corner,
           me: screen.me,
           band: { top: stage.top, bottom: stage.bottom },
@@ -63,7 +66,7 @@ export const ScreenProvider: React.FC<{
       ])
     ) as Record<ScreenLayout, ScreenLook>;
     return { track: screen, spans: screenSpansOnCut(screen.spans, cut, durationS), looks, cut, durationS };
-  }, [screen, cut, durationS, captions, titled, stage.width, stage.height, stage.top, stage.bottom]);
+  }, [screen, cut, durationS, captions, titled, captionScale, stage.width, stage.height, stage.top, stage.bottom]);
   if (!info) return <>{children}</>;
   return <ScreenCtx.Provider value={info}>{children}</ScreenCtx.Provider>;
 };

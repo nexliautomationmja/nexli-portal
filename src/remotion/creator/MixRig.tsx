@@ -8,7 +8,7 @@ import type { MixPlan } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { Card, cinematicSfx, CLOSE, GRADE, TwoTierCaptions } from "./CinematicRig";
 import { keynoteSfx, Slide } from "./KeynoteRig";
-import { CardSpace, Grain, mediaSfx, shownWords, SfxTrack, useCreatorFrame, type SfxCue } from "./shared";
+import { CaptionsByHand, CardSpace, Grain, mediaSfx, shownWords, SfxTrack, useCreatorFrame, type SfxCue } from "./shared";
 
 /**
  * The new way, "Mix" (Dec 4 2026; Marcel picked it from a draft): Cinematic's
@@ -33,7 +33,8 @@ export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, duratio
   }, [plan, media]);
   const f = useCreatorFrame();
   return (
-    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false} titled={Boolean(overlays.title)}>
+    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false} titled={Boolean(overlays.title)} captionScale={overlays.captionStyle?.scale}>
+      <CaptionsByHand at={overlays.layout?.captions} scale={overlays.captionStyle?.scale}>
       <AbsoluteFill style={{ backgroundColor: "#000" }}>
         <ScreenStage>
           <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
@@ -58,6 +59,7 @@ export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, duratio
         {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
         <SfxTrack cues={sfx} />
       </AbsoluteFill>
+      </CaptionsByHand>
     </ScreenProvider>
   );
 };

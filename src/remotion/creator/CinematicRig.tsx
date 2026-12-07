@@ -8,7 +8,7 @@ import type { CalendarCard, CheckCard, CinematicCard, CinematicPlan, CounterCard
 import { full } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
-import { CARD_Y, CardSpace, clamp, easeOut, Grain, HBlurDefs, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useCreatorFrame, useT, type SfxCue } from "./shared";
+import { CaptionsByHand, CARD_Y, CardSpace, clamp, easeOut, Grain, HBlurDefs, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useCreatorFrame, useT, type SfxCue } from "./shared";
 
 /**
  * The new way, "Cinematic" (Dec 4 2026): dark and warm, everything over the
@@ -35,7 +35,8 @@ export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, d
   const sfx = useMemo(() => [...cinematicSfx(plan), ...mediaSfx(media)], [plan, media]);
   const f = useCreatorFrame();
   return (
-    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={captionsOn} titled={Boolean(overlays.title)}>
+    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={captionsOn} titled={Boolean(overlays.title)} captionScale={overlays.captionStyle?.scale}>
+      <CaptionsByHand at={overlays.layout?.captions} scale={overlays.captionStyle?.scale}>
       <AbsoluteFill style={{ backgroundColor: "#000" }}>
         <ScreenStage>
           <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
@@ -55,6 +56,7 @@ export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, d
         {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
         <SfxTrack cues={sfx} />
       </AbsoluteFill>
+      </CaptionsByHand>
     </ScreenProvider>
   );
 };

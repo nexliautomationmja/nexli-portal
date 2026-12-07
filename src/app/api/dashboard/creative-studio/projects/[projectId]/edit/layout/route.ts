@@ -22,7 +22,8 @@ const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
  * video also takes { pip: { size, captions } }; clips on screen take
  * { media: [{ index, layout, box?, fit? }] } (how that cue shows; a 9:16
  * window also takes where it sits and how big, and fill or fit). Ladder pills and tags take
- * { rungs: [{ pillAt, tagAt }] } in rung order (null = back over the person). Saved as a new
+ * { rungs: [{ pillAt, tagAt }] } in rung order (null = back over the person). The captions'
+ * size can come along: { captionScale } (1 = the style's size). Saved as a new
  * version (no Claude call), so "Undo last change" puts the old spots back.
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -35,6 +36,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     pip?: { size?: unknown; captions?: unknown };
     media?: { index?: unknown; layout?: unknown; box?: unknown; fit?: unknown }[];
     rungs?: { pillAt?: unknown; tagAt?: unknown }[];
+    captionScale?: unknown;
   } | null;
   const edit = await latestEdit(project.id);
   if (!edit) return NextResponse.json({ error: "Pick a style first" }, { status: 400 });
@@ -102,23 +104,43 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     }
     media = { ...media, cues };
   }
-  if (moved.length === 0 && pipChanges.length === 0 && mediaChanges.length === 0) return NextResponse.json(await projectDetail(project));
+  // The captions' size, set beside their spot (the same look the 🎨 panel saves).
+  let captionStyle = edit.props.overlays.captionStyle;
+  let sized = "";
+  if (typeof body?.captionScale === "number" && Number.isFinite(body.captionScale)) {
+    const scale = Math.round(Math.min(1.8, Math.max(0.6, body.captionScale)) * 100) / 100;
+    if (scale !== (captionStyle?.scale ?? 1)) {
+      const { scale: _was, ...look } = captionStyle ?? {};
+      void _was;
+      captionStyle = scale === 1 ? look : { ...look, scale };
+      if (!Object.keys(captionStyle).length) captionStyle = undefined;
+      sized = scale === 1 ? "Captions back to their usual size." : `Captions at ${Math.round(scale * 100)}% size.`;
+    }
+  }
+  if (moved.length === 0 && pipChanges.length === 0 && mediaChanges.length === 0 && !sized) return NextResponse.json(await projectDetail(project));
   const notes = [
     moved.length ? `Moved by hand: ${moved.map((m) => (m === "pip" ? "corner video" : m)).join(", ")}.` : "",
     pipChanges.length ? `Corner video: ${pipChanges.join(", ")}.` : "",
     mediaChanges.length ? `On screen: ${mediaChanges.join(", ")}.` : "",
+    sized,
   ]
     .filter(Boolean)
     .join(" ");
 
-  const { layout: _old, ...rest } = edit.props.overlays;
+  const { layout: _old, captionStyle: _look, ...rest } = edit.props.overlays;
   void _old;
+  void _look;
   await db.insert(creativeEdits).values({
     projectId: project.id,
     version: edit.version + 1,
     style: edit.style,
     finalCutAssetId: edit.finalCutAssetId,
-    props: { ...edit.props, overlays: { ...(Object.keys(layout).length ? { ...rest, layout } : rest), rungs }, ...(pip ? { pip } : {}), ...(media ? { media } : {}) },
+    props: {
+      ...edit.props,
+      overlays: { ...(Object.keys(layout).length ? { ...rest, layout } : rest), rungs, ...(captionStyle ? { captionStyle } : {}) },
+      ...(pip ? { pip } : {}),
+      ...(media ? { media } : {}),
+    },
     notes,
     note: null,
   });

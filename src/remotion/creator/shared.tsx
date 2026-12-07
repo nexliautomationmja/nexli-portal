@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Audio, interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { loadFont as loadInterTight } from "@remotion/google-fonts/InterTight";
 import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
-import type { CaptionWord, MediaTrack } from "../types";
+import type { Anchor, CaptionWord, MediaTrack } from "../types";
 import { displayWord } from "../components/Captions";
 import { useStage } from "../stage";
 import { useScreenMoment } from "../components/ScreenStage";
@@ -53,13 +53,42 @@ const WIDE: CreatorFrame = { wide: true, captionY: 846, captionInset: 140, capti
 export function useCreatorFrame(): CreatorFrame {
   const { width, height } = useStage();
   const base = width > height ? WIDE : TALL;
-  // Your screen recording on: the captions sit in the band under it (ScreenStage.tsx).
   const screen = useScreenMoment();
-  if (!screen?.band) return base;
-  const c = screen.look.captions;
-  const room = Math.max(200, c.right - c.left);
-  return { ...base, captionY: c.y, captionScale: c.scale, captionLeft: c.left, captionRight: width - c.right, topMax: room * 0.94, bigMax: room };
+  const hand = React.useContext(CaptionHandCtx);
+  let f = base;
+  if (screen?.band) {
+    // Your screen recording on: the captions sit in the band under it (ScreenStage.tsx).
+    const c = screen.look.captions;
+    const room = Math.max(200, c.right - c.left);
+    f = { ...base, captionY: c.y, captionScale: c.scale, captionLeft: c.left, captionRight: width - c.right, topMax: room * 0.94, bigMax: room };
+  } else if (hand?.at) {
+    // Placed by hand: the block centred on the spot, as wide as fits around it.
+    const cx = hand.at.x * width;
+    const half = Math.max(160, Math.min((width - 2 * base.captionInset) / 2, cx - 24, width - cx - 24));
+    f = { ...base, captionY: hand.at.y * height, captionLeft: cx - half, captionRight: width - (cx + half), topMax: Math.min(base.topMax, 2 * half), bigMax: Math.min(base.bigMax, 2 * half) };
+  }
+  // Sized by hand (everywhere, under a screen recording too).
+  if (hand?.scale && hand.scale !== 1) f = { ...f, captionScale: f.captionScale * hand.scale };
+  return f;
 }
+
+/**
+ * Captions placed or sized by hand (✥ Move things, Dec 7 2026: Marcel
+ * couldn't move a new-way edit's captions): where the block's centre sits
+ * (fractions of the frame) and its size against the style's. Absence = the
+ * style's spot and size, exactly as before.
+ */
+interface CaptionHand {
+  at?: Anchor;
+  scale?: number;
+}
+const CaptionHandCtx = React.createContext<CaptionHand | null>(null);
+
+export const CaptionsByHand: React.FC<{ at?: Anchor; scale?: number; children: React.ReactNode }> = ({ at, scale, children }) => {
+  const value = React.useMemo<CaptionHand | null>(() => (at || (scale && scale !== 1) ? { at, scale } : null), [at, scale]);
+  if (!value) return <>{children}</>;
+  return <CaptionHandCtx.Provider value={value}>{children}</CaptionHandCtx.Provider>;
+};
 
 /**
  * The layer the cards and the CTA draw on. Vertical: the frame itself. 16:9:

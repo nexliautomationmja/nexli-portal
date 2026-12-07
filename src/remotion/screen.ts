@@ -171,6 +171,8 @@ export interface ScreenLook {
 export interface LookOptions {
   /** Captions on: a band is kept for them under the screen. */
   captions: boolean;
+  /** The captions' size set by hand (1 = the style's): bigger captions get a taller band. Absence = 1. */
+  captionScale?: number;
   /** A title banner on top: the screen starts below it. */
   titled: boolean;
   corner?: ScreenCorner;
@@ -213,7 +215,7 @@ export function screenLook(layout: ScreenLayout, W: number, H: number, aspect: n
     // 16:9: the screen as big as it can be, the captions in a band underneath.
     const M = 28;
     const G = 28;
-    const bandH = o.captions ? 152 : 0;
+    const bandH = o.captions ? Math.round(152 * Math.min(1.6, Math.max(1, o.captionScale ?? 1))) : 0;
     const top = o.titled ? 150 : M;
     const bottom = H - M - bandH;
     const availH = bottom - top;

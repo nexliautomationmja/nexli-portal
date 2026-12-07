@@ -9,7 +9,7 @@ import { compact } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
 import { autoTwoTier } from "./plan";
-import { CARD_Y, CardSpace, clamp, easeOut, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useCreatorFrame, useT, type SfxCue } from "./shared";
+import { CaptionsByHand, CARD_Y, CardSpace, clamp, easeOut, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useCreatorFrame, useT, type SfxCue } from "./shared";
 import { BUTTON_TAP_DELAY, Cursor, TwoTierCaptions } from "./CinematicRig";
 
 /**
@@ -45,7 +45,8 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
   const sfx = useMemo(() => [...keynoteSfx(plan), ...mediaSfx(media)], [plan, media]);
   const f = useCreatorFrame();
   return (
-    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false} titled={titled}>
+    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false} titled={titled} captionScale={overlays.captionStyle?.scale}>
+      <CaptionsByHand at={overlays.layout?.captions} scale={overlays.captionStyle?.scale}>
       <AbsoluteFill style={{ backgroundColor: "#000" }}>
         <ScreenStage>
           <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade="contrast(1.04) saturate(1.03)" cut={cut} fit={fit} />
@@ -63,6 +64,7 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
         {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
         <SfxTrack cues={sfx} />
       </AbsoluteFill>
+      </CaptionsByHand>
     </ScreenProvider>
   );
 };
