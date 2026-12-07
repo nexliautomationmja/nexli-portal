@@ -46,7 +46,7 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
   const f = useCreatorFrame();
   return (
     <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false} titled={titled} captionScale={overlays.captionStyle?.scale}>
-      <CaptionsByHand at={overlays.layout?.captions} scale={overlays.captionStyle?.scale}>
+      <CaptionsByHand at={overlays.layout?.captions} scale={overlays.captionStyle?.scale} cardsAt={overlays.layout?.cards} cardScale={overlays.sizes?.cards}>
       <AbsoluteFill style={{ backgroundColor: "#000" }}>
         <ScreenStage>
           <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade="contrast(1.04) saturate(1.03)" cut={cut} fit={fit} />

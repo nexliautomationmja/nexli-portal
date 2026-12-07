@@ -210,9 +210,17 @@ export async function POST(req: NextRequest, { params }: Ctx) {
             title,
             // Your own video can have the new way without captions (asked, or as the edit put on a new video had it).
             captions: !(project.ownVideo && (body.captions === false || (body.captions === undefined && keep?.overlays.captions === false))),
-            // The title and the captions can be placed by hand in the new way (and the captions sized).
-            ...(layout?.title || layout?.captions ? { layout: { ...(layout.title ? { title: layout.title } : {}), ...(layout.captions ? { captions: layout.captions } : {}) } } : {}),
-            ...(sizes?.title ? { sizes: { title: sizes.title } } : {}),
+            // The title, the captions and the cards can be placed by hand in the new way (and sized).
+            ...(layout?.title || layout?.captions || layout?.cards
+              ? {
+                  layout: {
+                    ...(layout.title ? { title: layout.title } : {}),
+                    ...(layout.captions ? { captions: layout.captions } : {}),
+                    ...(layout.cards ? { cards: layout.cards } : {}),
+                  },
+                }
+              : {}),
+            ...(sizes?.title || sizes?.cards ? { sizes: { ...(sizes.title ? { title: sizes.title } : {}), ...(sizes.cards ? { cards: sizes.cards } : {}) } } : {}),
             ...(captionStyle?.scale ? { captionStyle: { scale: captionStyle.scale } } : {}),
           },
           creator: settled.creator ?? answered,

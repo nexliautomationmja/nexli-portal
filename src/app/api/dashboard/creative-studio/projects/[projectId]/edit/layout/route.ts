@@ -23,7 +23,8 @@ const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
  * { media: [{ index, layout, box?, fit? }] } (how that cue shows; a 9:16
  * window also takes where it sits and how big, and fill or fit). Ladder pills and tags take
  * { rungs: [{ pillAt, tagAt }] } in rung order (null = back over the person). The captions'
- * size can come along: { captionScale } (1 = the style's size). Saved as a new
+ * size can come along: { captionScale } (1 = the style's size), and the cards'
+ * too: { cardScale } (overlays.sizes.cards, what ✎ sizes in the old way). Saved as a new
  * version (no Claude call), so "Undo last change" puts the old spots back.
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -37,6 +38,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     media?: { index?: unknown; layout?: unknown; box?: unknown; fit?: unknown }[];
     rungs?: { pillAt?: unknown; tagAt?: unknown }[];
     captionScale?: unknown;
+    cardScale?: unknown;
   } | null;
   const edit = await latestEdit(project.id);
   if (!edit) return NextResponse.json({ error: "Pick a style first" }, { status: 400 });
@@ -117,6 +119,18 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       sized = scale === 1 ? "Captions back to their usual size." : `Captions at ${Math.round(scale * 100)}% size.`;
     }
   }
+  // The cards' size, set beside their spot.
+  let sizes = edit.props.overlays.sizes;
+  if (typeof body?.cardScale === "number" && Number.isFinite(body.cardScale)) {
+    const scale = Math.round(Math.min(1.8, Math.max(0.5, body.cardScale)) * 100) / 100;
+    if (scale !== (sizes?.cards ?? 1)) {
+      const { cards: _was, ...rest } = sizes ?? {};
+      void _was;
+      sizes = scale === 1 ? rest : { ...rest, cards: scale };
+      if (!Object.keys(sizes).length) sizes = undefined;
+      sized = `${sized} ${scale === 1 ? "Cards back to their usual size." : `Cards at ${Math.round(scale * 100)}% size.`}`.trim();
+    }
+  }
   if (moved.length === 0 && pipChanges.length === 0 && mediaChanges.length === 0 && !sized) return NextResponse.json(await projectDetail(project));
   const notes = [
     moved.length ? `Moved by hand: ${moved.map((m) => (m === "pip" ? "corner video" : m)).join(", ")}.` : "",
@@ -127,9 +141,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     .filter(Boolean)
     .join(" ");
 
-  const { layout: _old, captionStyle: _look, ...rest } = edit.props.overlays;
+  const { layout: _old, captionStyle: _look, sizes: _sizes, ...rest } = edit.props.overlays;
   void _old;
   void _look;
+  void _sizes;
   await db.insert(creativeEdits).values({
     projectId: project.id,
     version: edit.version + 1,
@@ -137,7 +152,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     finalCutAssetId: edit.finalCutAssetId,
     props: {
       ...edit.props,
-      overlays: { ...(Object.keys(layout).length ? { ...rest, layout } : rest), rungs, ...(captionStyle ? { captionStyle } : {}) },
+      overlays: { ...(Object.keys(layout).length ? { ...rest, layout } : rest), rungs, ...(captionStyle ? { captionStyle } : {}), ...(sizes ? { sizes } : {}) },
       ...(pip ? { pip } : {}),
       ...(media ? { media } : {}),
     },

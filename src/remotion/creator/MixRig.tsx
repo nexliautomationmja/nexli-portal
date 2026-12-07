@@ -34,7 +34,7 @@ export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, duratio
   const f = useCreatorFrame();
   return (
     <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false} titled={Boolean(overlays.title)} captionScale={overlays.captionStyle?.scale}>
-      <CaptionsByHand at={overlays.layout?.captions} scale={overlays.captionStyle?.scale}>
+      <CaptionsByHand at={overlays.layout?.captions} scale={overlays.captionStyle?.scale} cardsAt={overlays.layout?.cards} cardScale={overlays.sizes?.cards}>
       <AbsoluteFill style={{ backgroundColor: "#000" }}>
         <ScreenStage>
           <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />

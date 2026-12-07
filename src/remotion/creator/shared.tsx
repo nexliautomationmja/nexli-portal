@@ -69,6 +69,9 @@ export function useCreatorFrame(): CreatorFrame {
   }
   // Sized by hand (everywhere, under a screen recording too).
   if (hand?.scale && hand.scale !== 1) f = { ...f, captionScale: f.captionScale * hand.scale };
+  // The cards (and the closing button) placed and sized by hand: their spot's centre moves there.
+  if (hand?.cardsAt) f = { ...f, cardX: hand.cardsAt.x * width, cardY: hand.cardsAt.y * height };
+  if (hand?.cardScale && hand.cardScale !== 1) f = { ...f, cardScale: f.cardScale * hand.cardScale };
   return f;
 }
 
@@ -81,11 +84,24 @@ export function useCreatorFrame(): CreatorFrame {
 interface CaptionHand {
   at?: Anchor;
   scale?: number;
+  /** The cards' spot (their centre, fractions of the frame) and size, by hand. Absence = the style's. */
+  cardsAt?: Anchor;
+  cardScale?: number;
 }
 const CaptionHandCtx = React.createContext<CaptionHand | null>(null);
 
-export const CaptionsByHand: React.FC<{ at?: Anchor; scale?: number; children: React.ReactNode }> = ({ at, scale, children }) => {
-  const value = React.useMemo<CaptionHand | null>(() => (at || (scale && scale !== 1) ? { at, scale } : null), [at, scale]);
+/** What was placed or sized by hand in a new-way edit: the captions, and the cards (overlays.layout / captionStyle / sizes). */
+export const CaptionsByHand: React.FC<{ at?: Anchor; scale?: number; cardsAt?: Anchor; cardScale?: number; children: React.ReactNode }> = ({
+  at,
+  scale,
+  cardsAt,
+  cardScale,
+  children,
+}) => {
+  const value = React.useMemo<CaptionHand | null>(
+    () => (at || cardsAt || (scale && scale !== 1) || (cardScale && cardScale !== 1) ? { at, scale, cardsAt, cardScale } : null),
+    [at, scale, cardsAt, cardScale]
+  );
   if (!value) return <>{children}</>;
   return <CaptionHandCtx.Provider value={value}>{children}</CaptionHandCtx.Provider>;
 };
@@ -97,7 +113,8 @@ export const CaptionsByHand: React.FC<{ at?: Anchor; scale?: number; children: R
  */
 export const CardSpace: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const f = useCreatorFrame();
-  if (!f.wide) return <>{children}</>;
+  // Vertical, where the design puts them: the frame itself (moved or sized by hand, the same layer as 16:9).
+  if (!f.wide && f.cardX === 540 && f.cardY === CARD_Y && f.cardScale === 1) return <>{children}</>;
   return (
     <div
       style={{
