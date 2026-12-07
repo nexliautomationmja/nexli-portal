@@ -1,5 +1,6 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import type { ProjectDetail } from "@/lib/creative-studio/service";
 import { api, send } from "@/components/creative-studio/client";
 
@@ -9,6 +10,44 @@ import { api, send } from "@/components/creative-studio/client";
  */
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Cuts running in this tab, whoever runs them: a video's own cut card, or a
+ * training's board on one of its part pages (Dec 7 2026: the board and the
+ * open part's cut card cut at the same time, four clips at once on instances
+ * that hold two, and the server ran out of memory and time). Both wait for
+ * the tab to be free, so one cut runs at a time.
+ */
+const cutsHere = new Map<string, number>();
+const cutListeners = new Set<() => void>();
+let cutsCount = 0;
+
+function markCutting(projectId: string, delta: 1 | -1) {
+  const n = (cutsHere.get(projectId) ?? 0) + delta;
+  if (n > 0) cutsHere.set(projectId, n);
+  else cutsHere.delete(projectId);
+  cutsCount = [...cutsHere.values()].reduce((t, x) => t + x, 0);
+  for (const l of cutListeners) l();
+}
+
+/** How many cuts this tab is running now. */
+export function cutsInTab(): number {
+  return cutsCount;
+}
+
+/** The same, re-rendering when it changes. */
+export function useCutsInTab(): number {
+  return useSyncExternalStore(
+    (cb) => {
+      cutListeners.add(cb);
+      return () => {
+        cutListeners.delete(cb);
+      };
+    },
+    () => cutsCount,
+    () => 0
+  );
+}
 
 /** Resolves once the tab is in front again (a phone pauses background tabs mid-request). */
 function visible(): Promise<void> {
@@ -93,7 +132,12 @@ export async function cutPieces(
       onProgress?.(done, clipIds.length);
     }
   };
-  await Promise.all([worker(), worker()]);
+  markCutting(projectId, 1);
+  try {
+    await Promise.all([worker(), worker()]);
+  } finally {
+    markCutting(projectId, -1);
+  }
   return failed;
 }
 
@@ -109,6 +153,16 @@ export function assembleCut(projectId: string, cutId: string) {
 
 /** The whole auto-cut for a video whose clips are all rendered: start (or resume) → pieces → join. */
 export async function runCut(projectId: string): Promise<ProjectDetail> {
+  // Counted for the whole run, so a cut card in this tab doesn't start while this one is getting going.
+  markCutting(projectId, 1);
+  try {
+    return await runCutCounted(projectId);
+  } finally {
+    markCutting(projectId, -1);
+  }
+}
+
+async function runCutCounted(projectId: string): Promise<ProjectDetail> {
   const got = await send(api(projectId), "GET");
   if (!got.ok) throw new Error(got.error);
   let detail = got.data;

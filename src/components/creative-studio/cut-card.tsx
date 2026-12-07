@@ -8,7 +8,7 @@ import { api, send, videoFileName } from "@/components/creative-studio/client";
 import { SaveVideoLink } from "@/components/creative-studio/save-video";
 import { AssistantCard, Chip, SP, SvgIcon, UserBubble } from "@/components/creative-studio/canvas";
 import { TrimEditor } from "@/components/creative-studio/trim-editor";
-import { assembleCut, cutPieces, failCut } from "@/components/creative-studio/pipeline";
+import { assembleCut, cutPieces, failCut, useCutsInTab } from "@/components/creative-studio/pipeline";
 
 type Cut = ProjectDetail["cuts"][number];
 
@@ -59,8 +59,26 @@ export function CutCard({
   }, [allDone, latest, clips, takesKey, p.id, onChange, onError]);
 
   // Drive a cut that's in progress: each clip's piece (2 at a time), then the join.
+  const busyInTab = useCutsInTab();
+  const waited = useRef(false);
+  const [recheck, setRecheck] = useState(0);
   useEffect(() => {
     if (!allDone || !latest || latest.status !== "cutting" || running.current === latest.id) return;
+    // Another cut is running in this tab (a training's board cutting another part, or a page left
+    // mid-cut): this one waits its turn, so the server never cuts more than two clips at once…
+    if (busyInTab > 0) {
+      waited.current = true;
+      return;
+    }
+    // …then looks again before cutting (the board may have cut this very part meanwhile).
+    if (waited.current) {
+      waited.current = false;
+      void send(api(p.id), "GET").then((r) => {
+        if (r.ok) onChange(r.data);
+        else setRecheck((n) => n + 1);
+      });
+      return;
+    }
     const cutId = latest.id;
     running.current = cutId;
     void cutPieces(p.id, cutId, clips.map((c) => c.id), (done, total) => setProgress({ done, total })).then(async (failed) => {
@@ -79,9 +97,9 @@ export function CutCard({
       if (r.ok) onChange(r.data);
       else onError(r.error);
     });
-  }, [allDone, latest, clips, p.id, onChange, onError]);
+  }, [allDone, latest, clips, p.id, onChange, onError, busyInTab, recheck]);
 
-  const ready = cuts.filter((c) => c.status === "ready" || c.status === "approved");
+  const ready =cuts.filter((c) => c.status === "ready" || c.status === "approved");
   const shown = latest && latest.status !== "cutting" && latest.url ? latest : ready[ready.length - 1];
   const aspect = p.format === "vsl_16x9" ? "16 / 9" : "9 / 16";
 
@@ -152,7 +170,11 @@ export function CutCard({
           <div className="mb-4 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-4 py-3">
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="font-semibold text-white">
-                {progress && progress.done >= progress.total ? "Joining the clips…" : `Cutting your clips · ${latest.settings.speed}× · tight pauses`}
+                {progress && progress.done >= progress.total
+                  ? "Joining the clips…"
+                  : !progress && busyInTab > 0
+                    ? "Waiting for the cut that's running to finish (one at a time)…"
+                    : `Cutting your clips · ${latest.settings.speed}× · tight pauses`}
               </span>
               {progress && (
                 <span className="text-xs text-neutral-400" style={NUM_FONT}>

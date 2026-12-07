@@ -81,6 +81,8 @@ export function ClipsCard({
   const total = detail.clips.length;
   const done = detail.clips.filter((c) => c.status === "done").length;
   const rendering = detail.clips.some((c) => c.status === "rendering");
+  // Queued too: a clip a dead request claimed comes back as ready to send (the check releases it).
+  const onKling = detail.clips.some((c) => c.status === "rendering" || c.status === "queued");
   const unsent = detail.clips.filter((c) => c.status === "draft");
   // Your own video still getting ready (or failed) means not every clip is ready, whatever the video's status says.
   const ownWaiting = detail.clips.some((c) => c.upload && c.status !== "done");
@@ -89,7 +91,7 @@ export function ClipsCard({
   const burst = allDone && !doneOnLoad ? 1 : 0;
 
   useEffect(() => {
-    if (!rendering) return;
+    if (!onKling) return;
     const tick = async () => {
       if (polling.current) return;
       polling.current = true;
@@ -103,7 +105,7 @@ export function ClipsCard({
       clearTimeout(first);
       clearInterval(t);
     };
-  }, [rendering, p.id, onChange]);
+  }, [onKling, p.id, onChange]);
 
   // Your own video, just added: the server makes its take (one request each; another tab on it = check back).
   const preparingKey = detail.clips

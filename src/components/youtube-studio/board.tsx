@@ -8,7 +8,7 @@ import { FIT_OFF, chapterEditInstruction, chapterSize, fitNote, minutesOfWords }
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { SYNE } from "@/components/launch-pad";
 import { api, send } from "@/components/creative-studio/client";
-import { runCut } from "@/components/creative-studio/pipeline";
+import { cutsInTab, runCut } from "@/components/creative-studio/pipeline";
 import { AwsLimitNote } from "@/components/creative-studio/aws-limit-note";
 import { Chip } from "@/components/creative-studio/canvas";
 import { YT_CTA_CLASSES, YT_GHOST, ytApi, ytSend } from "@/components/youtube-studio/ui";
@@ -128,6 +128,8 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
   const tone = toneOf(video);
   const driveRef = useRef(drive);
   driveRef.current = drive;
+  const currentRef = useRef(currentId);
+  currentRef.current = currentId;
   const [chapters, setChapters] = useState<ChapterVideo[] | null>(null);
   const [working, setWorking] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -251,8 +253,10 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
           }
           continue;
         }
-        if (v.status === "clips_ready" && !v.finalCut && (!v.cut || v.cut.status === "cutting") && count("cut") < LIMIT.cut) {
-          run(p, "cut", "Auto-cutting…", () => runCut(p));
+        if (v.status === "clips_ready" && !v.finalCut && (!v.cut || v.cut.status === "cutting")) {
+          // The part open on this page is cut by its own cut card, like any VSL page. And one cut at a
+          // time in this tab, whoever runs it: two at once ran the server out of memory (Dec 7 2026).
+          if (p !== currentRef.current && count("cut") < LIMIT.cut && cutsInTab() === 0) run(p, "cut", "Auto-cutting…", () => runCut(p));
           continue;
         }
         // Stock B-roll (when it's on): planned on the approved cut, then each shot cut, before the edit lays out around it.

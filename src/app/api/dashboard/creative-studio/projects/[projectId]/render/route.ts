@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { creativeClips } from "@/lib/creative-studio/tables";
 import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio/access";
 import { clipsOf, projectDetail } from "@/lib/creative-studio/service";
-import { submitClips } from "@/lib/creative-studio/render";
+import { releaseStranded, submitClips } from "@/lib/creative-studio/render";
 import { RemakeError, clipsById, remakeClips } from "@/lib/creative-studio/remake";
 import { claudeError } from "@/lib/creative-studio/script";
 import { accessToken, KlingNotConnectedError } from "@/lib/creative-studio/kling-mcp";
@@ -55,6 +55,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     if (project.status !== "approved" && project.status !== "rendering" && project.status !== "clips_ready") {
       return NextResponse.json({ error: "Approve the script first. Nothing renders before approval." }, { status: 400 });
     }
+    await releaseStranded([project.id]);
     const clips = await clipsOf(project.id);
     targets = clips.filter((c) => c.status === "draft" && !c.klingTaskId);
     if (targets.length === 0) {

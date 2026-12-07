@@ -211,6 +211,33 @@ export async function submitClips(token: string, project: Project, asked: Clip[]
   return report;
 }
 
+/** Older than any request that sends clips can live (they all stop at 300 s). */
+const QUEUED_STALE_S = 600;
+
+/**
+ * Clips claimed for sending by a request that died before sending them (its
+ * server ran out of memory or time, Dec 7 2026) stay "queued" with no Kling
+ * task, and nothing would ever send them. Once older than any live request,
+ * they go back to draft to be sent again. `projectIds` limits it to those
+ * videos (none = everywhere). Returns how many.
+ */
+export async function releaseStranded(projectIds?: string[]): Promise<number> {
+  if (projectIds && projectIds.length === 0) return 0;
+  const rows = await db
+    .update(creativeClips)
+    .set({ status: "draft", updatedAt: new Date() })
+    .where(
+      and(
+        eq(creativeClips.status, "queued"),
+        isNull(creativeClips.klingTaskId),
+        sql`${creativeClips.updatedAt} < now() - ${sql.raw(`interval '${QUEUED_STALE_S} seconds'`)}`,
+        ...(projectIds ? [inArray(creativeClips.projectId, projectIds)] : [])
+      )
+    )
+    .returning({ id: creativeClips.id });
+  return rows.length;
+}
+
 async function markClip(id: string, status: string, error: string) {
   await db.update(creativeClips).set({ status, error, updatedAt: new Date() }).where(eq(creativeClips.id, id));
 }
@@ -255,6 +282,7 @@ export async function pollClips(token: string, project: Project, budgetMs = POLL
 
 async function pollClaimed(token: string, project: Project, budgetMs: number): Promise<{ rendering: number; finished: number }> {
   const started = Date.now();
+  await releaseStranded([project.id]);
   const rendering = await db
     .select()
     .from(creativeClips)

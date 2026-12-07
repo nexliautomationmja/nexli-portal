@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeClips, creativeProjects } from "@/lib/creative-studio/tables";
-import { pollClips, submitClips } from "@/lib/creative-studio/render";
+import { pollClips, releaseStranded, submitClips } from "@/lib/creative-studio/render";
 import { youtubeVideos } from "@/lib/youtube-studio/tables";
 import type { YoutubeVideo } from "@/lib/youtube-studio/access";
 
@@ -39,6 +39,8 @@ export async function feedVideo(token: string, video: YoutubeVideo, budgetMs: nu
   const chapters = await approvedChapters(video.id);
   if (chapters.length === 0) return { sent: 0, inflight: 0, note: null };
   const ids = chapters.map((c) => c.id);
+  // Clips a killed request claimed but never sent count as "on Kling" forever otherwise.
+  await releaseStranded(ids);
   const clips = await db
     .select()
     .from(creativeClips)

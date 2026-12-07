@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeClips, creativeEdits, creativeProjects, ensureCreativeStudioTables } from "@/lib/creative-studio/tables";
-import { pollClips } from "@/lib/creative-studio/render";
+import { pollClips, releaseStranded } from "@/lib/creative-studio/render";
 import { pollEditRender } from "@/lib/creative-studio/edit-poll";
 import { pollFeedRenders, projectsWithFeedsRendering } from "@/lib/creative-studio/feed-render";
 import { accessToken, KlingNotConnectedError, KlingToolError } from "@/lib/creative-studio/kling-mcp";
@@ -39,6 +39,9 @@ export async function GET(req: NextRequest) {
     renders: { videos: 0, failed: 0 },
     feeds: { videos: 0, failed: 0 },
   };
+
+  // Clips a killed request claimed but never sent: back to draft (a training's feed below sends them again).
+  await releaseStranded().catch((err) => console.error("[cron/creative-studio] releasing stranded clips failed:", err instanceof Error ? err.message : err));
 
   // Kling: videos with clips rendering, touched in the last 3 days, oldest-checked first.
   const rendering = await db
