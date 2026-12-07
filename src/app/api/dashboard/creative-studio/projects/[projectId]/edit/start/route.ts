@@ -18,6 +18,8 @@ import { firmBrief, studioById } from "@/lib/creative-studio/studios";
 import { screenChoiceOf, screenOf, screenTrackFor } from "@/lib/creative-studio/screen-service";
 import { boardOnCut, settleScreen } from "@/lib/creative-studio/screen-edit";
 import type { StoredScreen } from "@/lib/creative-studio/tables";
+import { trainingPartOf } from "@/lib/youtube-studio/training-part";
+import { trainingCreatorNote } from "@/lib/youtube-studio/shared";
 
 export const maxDuration = 300;
 
@@ -166,13 +168,15 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       const shown = withDisplay(words, lines.map((l) => l.line));
       // Daniela's own video: an AI avatar pops up wherever she mentions AI avatars (avatar-broll.ts).
       const avatars = await withAvatarBroll(project, shown, durationS, onscreen.media, keep?.media);
+      // A free training's part (Dec 7 2026): Claude is told where it sits, and only the last part has the booking CTA.
+      const part = await trainingPartOf(project);
       const planned = await proposeCreatorPlan(
         {
           style,
           durationS,
           words: shown,
           lines,
-          direction: project.brief?.direction ?? "",
+          direction: [project.brief?.direction ?? "", part ? trainingCreatorNote(part.index, part.count, part.title) : ""].filter(Boolean).join("\n\n"),
           firm,
           format: project.format,
           ...(avatars.media?.cues.length ? { onscreen: onscreenOf(avatars.media) } : {}),
@@ -182,11 +186,12 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         titleAsk
       );
       // Your own video's answers: no graphics, or no closing call to action, whatever the plan says.
-      const answered = project.ownVideo ? keepToAnswers(planned.plan, { graphics: body.graphics !== "none", cta: body.cta !== false }) : planned.plan;
+      const asked = project.ownVideo ? keepToAnswers(planned.plan, { graphics: body.graphics !== "none", cta: body.cta !== false }) : planned.plan;
+      const answered = part && part.index < part.count - 1 ? keepToAnswers(asked, { graphics: true, cta: false }) : asked;
       // Your screen recording gives way to the closing call to action; nothing sits under it.
       const settled = settleScreen({ creator: answered, cut: own?.cut ?? undefined, durationS }, screenTrack);
       // The closing call to action wins over an avatar popping up under it.
-      const media = clearOfCta(avatars.media, ctaStartOf(planned.plan));
+      const media = clearOfCta(avatars.media, ctaStartOf(answered));
       const title = planned.title
         ? {
             text: planned.title,

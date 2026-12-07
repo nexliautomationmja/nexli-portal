@@ -8,7 +8,7 @@ import { removePaths } from "@/lib/creative-studio/storage";
 import { assetFiles } from "@/lib/creative-studio/source";
 import { loadVideo, requireYoutubeAdmin, videoNotFound } from "@/lib/youtube-studio/access";
 import { youtubeVideos } from "@/lib/youtube-studio/tables";
-import { LENGTHS, chapterMaxSeconds, cleanOutline } from "@/lib/youtube-studio/shared";
+import { LENGTHS, chapterMaxSeconds, cleanOutline, isTrainingEditStyle } from "@/lib/youtube-studio/shared";
 import { chaptersOf, videoView } from "@/lib/youtube-studio/view";
 
 export const maxDuration = 60;
@@ -40,6 +40,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
 
   if (typeof body.title === "string" && body.title.trim()) set.title = body.title.trim().slice(0, 200);
   if (typeof body.topic === "string") set.topic = body.topic.trim().slice(0, 6000);
+  // A training's edit for every part (any time: parts already edited are re-edited from the page).
+  if ("editStyle" in body) {
+    if (video.kind !== "training" || !isTrainingEditStyle(body.editStyle)) return NextResponse.json({ error: "Pick how the parts are edited." }, { status: 400 });
+    set.editStyle = body.editStyle;
+  }
   if ("targetMinutes" in body || "broll" in body || "presenterId" in body) {
     if (made) return NextResponse.json({ error: "The chapters are made, so the length, look and presenter are set." }, { status: 409 });
     if ("targetMinutes" in body) {

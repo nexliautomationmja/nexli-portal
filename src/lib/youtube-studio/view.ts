@@ -6,7 +6,7 @@ import type { StitchState } from "@/lib/youtube-studio/stitch";
 import type { YoutubePackage } from "@/lib/youtube-studio/package";
 import { signPaths } from "@/lib/creative-studio/storage";
 import { youtubeVideos } from "@/lib/youtube-studio/tables";
-import { outlineMinutes, type YoutubeOutline } from "@/lib/youtube-studio/shared";
+import { isTrainingEditStyle, outlineMinutes, type TrainingEditStyle, type YoutubeOutline } from "@/lib/youtube-studio/shared";
 import type { YoutubeVideo } from "@/lib/youtube-studio/access";
 
 /** A chapter as the video page lists it (the board fills in its progress from the batch-style summary). */
@@ -23,6 +23,8 @@ export interface YoutubeVideoView {
   /** "training" = a Nexli free training (a VSL made the YouTube way): no YouTube package or thumbnail. */
   kind: "youtube" | "training";
   vslAudience: string | null;
+  /** A training's edit for every part (null = not picked yet). */
+  editStyle: TrainingEditStyle | null;
   title: string;
   topic: string;
   targetMinutes: number;
@@ -74,6 +76,7 @@ export async function videoView(video: YoutubeVideo): Promise<YoutubeVideoView> 
     id: video.id,
     kind: video.kind === "training" ? "training" : "youtube",
     vslAudience: video.vslAudience ?? null,
+    editStyle: isTrainingEditStyle(video.editStyle) ? video.editStyle : null,
     title: video.title,
     topic: video.topic,
     targetMinutes: video.targetMinutes,

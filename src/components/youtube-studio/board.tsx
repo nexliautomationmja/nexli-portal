@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { ChapterVideo } from "@/lib/youtube-studio/chapters";
 import type { YoutubeVideoView } from "@/lib/youtube-studio/view";
-import { FIT_OFF, chapterEditInstruction, chapterSize, fitNote, minutesOfWords } from "@/lib/youtube-studio/shared";
+import { FIT_OFF, chapterEditInstruction, chapterSize, fitNote, minutesOfWords, type TrainingEditStyle } from "@/lib/youtube-studio/shared";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { SYNE } from "@/components/launch-pad";
 import { api, send } from "@/components/creative-studio/client";
@@ -14,6 +14,7 @@ import { Chip } from "@/components/creative-studio/canvas";
 import { YT_CTA_CLASSES, YT_GHOST, ytApi, ytSend } from "@/components/youtube-studio/ui";
 import { CTA_CLASSES } from "@/components/launch-pad";
 import { PackageCard } from "@/components/youtube-studio/package-card";
+import { TrainingEditPicker, trainingEditLabel } from "@/components/youtube-studio/training-edit-picker";
 
 type Tone = "neutral" | "blue" | "red" | "amber" | "green";
 type Kind = "manus" | "pick" | "poll" | "script" | "cut" | "edit" | "kling" | "fit" | "broll";
@@ -198,6 +199,15 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
     [fail, refresh]
   );
 
+  /** What starts a part's edit in `style`: the new way's style as it is, or the rulebook edit written for its place. */
+  const editBody = useCallback(
+    (v: ChapterVideo, style: TrainingEditStyle, count: number) =>
+      style === "custom"
+        ? { style: "custom", instruction: chapterEditInstruction(video.kind, v.index, count, outline?.chapters[v.index]?.title ?? "") }
+        : { style },
+    [video.kind, outline]
+  );
+
   // The driver: every few seconds, refresh and move each chapter along.
   useEffect(() => {
     let stopped = false;
@@ -269,9 +279,11 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
           continue;
         }
         if (v.finalCut && !v.edit && count("edit") < LIMIT.edit) {
-          const title = outline.chapters[v.index]?.title ?? "";
-          run(p, "edit", "Claude is laying out the edit…", () =>
-            send(api(`${p}/edit/start`), "POST", { style: "custom", instruction: chapterEditInstruction(video.kind, v.index, list.length, title) })
+          // A training's parts are edited the way picked on its card (none until it's picked); a YouTube video's the rulebook way.
+          const style: TrainingEditStyle | null = video.kind === "training" ? video.editStyle : "custom";
+          if (!style) continue;
+          run(p, "edit", style === "custom" ? "Claude is laying out the edit…" : `Claude is planning the ${trainingEditLabel(style)} edit…`, () =>
+            send(api(`${p}/edit/start`), "POST", editBody(v, style, list.length))
           );
           continue;
         }
@@ -284,7 +296,7 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
       stopped = true;
       clearInterval(t);
     };
-  }, [refresh, run, outline, video.id, video.kind]);
+  }, [refresh, run, outline, video.id, video.kind, video.editStyle, editBody]);
 
   if (!chapters || !outline) return <div className="h-32 animate-pulse rounded-3xl bg-white/5" />;
 
@@ -347,6 +359,30 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
     if (r.ok) onVideo(r.data);
     else if (first) fail(first.id, r.error);
     void refresh();
+  }
+
+  /** A training's edit for every part; parts already edited another way can be re-edited in it. */
+  async function pickEditStyle(style: TrainingEditStyle) {
+    if (!chapters || style === video.editStyle) return;
+    const r = await ytSend<YoutubeVideoView>(ytApi(video.id), "PATCH", { editStyle: style });
+    if (!r.ok) {
+      fail("video", r.error);
+      return;
+    }
+    onVideo(r.data);
+    const edited = chapters.filter((v) => v.edit && v.edit.status !== "rendering" && v.edit.style !== style);
+    if (edited.length === 0) return;
+    const rendered = edited.filter((v) => v.edit?.status === "done").length;
+    const label = trainingEditLabel(style);
+    if (
+      !confirm(
+        `Re-edit the ${edited.length} ${tone.part}${edited.length > 1 ? "s" : ""} already edited another way in ${label}?${
+          rendered ? ` ${rendered} of them ${rendered > 1 ? "are" : "is"} rendered and will need rendering again.` : ""
+        } Cancel keeps ${edited.length > 1 ? "them" : "it"} as ${edited.length > 1 ? "they are" : "it is"}; the parts not edited yet are edited in ${label} either way.`
+      )
+    )
+      return;
+    void each(edited, `Re-editing in ${label}`, LIMIT.edit, (v) => send(api(`${v.id}/edit/start`), "POST", editBody(v, style, chapters.length)));
   }
 
   function approveAll() {
@@ -434,6 +470,14 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
             />
           )}
           {feedNote && onKling.length > 0 && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">Kling: {feedNote}</p>}
+          {tone.training && (
+            <TrainingEditPicker
+              current={video.editStyle}
+              needed={!video.editStyle && chapters.some((v) => v.finalCut && !v.edit)}
+              disabled={Boolean(bulk)}
+              onPick={(s) => void pickEditStyle(s)}
+            />
+          )}
           {cutsReady.length > 0 && (
             <Action
               tone={tone.action}
@@ -465,7 +509,12 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
       <ol className="space-y-2">
         {chapters.map((v) => {
           // A training's Part 1 waits for you to pick the frame on its page (no Manus on its own).
-          const st = tone.training && v.index === 0 && !v.hasFrame ? { label: "Pick the frame", tone: "amber" as Tone } : stageOf(v, firstScripted, tone.training ? "Part 1" : "chapter 1");
+          const st =
+            tone.training && v.index === 0 && !v.hasFrame
+              ? { label: "Pick the frame", tone: "amber" as Tone }
+              : tone.training && v.finalCut && !v.edit && !video.editStyle && !v.broll?.pending && (!v.broll || v.broll.planned)
+                ? { label: "Pick the edit style", tone: "amber" as Tone }
+                : stageOf(v, firstScripted, tone.training ? "Part 1" : "chapter 1");
           const goal = target(v);
           const size = chapterSize(goal);
           const off = v.clips.total > 0 && Math.abs(v.words - size.words) > FIT_OFF * size.words;

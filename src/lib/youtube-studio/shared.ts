@@ -210,6 +210,31 @@ export function trainingEditInstruction(index: number, count: number, chapterTit
 export const chapterEditInstruction = (kind: "youtube" | "training", index: number, count: number, chapterTitle: string) =>
   kind === "training" ? trainingEditInstruction(index, count, chapterTitle) : youtubeEditInstruction(index, count, chapterTitle);
 
+/**
+ * How a training's parts are edited (Dec 7 2026, Marcel: "cinematic edits,
+ * keynote, or mix no different from the ads just in horizontal format"): the
+ * new way's styles, or "custom" = the training's rulebook edit above.
+ */
+export const TRAINING_EDIT_STYLES = ["cinematic", "keynote", "mix", "custom"] as const;
+export type TrainingEditStyle = (typeof TRAINING_EDIT_STYLES)[number];
+export const isTrainingEditStyle = (v: unknown): v is TrainingEditStyle => (TRAINING_EDIT_STYLES as readonly unknown[]).includes(v);
+
+/**
+ * What the new way's planner is told about a training's part (added to its
+ * direction, never shown as his words). The booking call to action is kept
+ * to the last part in code as well.
+ */
+export function trainingCreatorNote(index: number, count: number, chapterTitle: string): string {
+  const last = index === count - 1;
+  return [
+    `This is part ${index + 1} of ${count} of a Nexli free training${chapterTitle ? ` (this part: "${chapterTitle.replace(/"/g, "'")}")` : ""}. The parts are joined into one video for a landing page: a teaching video, not an ad. Pace it for learning, and let the graphics teach: the numbers, the steps and the named ideas as she explains them.`,
+    index === 0 ? "This part opens the training." : "It carries straight on from the part before it.",
+    last
+      ? `This is the last part: it ends on the soft next step, and the calendar CTA's button reads "See if you qualify".`
+      : "No call to action in this part: no calendar card and no booking pill (the training's last part has them).",
+  ].join(" ");
+}
+
 /** "0:00", "4:12", "1:02:03": a YouTube chapter timestamp. */
 export function fmtTimestamp(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));

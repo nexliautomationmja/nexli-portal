@@ -13,6 +13,8 @@ import { captionWords, editContext, finalCutFor, latestEdit } from "@/lib/creati
 import { firmBrief, studioById } from "@/lib/creative-studio/studios";
 import { clearOfCta, ctaStartOf, onscreenOf } from "@/lib/creative-studio/avatar-broll-plan";
 import { boardOnCut, settleScreen } from "@/lib/creative-studio/screen-edit";
+import { trainingPartOf } from "@/lib/youtube-studio/training-part";
+import { trainingCreatorNote } from "@/lib/youtube-studio/shared";
 
 export const maxDuration = 300;
 
@@ -49,13 +51,15 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     // The new way: the plan changes, the style stays.
     if (isCreatorStyle(edit.style) && edit.props.creator) {
       const scriptLines = lines.map((l) => ({ line: l.line, start: l.start, end: l.end }));
+      // A free training's part: where it sits (what you ask for in your words still wins).
+      const part = await trainingPartOf(project);
       const result = await reviseCreatorPlan(
         {
           style: edit.style,
           durationS: edit.props.durationS,
           words: edit.props.words,
           lines: scriptLines,
-          direction: project.brief?.direction ?? "",
+          direction: [project.brief?.direction ?? "", part ? trainingCreatorNote(part.index, part.count, part.title) : ""].filter(Boolean).join("\n\n"),
           firm,
           format: edit.props.format,
           ...(edit.props.media?.cues.length ? { onscreen: onscreenOf(edit.props.media) } : {}),

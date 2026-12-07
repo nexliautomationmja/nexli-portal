@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { boolean, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { users } from "@/db/schema";
 import { ensureCreativeStudioTables, type FrameSpec, type PresenterInfo } from "@/lib/creative-studio/tables";
-import type { YoutubeOutline } from "@/lib/youtube-studio/shared";
+import type { TrainingEditStyle, YoutubeOutline } from "@/lib/youtube-studio/shared";
 
 /** A pasted frame for the whole video (copied into every chapter when the chapters are made). */
 export interface YoutubeFrame {
@@ -35,6 +35,13 @@ export const youtubeVideos = pgTable("youtube_videos", {
   kind: text("kind").$type<"youtube" | "training">().notNull().default("youtube"),
   /** A training's audience (one of the VSL's four, vsl-shared.ts). Null on YouTube videos. */
   vslAudience: text("vsl_audience").$type<import("@/lib/creative-studio/vsl-shared").VslAudience | null>(),
+  /**
+   * A training's edit for every part (Dec 7 2026, Marcel: "cinematic edits,
+   * keynote, or mix no different from the ads just in horizontal format"):
+   * the new way's styles, or "custom" = the training's rulebook edit. Null =
+   * not picked yet (no part is edited until it is). YouTube videos: unused.
+   */
+  editStyle: text("edit_style").$type<TrainingEditStyle | null>(),
   topic: text("topic").notNull().default(""),
   targetMinutes: integer("target_minutes").notNull(),
   /** Who presents: a saved presenter, or null = Daniela. */
@@ -92,6 +99,7 @@ export function ensureYoutubeTables(): Promise<void> {
       // Dec 7 2026: free trainings (a VSL made the YouTube way) live here too.
       await db.execute(sql`ALTER TABLE "youtube_videos" ADD COLUMN IF NOT EXISTS "kind" text NOT NULL DEFAULT 'youtube'`);
       await db.execute(sql`ALTER TABLE "youtube_videos" ADD COLUMN IF NOT EXISTS "vsl_audience" text`);
+      await db.execute(sql`ALTER TABLE "youtube_videos" ADD COLUMN IF NOT EXISTS "edit_style" text`);
     })().catch((err) => {
       ensured = null; // retry on the next request
       throw err;
