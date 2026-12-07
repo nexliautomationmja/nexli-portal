@@ -35,6 +35,7 @@ import { CutCard } from "@/components/creative-studio/cut-card";
 import { EditCard, measureDuration } from "@/components/creative-studio/edit-card";
 import { AdCopyCard } from "@/components/creative-studio/ad-copy-card";
 import { OwnVideoThread } from "@/components/creative-studio/own-video-thread";
+import { TrainingPanel } from "@/components/creative-studio/training-panel";
 
 type Stage = "direction" | "frame" | "source" | "write" | "review" | "locked" | "cut" | "edit";
 
@@ -642,7 +643,7 @@ export function StudioThread({ projectId }: { projectId: string }) {
                   ← Back to batch
                 </Link>
               )}
-              {p.youtube && (
+              {p.youtube && !p.youtube.training && (
                 <Link href={`/dashboard/youtube-studio/${p.youtube.videoId}`} className="inline-flex min-h-6 items-center text-[11px] font-semibold text-red-300 hover:text-white">
                   ← {p.youtube.training ? "Free training · Part" : "YouTube video · Chapter"} {p.youtube.index + 1}
                 </Link>
@@ -677,6 +678,8 @@ export function StudioThread({ projectId }: { projectId: string }) {
 
         {/* Thread */}
         <div className="flex-1 space-y-5 py-6">
+          {/* A free training's part: the whole training on top (its parts, the bulk steps, the joined video). */}
+          {p.youtube?.training && <TrainingPanel videoId={p.youtube.videoId} projectId={p.id} />}
           {p.hookOf?.projectId && (
             <div className="lp-card rounded-2xl border border-cyan-400/25 bg-cyan-500/[0.07] px-4 py-3 text-sm leading-relaxed text-neutral-200">
               <p>
@@ -697,7 +700,14 @@ export function StudioThread({ projectId }: { projectId: string }) {
           {detail.reaction && <SourceCard detail={detail} onChange={apply} onError={fail} />}
           {detail.media && <MediaCard detail={detail} onChange={apply} onError={fail} />}
 
-          <FrameCard key={detail.frames[0]?.id ?? "none"} detail={detail} onChange={apply} onError={fail} onFrameChosen={() => (detail.clips.length === 0 ? setAutoWrite(true) : locked ? showClips() : setFrameChanged(true))} />
+          {/* A chapter or a training's part: its video's board writes the scripts (part 1 first, once every part has the frame). */}
+          <FrameCard
+            key={detail.frames[0]?.id ?? "none"}
+            detail={detail}
+            onChange={apply}
+            onError={fail}
+            onFrameChosen={() => (detail.clips.length === 0 ? (p.youtube ? undefined : setAutoWrite(true)) : locked ? showClips() : setFrameChanged(true))}
+          />
 
           {stage === "direction" && (() => {
             const ask = detail.project.brief?.ask;

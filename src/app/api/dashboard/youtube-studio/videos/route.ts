@@ -9,11 +9,12 @@ import { videoCards } from "@/lib/youtube-studio/view";
 
 export const maxDuration = 30;
 
-/** The owner's YouTube videos, newest first. */
-export async function GET() {
+/** The owner's YouTube videos, newest first (`?kind=training`: the free trainings instead, which Creative Studio lists). */
+export async function GET(req: NextRequest) {
   const access = await requireYoutubeAdmin();
   if (!access.ok) return access.response;
-  return NextResponse.json({ videos: await videoCards(access.ownerId) });
+  const kind = req.nextUrl.searchParams.get("kind") === "training" ? "training" : "youtube";
+  return NextResponse.json({ videos: await videoCards(access.ownerId, kind) });
 }
 
 /**

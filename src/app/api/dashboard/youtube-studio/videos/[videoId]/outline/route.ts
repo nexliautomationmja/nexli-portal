@@ -37,7 +37,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   try {
     const limits = await lambdaLimits();
     const outline = await writeOutline(video, limits.renderers, note || undefined);
-    const untitled = video.title === "Untitled YouTube video";
+    const untitled = video.title === "Untitled YouTube video" || video.title === "Untitled free training";
     await db
       .update(youtubeVideos)
       .set({ outline, claimedAt: null, error: null, updatedAt: new Date(), ...(untitled && outline.titleOptions[0] ? { title: outline.titleOptions[0] } : {}) })

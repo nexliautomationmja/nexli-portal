@@ -15,7 +15,7 @@ import { assignFrames, BATCH_MAX } from "@/lib/creative-studio/batch-shared";
 import { MAX_SCENES } from "@/lib/creative-studio/prompts";
 import { VSL_AUDIENCES, type VslAudience } from "@/lib/creative-studio/vsl-shared";
 import { TrainingOptions, type TrainingMinutes } from "@/components/creative-studio/training-options";
-import { ytApi, ytHref, ytSend } from "@/components/youtube-studio/ui";
+import { ytApi, ytSend } from "@/components/youtube-studio/ui";
 import { uploadVideoFrame } from "@/components/youtube-studio/upload";
 import { useIsTouch } from "@/lib/use-media";
 import { inStudioQs, studioHref } from "@/components/creative-studio/client";
@@ -37,6 +37,8 @@ interface ProjectRow {
   reaction?: boolean;
   /** Clips shown on screen, or a recreated video. */
   media?: "onscreen" | "recreate" | null;
+  /** A free training (Dec 7 2026), listed once as its Part 1. */
+  training?: { videoId: string; title: string; minutes: number; parts: number } | null;
 }
 
 interface BatchRow {
@@ -121,10 +123,24 @@ export function StudioHome({ studio }: { studio: StudioView }) {
   const nexliVsl = (f: CreativeFormat) => f === "vsl_16x9" && !client;
   const training = nexliVsl(format) && vslStyle === "training";
 
-  /** A free training: a long VSL made in chapters (YouTube Studio's engine); it opens there to plan the modules. */
+  /**
+   * A free training: a long VSL made in parts (each an ordinary Creative
+   * Studio VSL). Claude plans the modules here, the parts are made, and it
+   * opens on Part 1, a regular VSL page (the frame from Daniela's frames,
+   * the script, Kling, the cut, the edit), with the training around it.
+   */
   async function startTraining(text: string, frame: File | undefined): Promise<boolean> {
     setBusy(true);
     setError(null);
+    setCreating("Setting up the training…");
+    const fail = async (message: string, id?: string) => {
+      // Nothing half-made left behind: press Enter to try again.
+      if (id) await fetch(ytApi(id), { method: "DELETE" }).catch(() => null);
+      setCreating(null);
+      setBusy(false);
+      setError(message);
+      return false;
+    };
     const r = await ytSend<{ id: string }>(ytApi(), "POST", {
       kind: "training",
       vslAudience: audience,
@@ -133,19 +149,25 @@ export function StudioHome({ studio }: { studio: StudioView }) {
       presenterId: presenter?.id ?? null,
       broll: trainingBroll,
     });
-    if (!r.ok) {
-      setBusy(false);
-      setError(r.error);
-      return false;
-    }
+    if (!r.ok) return fail(r.error);
+    const id = r.data.id;
     if (frame) {
+      setCreating("Adding your frame…");
       try {
-        await uploadVideoFrame(r.data.id, frame);
+        await uploadVideoFrame(id, frame);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't upload the frame. Add it on the training's page.");
+        return fail(err instanceof Error ? err.message : "Couldn't upload the frame.", id);
       }
     }
-    router.push(ytHref(r.data.id));
+    setCreating(`Claude is planning the ${trainingMinutes}-minute training's modules… (a minute or two)`);
+    const plan = await ytSend<{ chapters: { id: string; index: number }[] }>(ytApi(`${id}/outline`), "POST", {});
+    if (!plan.ok) return fail(plan.error, id);
+    setCreating("Setting up the parts…");
+    const made = await ytSend<{ chapters: { id: string; index: number }[] }>(ytApi(`${id}/chapters`), "POST");
+    if (!made.ok) return fail(made.error, id);
+    const first = made.data.chapters.find((c) => c.index === 0) ?? made.data.chapters[0];
+    if (!first) return fail("The parts weren't made. Try again.", id);
+    router.push(`/dashboard/creative-studio/${first.id}`);
     return true;
   }
 
@@ -721,6 +743,7 @@ function ProjectCard({ p, delay }: { p: ProjectRow; delay: number }) {
           {p.reaction && <Chip tone="blue">Reaction</Chip>}
           {p.media === "onscreen" && <Chip tone="blue">On screen</Chip>}
           {p.media === "recreate" && <Chip tone="blue">Recreate</Chip>}
+          {p.training && <Chip tone="blue">Free training · {p.training.parts} parts</Chip>}
           <span className="ml-auto">
             <Chip tone={pill.tone}>{pill.label}</Chip>
           </span>
@@ -739,11 +762,11 @@ function ProjectCard({ p, delay }: { p: ProjectRow; delay: number }) {
           <span className="absolute left-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 animate-spin rounded-full border-2 border-white/20 border-t-white" aria-hidden="true" />
         )}
         <span className="absolute bottom-2 left-2 text-[10px] font-bold uppercase tracking-wider text-white/85">
-          {vsl ? "VSL · 16:9" : "Ad · 9:16"} · {p.clips} clips
+          {p.training ? `VSL · ${p.training.minutes} min training` : `${vsl ? "VSL · 16:9" : "Ad · 9:16"} · ${p.clips} clips`}
         </span>
       </div>
       <div className="p-3">
-        <p className="truncate text-sm font-semibold text-white">{p.title}</p>
+        <p className="truncate text-sm font-semibold text-white">{p.training?.title ?? p.title}</p>
         <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-neutral-400">{p.direction || "No direction yet"}</p>
       </div>
     </Link>

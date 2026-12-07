@@ -61,6 +61,12 @@ export function YoutubeVideo({ videoId }: { videoId: string }) {
     [videoId]
   );
 
+  // A free training lives in Creative Studio (Dec 7 2026): open its Part 1 there.
+  const trainingPart1 = video?.kind === "training" ? (video.chapters.find((c) => c.index === 0) ?? video.chapters[0])?.id ?? null : null;
+  useEffect(() => {
+    if (trainingPart1) router.replace(`/dashboard/creative-studio/${trainingPart1}`);
+  }, [trainingPart1, router]);
+
   // A new video: write its outline once.
   useEffect(() => {
     if (!video || video.outline || video.planning || writing || started.current || video.error) return;

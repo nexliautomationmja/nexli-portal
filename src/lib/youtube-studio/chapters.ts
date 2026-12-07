@@ -25,7 +25,8 @@ export async function makeChapters(video: YoutubeVideo, actorId: string): Promis
         ownerId: video.ownerId,
         createdBy: actorId,
         studioId: null,
-        title: `${i + 1}. ${c.title}`.slice(0, 200),
+        // A free training's parts read as parts (their page shows the training around them).
+        title: (video.kind === "training" ? `Part ${i + 1} · ${c.title}` : `${i + 1}. ${c.title}`).slice(0, 200),
         format: "vsl_16x9" as const,
         rig: "solo_locked" as const,
         brief: { ...EMPTY_BRIEF, direction: chapterDirection(video, i) },

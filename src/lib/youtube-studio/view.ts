@@ -46,6 +46,8 @@ export interface YoutubeVideoView {
 export interface YoutubeVideoCard {
   id: string;
   kind: "youtube" | "training";
+  /** Its first chapter (a training opens there, in Creative Studio). Null until the chapters are made. */
+  firstChapterId: string | null;
   title: string;
   targetMinutes: number;
   broll: boolean;
@@ -107,28 +109,29 @@ async function stitchView(stitch: StitchState | null, chapterIds: string[]): Pro
   return { ...stitch, url, current };
 }
 
-/** The owner's videos, newest first, for the home page. */
-export async function videoCards(ownerId: string): Promise<YoutubeVideoCard[]> {
+/** The owner's videos, newest first, for the home page: YouTube videos, or (Dec 7 2026) only the free trainings. */
+export async function videoCards(ownerId: string, kind: "youtube" | "training" = "youtube"): Promise<YoutubeVideoCard[]> {
   const rows = await db
     .select()
     .from(youtubeVideos)
-    .where(and(eq(youtubeVideos.ownerId, ownerId)))
+    .where(and(eq(youtubeVideos.ownerId, ownerId), eq(youtubeVideos.kind, kind)))
     .orderBy(asc(youtubeVideos.createdAt));
   const live = rows.filter((r) => !r.archivedAt).reverse().slice(0, 60);
   const ids = live.map((r) => r.id);
   const chapters = ids.length
     ? await db
-        .select({ videoId: creativeProjects.youtubeVideoId, status: creativeProjects.status })
+        .select({ id: creativeProjects.id, index: creativeProjects.youtubeIndex, videoId: creativeProjects.youtubeVideoId, status: creativeProjects.status })
         .from(creativeProjects)
         .where(and(isNotNull(creativeProjects.youtubeVideoId), inArray(creativeProjects.youtubeVideoId, ids)))
     : [];
   const urls = await signPaths(live.map((r) => r.frame?.path));
   return live.map((r) => {
     const mine = chapters.filter((c) => c.videoId === r.id);
-    const stage = mine.length ? `${mine.length} chapters` : r.outline ? "Outline ready" : "Planning";
+    const stage = mine.length ? `${mine.length} ${r.kind === "training" ? "parts" : "chapters"}` : r.outline ? "Outline ready" : "Planning";
     return {
       id: r.id,
       kind: r.kind === "training" ? ("training" as const) : ("youtube" as const),
+      firstChapterId: mine.find((c) => (c.index ?? 0) === 0)?.id ?? null,
       title: r.title,
       targetMinutes: r.targetMinutes,
       broll: r.broll,

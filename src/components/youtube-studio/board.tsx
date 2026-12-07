@@ -12,6 +12,7 @@ import { runCut } from "@/components/creative-studio/pipeline";
 import { AwsLimitNote } from "@/components/creative-studio/aws-limit-note";
 import { Chip } from "@/components/creative-studio/canvas";
 import { YT_CTA_CLASSES, YT_GHOST, ytApi, ytSend } from "@/components/youtube-studio/ui";
+import { CTA_CLASSES } from "@/components/launch-pad";
 import { PackageCard } from "@/components/youtube-studio/package-card";
 
 type Tone = "neutral" | "blue" | "red" | "amber" | "green";
@@ -21,17 +22,39 @@ type Kind = "manus" | "pick" | "poll" | "script" | "cut" | "edit" | "kling" | "f
 const LIMIT = { manus: 1, script: 3, cut: 1, edit: 2, fit: 3, broll: 1 };
 
 const chapterHref = (videoId: string, id: string) => `/dashboard/youtube-studio/${videoId}/chapters/${id}`;
+
+/**
+ * YouTube Studio's red, or Creative Studio's blue for a free training (Dec 7
+ * 2026, Marcel: "let's not make this a YouTube thing"): its parts open as
+ * ordinary Creative Studio VSL pages, and the words say parts.
+ */
+function toneOf(video: Pick<YoutubeVideoView, "kind" | "id">) {
+  const training = video.kind === "training";
+  return {
+    training,
+    cta: training ? CTA_CLASSES : YT_CTA_CLASSES,
+    box: training ? "border-cyan-500/25 bg-cyan-500/[0.05]" : "border-red-500/25 bg-red-500/[0.05]",
+    badge: training ? "bg-cyan-500/15 text-cyan-200" : "bg-red-500/15 text-red-200",
+    link: training ? "text-cyan-200" : "text-red-200",
+    hover: training ? "hover:text-cyan-100" : "hover:text-red-100",
+    action: training ? "!border-blue-500/40 !bg-blue-600 !text-white hover:!bg-blue-500" : "!border-red-500/40 !bg-red-600 !text-white hover:!bg-red-500",
+    final: training ? "border-cyan-500/30 bg-cyan-500/[0.06]" : "border-red-500/30 bg-red-500/[0.06]",
+    part: training ? "part" : "chapter",
+    Part: training ? "Part" : "Chapter",
+    href: (id: string) => (training ? `/dashboard/creative-studio/${id}` : chapterHref(video.id, id)),
+  };
+}
 const brollApi = (id: string) => `/api/dashboard/youtube-studio/chapters/${id}/broll`;
 
 /** Where a chapter is, in words. */
-function stageOf(v: ChapterVideo, firstScripted: boolean): { label: string; tone: Tone } {
+function stageOf(v: ChapterVideo, firstScripted: boolean, first = "chapter 1"): { label: string; tone: Tone } {
   if (!v.hasFrame) {
     if (v.index > 0) return { label: "Waiting for the look", tone: "neutral" };
     if (v.manus?.waiting) return { label: "Manus has a question", tone: "amber" };
     if (v.manus?.status === "failed") return { label: "The look failed", tone: "red" };
     return { label: "Making the look", tone: "blue" };
   }
-  if (v.clips.total === 0) return { label: v.index > 0 && !firstScripted ? "Waiting for chapter 1" : "Writing the script", tone: "blue" };
+  if (v.clips.total === 0) return { label: v.index > 0 && !firstScripted ? `Waiting for ${first}` : "Writing the script", tone: "blue" };
   if (v.status === "scripted") return { label: `Script · ${minutesOfWords(v.words)} min`, tone: "amber" };
   if (v.status === "approved" || v.status === "rendering") {
     return { label: `Kling ${v.clips.done}/${v.clips.total}${v.clips.failed ? ` · ${v.clips.failed} failed` : ""}`, tone: v.clips.failed ? "red" : "blue" };
@@ -58,9 +81,23 @@ function stageOf(v: ChapterVideo, firstScripted: boolean): { label: string; tone
  * (kept fed a few clips at a time), auto-cuts, edits and renders. It runs
  * while the page is open; Kling and renders also carry on with it closed.
  */
-export function ChapterBoard({ video, onVideo, onError }: { video: YoutubeVideoView; onVideo: (v: YoutubeVideoView) => void; onError: (m: string) => void }) {
+export function ChapterBoard({
+  video,
+  onVideo,
+  onError,
+  drive = true,
+  currentId,
+}: {
+  video: YoutubeVideoView;
+  onVideo: (v: YoutubeVideoView) => void;
+  onError: (m: string) => void;
+  /** Moves the chapters along (false = only shows them: another tab is driving). */
+  drive?: boolean;
+  /** The part whose page this is (a training's parts show the board at the top). */
+  currentId?: string;
+}) {
   const [making, setMaking] = useState(false);
-  if (video.chapters.length > 0) return <Board video={video} onVideo={onVideo} />;
+  if (video.chapters.length > 0) return <Board video={video} onVideo={onVideo} drive={drive} currentId={currentId} />;
   const n = video.outline?.chapters.length ?? 0;
 
   async function make() {
@@ -87,7 +124,10 @@ export function ChapterBoard({ video, onVideo, onError }: { video: YoutubeVideoV
   );
 }
 
-function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: YoutubeVideoView) => void }) {
+function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; onVideo: (v: YoutubeVideoView) => void; drive: boolean; currentId?: string }) {
+  const tone = toneOf(video);
+  const driveRef = useRef(drive);
+  driveRef.current = drive;
   const [chapters, setChapters] = useState<ChapterVideo[] | null>(null);
   const [working, setWorking] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -169,7 +209,8 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
     const tick = async () => {
       await refresh();
       const list = chaptersRef.current;
-      if (!list || stopped || !outline) return;
+      // Another tab is moving this one along: just show it.
+      if (!list || stopped || !outline || !driveRef.current) return;
       const first = list.find((v) => v.index === 0);
       const allFrames = list.every((v) => v.hasFrame);
       const firstScripted = Boolean(first && first.clips.total > 0);
@@ -183,12 +224,18 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
         });
       }
 
+      // A free training: Part 1's frame (picked on its page, like any VSL) goes to every part by itself.
+      if (video.kind === "training" && first?.hasFrame && list.some((v) => !v.hasFrame) && !inflight.current.has("spread") && !errorsRef.current.spread) {
+        run("spread", "pick", "Copying Part 1's look to every part…", () => ytSend(ytApi(`${video.id}/spread`), "POST"));
+      }
+
       for (const v of list) {
         if (inflight.current.has(v.id) || errorsRef.current[v.id]) continue;
         const p = v.id;
         // The look: Manus makes chapter 1's frame from the outline's shot (the others wait for "use it for all").
+        // A training's Part 1 is picked on its own page (Daniela's frames, or Manus there), like any VSL.
         if (!v.hasFrame) {
-          if (v.index !== 0) continue;
+          if (v.index !== 0 || video.kind === "training") continue;
           if (v.firstOptionId) run(p, "pick", "Using Manus's frame…", () => send(api(`${p}/frame/pick`), "POST", { assetId: v.firstOptionId }));
           else if (v.manus && (v.manus.status === "running" || v.manus.status === "waiting")) {
             if (due(p, 8000)) run(p, "poll", "Manus is working…", () => send(api(`${p}/frame/poll`), "POST"));
@@ -239,7 +286,9 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
 
   const first = chapters.find((v) => v.index === 0);
   const firstScripted = Boolean(first && first.clips.total > 0);
-  const lookPending = Boolean(first?.hasFrame && chapters.some((v) => !v.hasFrame));
+  // A training copies Part 1's look by itself (the driver), so there's nothing to press.
+  const lookPending = !tone.training && Boolean(first?.hasFrame && chapters.some((v) => !v.hasFrame));
+  const needsLook = tone.training && first && !first.hasFrame;
   const target = (v: ChapterVideo) => outline.chapters[v.index]?.minutes ?? 0;
   const scripted = chapters.filter((v) => v.status === "scripted" && v.clips.total > 0);
   const allScripted = scripted.length === chapters.length;
@@ -300,7 +349,7 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
     const credits$ = scripted.reduce((t, v) => t + v.clips.credits, 0);
     const clips = scripted.reduce((t, v) => t + v.clips.total, 0);
     const short = credits !== null && credits < credits$ ? ` Your balance (${credits.toLocaleString("en-US")}) covers part of it: the rest waits for a top-up.` : "";
-    if (!confirm(`Approve all ${scripted.length} chapters and send ${clips} clips to Kling? About ${credits$.toLocaleString("en-US")} credits from your kling.ai plan.${short} Clips go a few at a time while this page (or the background job) runs.`)) return;
+    if (!confirm(`Approve all ${scripted.length} ${tone.part}s and send ${clips} clips to Kling? About ${credits$.toLocaleString("en-US")} credits from your kling.ai plan.${short} Clips go a few at a time while this page (or the background job) runs.`)) return;
     void each(scripted, "Approving", 1, (v) => send(api(`${v.id}/approve`), "POST"));
   }
 
@@ -309,7 +358,7 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
       <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur-sm sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[15px] font-bold text-white" style={SYNE}>
-            Chapters
+            {tone.training ? "Parts" : "Chapters"}
           </h2>
           <div className="flex flex-wrap gap-1.5">
             {bulk && <Chip tone="blue">{bulk}</Chip>}
@@ -325,10 +374,24 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
           </div>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-neutral-400">
-          The look, scripts, Kling, auto-cuts and edits move along by themselves while this page is open; Kling and renders also carry on when it&apos;s closed. Open a chapter to fix anything by hand.
+          The look, scripts, Kling, auto-cuts and edits move along by themselves while this page is open; Kling and renders also carry on when it&apos;s closed. Open a {tone.part} to fix anything by hand.
+          {!drive && " (Another tab of this training is moving it along.)"}
         </p>
 
         <div className="mt-3 space-y-2.5">
+          {needsLook && first && (
+            <div className={`rounded-2xl border p-3 text-sm text-neutral-200 ${tone.box}`}>
+              <b className="text-white">First, the look.</b> Pick Daniela&apos;s frame on{" "}
+              {currentId === first.id ? (
+                "this page (Part 1), below"
+              ) : (
+                <Link href={tone.href(first.id)} className={`font-semibold underline underline-offset-2 ${tone.link}`}>
+                  Part 1
+                </Link>
+              )}
+              , like any VSL. Every part gets the same frame, then the scripts are written (Part 1 first).
+            </div>
+          )}
           {lookPending && first && (
             <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-red-500/25 bg-red-500/[0.06] p-3">
               {first.frameUrl && (
@@ -349,7 +412,8 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
           )}
           {offLength.length > 0 && (
             <Action
-              text={`${offLength.length} chapter${offLength.length > 1 ? "s are" : " is"} more than ${Math.round(FIT_OFF * 100)}% off ${offLength.length > 1 ? "their" : "its"} length. Claude can fit ${offLength.length > 1 ? "them" : "it"} (every beat kept).`}
+              tone={tone.action}
+              text={`${offLength.length} ${tone.part}${offLength.length > 1 ? "s are" : " is"} more than ${Math.round(FIT_OFF * 100)}% off ${offLength.length > 1 ? "their" : "its"} length. Claude can fit ${offLength.length > 1 ? "them" : "it"} (every beat kept).`}
               button={`Fit ${offLength.length} to length`}
               onClick={() => void each(offLength, "Fitting", LIMIT.fit, (v) => send(api(`${v.id}/script/revise`), "POST", { note: fitNote(target(v), v.words) }))}
               disabled={Boolean(bulk)}
@@ -357,8 +421,9 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
           )}
           {allScripted && (
             <Action
-              text={`All ${chapters.length} scripts are written (${scriptedMinutes} of ${video.targetMinutes} min). Read any of them on its chapter page, then send them all to Kling.`}
-              button={`Approve all ${chapters.length} chapters`}
+              tone={tone.action}
+              text={`All ${chapters.length} scripts are written (${scriptedMinutes} of ${video.targetMinutes} min). Read any of them on its ${tone.part} page, then send them all to Kling.`}
+              button={`Approve all ${chapters.length} ${tone.part}s`}
               sub={`≈ ${scripted.reduce((t, v) => t + v.clips.credits, 0).toLocaleString("en-US")} credits${credits !== null ? ` · you have ${credits.toLocaleString("en-US")}` : ""}`}
               onClick={approveAll}
               disabled={Boolean(bulk)}
@@ -367,7 +432,8 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
           {feedNote && onKling.length > 0 && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">Kling: {feedNote}</p>}
           {cutsReady.length > 0 && (
             <Action
-              text={`${cutsReady.length} auto-cut${cutsReady.length > 1 ? "s" : ""} ready to watch (open a chapter to fix a cut in plain words).`}
+              tone={tone.action}
+              text={`${cutsReady.length} auto-cut${cutsReady.length > 1 ? "s" : ""} ready to watch (open a ${tone.part} to fix a cut in plain words).`}
               button={`Approve ${cutsReady.length} cut${cutsReady.length > 1 ? "s" : ""}`}
               onClick={() => void each(cutsReady, "Approving cuts", 3, (v) => send(api(`${v.id}/cut/approve`), "POST"))}
               disabled={Boolean(bulk)}
@@ -376,8 +442,9 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
           {toRender.length > 0 && (
             <>
               <Action
-                text={`${toRender.length} chapter edit${toRender.length > 1 ? "s" : ""} ready. Watch them on their pages, then render.`}
-                button={`Render ${toRender.length} chapter${toRender.length > 1 ? "s" : ""}`}
+              tone={tone.action}
+                text={`${toRender.length} ${tone.part} edit${toRender.length > 1 ? "s" : ""} ready. Watch them on their pages, then render.`}
+                button={`Render ${toRender.length} ${tone.part}${toRender.length > 1 ? "s" : ""}`}
                 onClick={() => void each(toRender, "Starting renders", 2, (v) => send(api(`${v.id}/edit/render`), "POST"))}
                 disabled={Boolean(bulk)}
               />
@@ -393,17 +460,19 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
 
       <ol className="space-y-2">
         {chapters.map((v) => {
-          const st = stageOf(v, firstScripted);
+          // A training's Part 1 waits for you to pick the frame on its page (no Manus on its own).
+          const st = tone.training && v.index === 0 && !v.hasFrame ? { label: "Pick the frame", tone: "amber" as Tone } : stageOf(v, firstScripted, tone.training ? "Part 1" : "chapter 1");
           const goal = target(v);
           const size = chapterSize(goal);
           const off = v.clips.total > 0 && Math.abs(v.words - size.words) > FIT_OFF * size.words;
           return (
-            <li key={v.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-500/15 text-xs font-bold text-red-200" style={NUM_FONT}>
+            <li key={v.id} className={`flex flex-wrap items-center gap-3 rounded-2xl border p-3 ${v.id === currentId ? "border-cyan-400/50 bg-cyan-500/[0.08]" : "border-white/10 bg-white/[0.03]"}`}>
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${tone.badge}`} style={NUM_FONT}>
                 {v.index + 1}
               </span>
               <div className="min-w-0 flex-1">
-                <Link href={chapterHref(video.id, v.id)} className="block truncate text-sm font-bold text-white hover:text-red-100">
+                <Link href={tone.href(v.id)} className={`block truncate text-sm font-bold text-white ${tone.hover}`}>
+                  {v.id === currentId ? "▸ " : ""}
                   {outline.chapters[v.index]?.title ?? v.title}
                 </Link>
                 <p className="text-[11px] text-neutral-400" style={NUM_FONT}>
@@ -435,10 +504,10 @@ function Board({ video, onVideo }: { video: YoutubeVideoView; onVideo: (v: Youtu
           );
         })}
       </ol>
-      {errors.video && (
+      {(errors.video || errors.spread) && (
         <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-          {errors.video}{" "}
-          <button type="button" onClick={() => clearError("video")} className="font-bold text-white underline underline-offset-2">
+          {errors.video ?? errors.spread}{" "}
+          <button type="button" onClick={() => clearError(errors.video ? "video" : "spread")} className="font-bold text-white underline underline-offset-2">
             Retry
           </button>
         </p>
@@ -471,14 +540,14 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
   const mb = st?.bytes ? Math.round(st.bytes / 1024 / 1024) : null;
   const length = st?.durationS ? `${Math.floor(st.durationS / 60)}:${String(Math.round(st.durationS % 60)).padStart(2, "0")}` : null;
   return (
-    <div className="rounded-3xl border border-red-500/30 bg-red-500/[0.06] p-4 sm:p-5">
+    <div className={`rounded-3xl border p-4 sm:p-5 ${toneOf(video).final}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[15px] font-bold text-white" style={SYNE}>
           {video.kind === "training" ? "The training" : "The YouTube video"}
         </p>
         {st?.status === "done" && (
           <Chip tone={st.current ? "green" : "amber"}>
-            {st.current ? "Up to date" : "A chapter changed since"} · {length}
+            {st.current ? "Up to date" : `A ${toneOf(video).part} changed since`} · {length}
             {mb ? ` · ${mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`}` : ""}
           </Chip>
         )}
@@ -487,7 +556,7 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
         <div className="mt-3 space-y-3">
           <video src={st.url} controls playsInline preload="metadata" className="aspect-video w-full rounded-2xl border border-white/10 bg-black" />
           <div className="flex flex-wrap items-center gap-2">
-            <a href={st.url} download className={`${YT_CTA_CLASSES} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
+            <a href={st.url} download className={`${toneOf(video).cta} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
               Download the MP4
             </a>
             {ready && !st.current && (
@@ -503,10 +572,10 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
           <p className="min-w-0 flex-1 text-sm text-neutral-200">
             {ready
               ? `Every chapter is rendered. Join them into one MP4 for ${video.kind === "training" ? "your landing page" : "YouTube"}: the video is copied as it is (no quality loss), only the sound is evened out at the joins.`
-              : "Render every chapter first."}
+              : `Render every ${toneOf(video).part} first.`}
           </p>
           {ready && (
-            <button type="button" onClick={() => void join()} disabled={live} className={`${YT_CTA_CLASSES} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
+            <button type="button" onClick={() => void join()} disabled={live} className={`${toneOf(video).cta} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
               {live ? "Joining… (a few minutes)" : "Join into one video"}
             </button>
           )}
@@ -565,12 +634,12 @@ function BrollStrip({ v, busy, onAction }: { v: ChapterVideo; busy: boolean; onA
   );
 }
 
-function Action({ text, button, sub, onClick, disabled }: { text: string; button: string; sub?: string; onClick: () => void; disabled?: boolean }) {
+function Action({ text, button, sub, onClick, disabled, tone = "!border-red-500/40 !bg-red-600 !text-white hover:!bg-red-500" }: { text: string; button: string; sub?: string; onClick: () => void; disabled?: boolean; tone?: string }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-black/20 p-3">
       <p className="min-w-0 flex-1 text-sm text-neutral-200">{text}</p>
       <div className="flex flex-col items-end gap-0.5">
-        <button type="button" onClick={onClick} disabled={disabled} className={`${YT_GHOST} !border-red-500/40 !bg-red-600 !text-white hover:!bg-red-500`}>
+        <button type="button" onClick={onClick} disabled={disabled} className={`${YT_GHOST} ${tone}`}>
           {button}
         </button>
         {sub && (

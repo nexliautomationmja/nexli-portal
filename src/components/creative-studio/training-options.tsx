@@ -5,7 +5,7 @@ import Link from "next/link";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { estimate, fmtHours, TRAINING_LENGTHS } from "@/lib/youtube-studio/shared";
 import type { YoutubeVideoCard } from "@/lib/youtube-studio/view";
-import { ytApi, ytHref } from "@/components/youtube-studio/ui";
+import { ytApi } from "@/components/youtube-studio/ui";
 
 /**
  * A Nexli VSL in training style (Dec 7 2026, Marcel: "more of a VSL that is
@@ -44,9 +44,9 @@ export function TrainingOptions({
       .then((r) => r.json())
       .then((b) => !off && setCredits(typeof b?.credits === "number" ? b.credits : null))
       .catch(() => {});
-    fetch(ytApi())
+    fetch(`${ytApi()}?kind=training`)
       .then((r) => r.json())
-      .then((b) => !off && setTrainings(Array.isArray(b?.videos) ? (b.videos as YoutubeVideoCard[]).filter((v) => v.kind === "training") : []))
+      .then((b) => !off && setTrainings(Array.isArray(b?.videos) ? (b.videos as YoutubeVideoCard[]).filter((v) => v.kind === "training" && v.firstChapterId) : []))
       .catch(() => !off && setTrainings([]));
     return () => {
       off = true;
@@ -100,14 +100,14 @@ export function TrainingOptions({
         <Stat label="Kling time" value={`${fmtHours(est.klingHours[0])}–${fmtHours(est.klingHours[1])}`} sub="depends on how many run at once" />
       </div>
       <p className="text-[11px] leading-relaxed text-neutral-400">
-        Claude plans the modules (it teaches the three pillars and the system under them unless you say otherwise), you approve the outline and every script, then each module is made and edited like a VSL and they&apos;re joined into one video. It ends on a soft next step: the offer stated exactly, then &ldquo;click below&rdquo;. Nothing goes to Kling until you approve.
+        Claude plans the modules (it teaches the three pillars and the system under them unless you say otherwise), then it opens on Part 1 like any VSL: pick Daniela&apos;s frame, read the scripts, approve them, then each part is made and edited like a VSL and they&apos;re joined into one video. It ends on a soft next step: the offer stated exactly, then &ldquo;click below&rdquo;. Nothing goes to Kling until you approve.
         {short ? " Your Kling balance won't cover it all: the clips it covers go first, the rest wait for a top-up." : ""}
       </p>
       {trainings && trainings.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span className="font-bold uppercase tracking-[0.12em] text-neutral-500">Your trainings</span>
           {trainings.slice(0, 6).map((t) => (
-            <Link key={t.id} href={ytHref(t.id)} className="max-w-[16rem] truncate rounded-full border border-white/10 bg-white/5 px-2.5 py-1 font-semibold text-neutral-200 hover:border-blue-400/40 hover:text-white">
+            <Link key={t.id} href={`/dashboard/creative-studio/${t.firstChapterId}`} className="max-w-[16rem] truncate rounded-full border border-white/10 bg-white/5 px-2.5 py-1 font-semibold text-neutral-200 hover:border-blue-400/40 hover:text-white">
               {t.title} · {t.stage}
             </Link>
           ))}

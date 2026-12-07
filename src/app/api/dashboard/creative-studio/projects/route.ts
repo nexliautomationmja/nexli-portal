@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeAssets, creativeClips, creativeEdits, creativeProjects } from "@/lib/creative-studio/tables";
 import { EMPTY_BRIEF } from "@/lib/creative-studio/prompts";
@@ -8,11 +8,13 @@ import { requireStudioAdmin } from "@/lib/creative-studio/access";
 import { inStudio, studioFromRequest, studioNotFound } from "@/lib/creative-studio/studios";
 import { presenterForStudio } from "@/lib/creative-studio/presenters";
 import { signPaths } from "@/lib/creative-studio/storage";
+import { ensureYoutubeTables, youtubeVideos } from "@/lib/youtube-studio/tables";
 
 /**
  * The videos in one studio (`?studio=`; Nexli's by default). `?own=1` = only
  * your own videos dropped in for the Remotion edit (the Remotion tab), which
- * every other list leaves out.
+ * every other list leaves out. A free training (Dec 7 2026) shows once, as
+ * its Part 1 (where it opens), with `training` filled in.
  */
 export async function GET(req: NextRequest) {
   const access = await requireStudioAdmin();
@@ -20,20 +22,39 @@ export async function GET(req: NextRequest) {
   const studio = await studioFromRequest(access.ownerId, req);
   if (!studio) return studioNotFound();
   const own = req.nextUrl.searchParams.get("own") === "1";
+  await ensureYoutubeTables();
+  const trainingIds = db.select({ id: youtubeVideos.id }).from(youtubeVideos).where(and(eq(youtubeVideos.ownerId, access.ownerId), eq(youtubeVideos.kind, "training"), isNull(youtubeVideos.archivedAt)));
 
   const projects = await db
     .select()
     .from(creativeProjects)
-    // YouTube Studio's chapters live in YouTube Studio, not in the studio's list.
+    // YouTube Studio's chapters live in YouTube Studio; a free training shows as its Part 1.
     .where(
       and(
         eq(creativeProjects.ownerId, access.ownerId),
         inStudio(creativeProjects.studioId, studio),
-        isNull(creativeProjects.youtubeVideoId),
+        own
+          ? isNull(creativeProjects.youtubeVideoId)
+          : or(isNull(creativeProjects.youtubeVideoId), and(eq(creativeProjects.youtubeIndex, 0), inArray(creativeProjects.youtubeVideoId, trainingIds))),
         eq(creativeProjects.ownVideo, own)
       )
     )
     .orderBy(desc(creativeProjects.updatedAt));
+  // The trainings those Part 1s open: their name, length and how many parts.
+  const trainingOf = new Map<string, { videoId: string; title: string; minutes: number; parts: number }>();
+  const tIds = [...new Set(projects.map((p) => p.youtubeVideoId).filter((v): v is string => Boolean(v)))];
+  if (tIds.length) {
+    const [vids, parts] = await Promise.all([
+      db.select({ id: youtubeVideos.id, title: youtubeVideos.title, minutes: youtubeVideos.targetMinutes }).from(youtubeVideos).where(inArray(youtubeVideos.id, tIds)),
+      db
+        .select({ videoId: creativeProjects.youtubeVideoId, n: sql<number>`count(*)::int` })
+        .from(creativeProjects)
+        .where(inArray(creativeProjects.youtubeVideoId, tIds))
+        .groupBy(creativeProjects.youtubeVideoId),
+    ]);
+    const count = new Map(parts.map((x) => [x.videoId, x.n]));
+    for (const v of vids) trainingOf.set(v.id, { videoId: v.id, title: v.title, minutes: v.minutes, parts: count.get(v.id) ?? 0 });
+  }
   const ids = projects.map((p) => p.id);
   // Your own videos: where each one's edit is (none yet / a draft to render / rendering / rendered).
   const latestEdits = own && ids.length
@@ -116,6 +137,8 @@ export async function GET(req: NextRequest) {
         reaction: Boolean(p.reaction),
       media: p.media?.mode ?? null,
         ...(own ? { edit: editOf.get(p.id) ?? null } : {}),
+        /** A free training's Part 1: the training it opens (its name, length, parts). */
+        training: p.youtubeVideoId ? trainingOf.get(p.youtubeVideoId) ?? null : null,
       };
     }),
   });
