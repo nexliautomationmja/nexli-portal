@@ -292,33 +292,27 @@ const RULES: Record<CreatorStyle, string> = { cinematic: CINEMATIC_RULES, keynot
 
 /**
  * The same rules for a 16:9 VSL (Dec 6 2026, Marcel: Cinematic, Keynote and
- * Mix "for the VSLs going forward"): a few minutes long, watched on the page,
- * so a calmer pace — fewer whips, a graphic every half-minute or so instead
- * of every few seconds — and the layout of the 16:9 frame (captions along
- * the bottom, cards beside her). Each pair is [as written for ads, for a VSL].
+ * Mix "for the VSLs going forward"). Dec 7 2026, Marcel: "look exactly the
+ * same … whether it's a VSL format or an ad format" — so the ad's layout
+ * (captions and cards on her chest) and the ad's pace, written per second
+ * because a VSL runs for minutes; only the frame and the CTA's timing differ.
+ * Each pair is [as written for ads, for a VSL].
  */
 export const VSL_SWAPS: [string, string][] = [
   [
     "premium creator-style vertical ads (1080×1920)",
-    "premium creator-style video sales letters (VSLs): 16:9 (1920×1080), a few minutes long, watched on a landing page by owners who chose to watch. She is centre-frame; the captions run along the bottom, cards and the closing CTA sit in the open space to her left, slides fill the screen",
+    "premium creator-style video sales letters (VSLs): 16:9 (1920×1080), a few minutes long, watched on a landing page. She is centre-frame and everything sits on her exactly as in the vertical ads: captions and cards over her chest, slides fill the screen",
   ],
-  ["Style: CINEMATIC — dark and warm, everything over her chest.", "Style: CINEMATIC — dark and warm: captions along the bottom, frosted-glass cards beside her."],
-  ["Cards sit on her chest, so every card's time must be inside a wide shot.", "Every card's time must be inside a wide shot."],
-  [
-    "Change on sentence or beat boundaries every 1.5–4 s, alternating wide and close. whip=true on 3–6 of the biggest beat changes (the very first shot, topic shifts, the turn to the offer) — never two whips less than 4 s apart.",
-    "Change on sentence or beat boundaries every 3–8 s, alternating wide and close. whip=true only on the big turns (the very first shot, a new section, the turn to the offer) — never two whips less than 12 s apart.",
-  ],
-  ["cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time", "cards: about one every 25–40 s (long stretches of just her talking are the point), one at a time"],
+  ["cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time", "cards: about one every 10–15 s, one at a time"],
   [
     "calendar: the booking CTA, last thing in the video, on the closing lines",
     "calendar: the booking CTA, last thing in the video, on the final call to action (its last 15 s)",
   ],
-  ["Style: MIX — Cinematic over her (dark and warm, everything on her chest:", "Style: MIX — Cinematic over her (dark and warm, captions along the bottom, cards beside her:"],
-  ["4–6 in a 30–60 s ad (fewer when shorter), the first by about 6 s.", "about one every 20–35 s, the first by about 10 s."],
-  ["punches: 6–10 hard punch-ins on the words that matter", "punches: about one hard punch-in every 8–15 s, on the words that matter"],
+  ["4–6 in a 30–60 s ad (fewer when shorter), the first by about 6 s.", "about one every 8–12 s, the first by about 6 s."],
+  ["punches: 6–10 hard punch-ins on the words that matter", "punches: about one hard punch-in every 4–7 s, on the words that matter"],
   [
     "slides: 3–5 in a 30–60 s ad (fewer when shorter), each 1.8–4 s (bars up to 5 s), never overlapping, the first one by about 6 s when there's anything worth showing.",
-    "slides: about one every 25–40 s, each 1.8–4 s (bars up to 5 s), never overlapping, the first one by about 10 s when there's anything worth showing.",
+    "slides: about one every 10–15 s, each 1.8–4 s (bars up to 5 s), never overlapping, the first one by about 6 s when there's anything worth showing.",
   ],
 ];
 
@@ -666,8 +660,8 @@ function cleanShots(raw: CreatorShot[] | null | undefined, c: CreatorContext, ca
   rawShots[0] = { ...rawShots[0], at: 0 };
   const shots: CreatorShot[] = [];
   let lastWhip = -100;
-  // A VSL whips only on its big turns.
-  const whipGap = isVsl(c) ? 10 : 4;
+  // Whips at least 4 s apart, on an ad and a VSL alike (Dec 7 2026: the VSL looks like the ad).
+  const whipGap = 4;
   for (const s of rawShots) {
     if (shots.length && s.at >= D - 0.3) continue;
     const prev = shots[shots.length - 1];

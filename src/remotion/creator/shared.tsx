@@ -26,9 +26,11 @@ export const CARD_Y = 1120;
  * Where the new way's pieces sit on this video (Dec 6 2026, Marcel: the
  * same Cinematic, Keynote and Mix for the VSLs). Vertical (9:16, and its 4:5
  * feed version on the same stage): as designed, captions and cards on her
- * chest. A 16:9 VSL (the presenter centre-frame, like the old VSL rig): the
- * captions run along the bottom, a little smaller, and the cards and the
- * CTA sit in the open space to her left (CardSpace).
+ * chest. A 16:9 VSL (Dec 7 2026, Marcel: "look exactly the same … whether
+ * it's a VSL format or an ad format", after the first version put the cards
+ * beside her and the captions along the bottom like the old VSL rig): the
+ * ad's own layout on her, centre-frame — captions and cards on her chest,
+ * the same line breaks — scaled to her size in a 16:9 shot.
  */
 export interface CreatorFrame {
   wide: boolean;
@@ -48,7 +50,19 @@ export interface CreatorFrame {
 }
 
 const TALL: CreatorFrame = { wide: false, captionY: CAPTION_Y, captionInset: 60, captionScale: 1, topMax: 900, bigMax: 960, cardX: 540, cardY: CARD_Y, cardScale: 1 };
-const WIDE: CreatorFrame = { wide: true, captionY: 846, captionInset: 140, captionScale: 0.8, topMax: 1300, bigMax: 1560, cardX: 452, cardY: 500, cardScale: 0.72 };
+/** The ad's design at this size on a 16:9 VSL: her shoulders span about three quarters of what they do in a vertical ad. */
+const WIDE_K = 0.75;
+const WIDE: CreatorFrame = {
+  wide: true,
+  captionY: 680,
+  captionInset: 140,
+  captionScale: WIDE_K,
+  topMax: Math.round(900 * WIDE_K),
+  bigMax: Math.round(960 * WIDE_K),
+  cardX: 960,
+  cardY: 660,
+  cardScale: WIDE_K,
+};
 
 export function useCreatorFrame(): CreatorFrame {
   const { width, height } = useStage();
@@ -108,8 +122,8 @@ export const CaptionsByHand: React.FC<{ at?: Anchor; scale?: number; cardsAt?: A
 
 /**
  * The layer the cards and the CTA draw on. Vertical: the frame itself. 16:9:
- * the vertical design (1080×1920), scaled down so its card spot lands in the
- * open space beside her — the same cards, cursor and button, just smaller.
+ * the vertical design (1080×1920), scaled so its card spot lands on her
+ * chest — the same cards, cursor and button as the ad.
  */
 export const CardSpace: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const f = useCreatorFrame();

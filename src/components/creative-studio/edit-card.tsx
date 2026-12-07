@@ -237,7 +237,8 @@ export function EditCard({
   const [way, setWay] = useState<"new" | "old" | null>(null);
   // The new way's Instagram-style title: on or off, and its words (empty = Claude writes it).
   const [newTitle, setNewTitle] = useState<{ on: boolean; text: string }>(() => ({
-    on: latest?.props ? Boolean(latest.props.overlays.title) : true,
+    // On by default for an ad; off on a 16:9 VSL (it would sit on top for the whole video), one tick away.
+    on: latest?.props ? Boolean(latest.props.overlays.title) : vertical,
     text: latest?.props?.overlays.title?.text ?? "",
   }));
   const [busy, setBusy] = useState<{ label: string; detail?: string } | null>(null);
@@ -462,7 +463,7 @@ export function EditCard({
         : creator
           ? {
               label: `Claude is planning the ${STYLE_LABEL[style]} edit…`,
-              detail: `Beat by beat: the camera, the captions, the ${style === "keynote" ? "slides" : style === "mix" ? "cards and slides" : "cards"} and the sound${newTitle.on && vertical ? ", and the title" : ""}. ${
+              detail: `Beat by beat: the camera, the captions, the ${style === "keynote" ? "slides" : style === "mix" ? "cards and slides" : "cards"} and the sound${newTitle.on ? ", and the title" : ""}. ${
                 vertical ? "About a minute." : "A minute or two (a long VSL is planned in parts, side by side)."
               }`,
             }
@@ -472,8 +473,8 @@ export function EditCard({
             }
     );
     const durationS = chosenCut.url ? await measureDuration(chosenCut.url) : null;
-    // The new way's Instagram-style title (vertical videos): off, the typed words, or Claude writes it.
-    const title = creator ? (!newTitle.on || !vertical ? { mode: "none" } : newTitle.text.trim() ? { mode: "text", text: newTitle.text.trim() } : { mode: "write" }) : undefined;
+    // The new way's Instagram-style title (an ad, and a 16:9 VSL the same since Dec 7 2026): off, the typed words, or Claude writes it.
+    const title = creator ? (!newTitle.on ? { mode: "none" } : newTitle.text.trim() ? { mode: "text", text: newTitle.text.trim() } : { mode: "write" }) : undefined;
     const r = await send(api(`${p.id}/edit/start`), "POST", { style, instruction, finalCutId: chosenCut.id, durationS, ...(title ? { title } : {}) });
     setBusy(null);
     if (r.ok) {
@@ -968,10 +969,9 @@ export function EditCard({
                   <>
                     {!vertical && (
                       <p className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-sm text-neutral-300">
-                        On a 16:9 VSL: the captions run along the bottom, cards and the closing call to action sit beside her, and slides fill the screen. Paced for a few minutes, not an ad.
+                        On a 16:9 VSL it&apos;s the ad&apos;s edit, laid out wide: the same captions and cards on her chest, the closing button, the slides across the screen, the same pace.
                       </p>
                     )}
-                    {vertical && (
                     <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3">
                       <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-white">
                         <input type="checkbox" checked={newTitle.on} onChange={(e) => setNewTitle((t) => ({ ...t, on: e.target.checked }))} className="h-4 w-4 accent-cyan-400" />
@@ -995,7 +995,6 @@ export function EditCard({
                         </>
                       )}
                     </div>
-                    )}
                     <div className="grid gap-3 sm:grid-cols-2">
                       {NEW_STYLES.map((s) => {
                         const current = latest?.style === s.id;

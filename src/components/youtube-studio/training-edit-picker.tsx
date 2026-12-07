@@ -15,19 +15,19 @@ export const TRAINING_EDIT_LOOKS: { id: TrainingEditStyle; label: string; blurb:
   {
     id: "cinematic",
     label: "Cinematic",
-    blurb: "A wide and a close camera with whips, frosted-glass cards beside her, two-tone captions along the bottom.",
+    blurb: "Two-tone captions over her chest, a wide and a close camera with whips, frosted-glass cards, the calendar that turns into the button.",
     isNew: true,
   },
   {
     id: "keynote",
     label: "Keynote",
-    blurb: "Punch-ins on her, then bright full-screen slides: huge numbers, charts that build as she says them.",
+    blurb: "Kinetic captions and punch-ins on her, then bright full-screen slides: huge numbers, charts that build as she says them.",
     isNew: true,
   },
   {
     id: "mix",
     label: "Mix",
-    blurb: "Cinematic on her, with Keynote's full-screen slides for the numbers and the big ideas.",
+    blurb: "Cinematic over her (captions, whips, glass cards, the calendar button) with Keynote's full-screen slides for the numbers.",
     isNew: true,
   },
   {
@@ -113,7 +113,7 @@ export function TrainingEditPicker({
         })}
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-neutral-400">
-        Same styles as the ads, laid out for 16:9: captions along the bottom, cards and the closing button beside her, slides across the screen. Only the last part ends on the &ldquo;See if you qualify&rdquo; button.
+        The same edits as the ads, laid out for 16:9: the same captions and cards on her chest, the slides across the screen. Only the last part ends on the &ldquo;See if you qualify&rdquo; button.
       </p>
     </div>
   );
@@ -146,11 +146,15 @@ function WideMock({ style }: { style: TrainingEditStyle }) {
           {/* Her, centre frame. */}
           <div className="absolute bottom-0 left-[38%] h-[58%] w-[24%] rounded-t-full bg-slate-400/40" />
           <div className="absolute bottom-[50%] left-[44.5%] aspect-square w-[11%] rounded-full bg-slate-300/50" />
-          {/* A frosted card beside her. */}
-          <div className="absolute left-[7%] top-[22%] h-[34%] w-[24%] rounded-md border border-white/30 bg-white/20 backdrop-blur-sm" />
+          {/* A frosted card on her chest (the old way's sits beside her). */}
+          {style === "custom" ? (
+            <div className="absolute left-[7%] top-[22%] h-[34%] w-[24%] rounded-md border border-white/30 bg-white/20 backdrop-blur-sm" />
+          ) : (
+            <div className="absolute left-[34%] top-[56%] h-[22%] w-[32%] rounded-md border border-white/40 bg-gradient-to-br from-white/35 to-indigo-300/25 backdrop-blur-sm" />
+          )}
           {style === "mix" && (
             // Keynote's slide, coming in for the numbers.
-            <div className="absolute right-[6%] top-[14%] h-[44%] w-[30%] rounded-md bg-white/90">
+            <div className="absolute right-[5%] top-[12%] h-[40%] w-[26%] rounded-md bg-white/90">
               <div className="absolute bottom-[14%] left-[12%] flex h-[56%] w-[70%] items-end gap-[8%]">
                 {[45, 70, 100].map((h) => (
                   <div key={h} className="flex-1 rounded-t-sm bg-[#3b82f6]" style={{ height: `${h}%` }} />
@@ -161,11 +165,13 @@ function WideMock({ style }: { style: TrainingEditStyle }) {
           {style === "custom" && <div className="absolute left-[6%] top-[8%] h-[11%] w-[40%] rounded-sm bg-white/85" />}
         </>
       )}
-      {/* The captions along the bottom. */}
-      <div className="absolute bottom-[7%] left-1/2 flex h-[9%] w-[46%] -translate-x-1/2 gap-[4%]">
-        <div className={`h-full flex-[3] rounded-sm ${bright ? "bg-slate-800/80" : "bg-white/90"}`} />
-        <div className="h-full flex-[2] rounded-sm bg-[#facc15]" />
-      </div>
+      {/* The old way's captions along the bottom; the new way's are on her chest (where the card is, between cards). */}
+      {style === "custom" && (
+        <div className="absolute bottom-[7%] left-1/2 flex h-[9%] w-[46%] -translate-x-1/2 gap-[4%]">
+          <div className="h-full flex-[3] rounded-sm bg-white/90" />
+          <div className="h-full flex-[2] rounded-sm bg-[#facc15]" />
+        </div>
+      )}
     </div>
   );
 }
