@@ -16,7 +16,8 @@ import { boardOnCut, settleScreen } from "@/lib/creative-studio/screen-edit";
 import { trainingPartOf } from "@/lib/youtube-studio/training-part";
 import { trainingCreatorNote } from "@/lib/youtube-studio/shared";
 
-export const maxDuration = 300;
+// A long VSL is planned in ad-sized parts, eight at a time (a cut-off part is asked once more).
+export const maxDuration = 800;
 
 type Ctx = { params: Promise<{ projectId: string }> };
 

@@ -498,21 +498,33 @@ function contextText(c: CreatorContext, title: TitleAsk, part?: Part): string {
 }
 
 async function callPlanner(style: CreatorStyle, content: string, firm = "", vsl = false, parted = false): Promise<RawPlan> {
+  try {
+    return await callPlannerOnce(style, content, firm, vsl, parted, "high");
+  } catch (err) {
+    // Cut off (it thought past its room): once more, thinking less — the same rules, a shorter road there.
+    if (err instanceof PlanCutOff) return callPlannerOnce(style, content, firm, vsl, parted, "medium");
+    throw err;
+  }
+}
+
+class PlanCutOff extends Error {}
+
+async function callPlannerOnce(style: CreatorStyle, content: string, firm: string, vsl: boolean, parted: boolean, effort: "high" | "medium"): Promise<RawPlan> {
   const client = new Anthropic({ timeout: 280_000, maxRetries: 1 });
   const { common, rules } = rulesFor(style, vsl);
   const notes = parted ? "notes: at most one short plain sentence for the user about a judgment call in this part, or \"\"." : "notes: up to three plain sentences for the user about your judgment calls.";
   const params = {
     model: MODEL,
-    max_tokens: 20_000,
+    max_tokens: 32_000,
     system: `${common}\n\n${rules}\n\n${TITLE_RULES}\n\n${notes} swaps: caption-text corrections only, when the user's note asks for one ({find, replace} as the captions read); otherwise [].${firm}`,
     messages: [{ role: "user", content }],
-    output_config: { effort: "high", format: { type: "json_schema", schema: SCHEMAS[style] } },
+    output_config: { effort, format: { type: "json_schema", schema: SCHEMAS[style] } },
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
   } as unknown as Parameters<typeof client.beta.messages.stream>[0];
   const message = await client.beta.messages.stream(params).finalMessage();
   if (message.stop_reason === "refusal") throw new Error("Claude declined to plan this edit. Try rewording the note.");
-  if (message.stop_reason === "max_tokens") throw new Error("The plan came back cut off. Please try again.");
+  if (message.stop_reason === "max_tokens") throw new PlanCutOff("The plan came back cut off. Please try again.");
   const text = message.content
     .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
     .map((b) => b.text)
@@ -828,16 +840,23 @@ export interface Part {
 }
 const LONG_S = 100;
 const PART_S = 75;
+/**
+ * A VSL at the ad's pace (Dec 7 2026) is planned in ad-sized parts: a 75 s
+ * part with a card every 10–15 s came back cut off ("The plan came back cut
+ * off"), so each part is about as much as one ad.
+ */
+const VSL_LONG_S = 60;
+const VSL_PART_S = 45;
 /** Parts asked at once. */
-const PARTS_AT_ONCE = 6;
+const PARTS_AT_ONCE = 8;
 
 const endsSentence = (w: CaptionWord | undefined) => Boolean(w && /[.!?]["”’)]?$/.test(w.display ?? ""));
 
 /** Where a long video is split: about every PART_S seconds, on a sentence end (or a pause) near there. One part for a short one. */
-export function planParts(words: CaptionWord[], durationS: number): Part[] {
+export function planParts(words: CaptionWord[], durationS: number, vsl = false): Part[] {
   const D = durationS;
-  if (D <= LONG_S) return [{ start: 0, end: D, index: 0, count: 1 }];
-  const n = Math.ceil(D / PART_S);
+  if (D <= (vsl ? VSL_LONG_S : LONG_S)) return [{ start: 0, end: D, index: 0, count: 1 }];
+  const n = Math.ceil(D / (vsl ? VSL_PART_S : PART_S));
   const cuts: number[] = [];
   for (let k = 1; k < n; k++) {
     const target = (D * k) / n;
@@ -927,7 +946,7 @@ async function eachPart<T>(parts: Part[], run: (part: Part) => Promise<T>): Prom
 /** Plan a new-way edit from the words (a long video in parts). */
 export async function proposeCreatorPlan(c: CreatorContext, title: TitleAsk): Promise<CreatorResult> {
   const ask = `Plan the ${c.style} edit for this cut.`;
-  const parts = planParts(c.words, c.durationS);
+  const parts = planParts(c.words, c.durationS, isVsl(c));
   if (parts.length === 1) {
     const raw = await callPlanner(c.style, `${contextText(c, title)}\n\n${ask}`, c.firm, isVsl(c));
     return finish(c.style, raw, c, title);
@@ -1007,7 +1026,7 @@ const ABOUT_TITLE = /\b(title|banner|headline)\b/i;
 /** Change a new-way edit in plain words: the complete plan back with only that change. */
 export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan, currentTitle: string | null, note: string): Promise<CreatorResult> {
   const titleLine = `Current title: ${currentTitle ? `"${currentTitle}"` : "none"}. Return it unchanged in title unless the note is about the title (then the new title, or "" to take it off).`;
-  const parts = planParts(c.words, c.durationS);
+  const parts = planParts(c.words, c.durationS, isVsl(c));
   let raw: RawPlan;
   if (parts.length === 1) {
     const content = [
