@@ -47,6 +47,12 @@ export interface CreatorContext {
    * over it (the pop-up comes off).
    */
   onscreen?: { start: number; end: number; avatar?: true }[];
+  /**
+   * Your own video's screen recording (Dec 7 2026): when it fills the frame,
+   * the presenter small beside it. No cards, slides or whips there; the
+   * closing calendar may still start over it (the screen gives way).
+   */
+  board?: { start: number; end: number }[];
   /** Anything the user asked for when starting it. */
   instruction?: string;
   /** The video's shape: a vertical ad (the default) or a 16:9 VSL (Dec 6 2026). */
@@ -485,6 +491,11 @@ function contextText(c: CreatorContext, title: TitleAsk, part?: Part): string {
     c.onscreen?.length
       ? `Clips show on screen at these times (no cards or slides there; she keeps talking): ${c.onscreen.map((o) => `${t2(o.start)}–${t2(o.end)}s`).join(", ")}`
       : "",
+    c.board?.length
+      ? `The presenter's own screen recording (a tablet they write and draw on as they talk) fills the frame at these times, with the presenter small beside it and the captions in a band under it: ${c.board
+          .map((o) => `${t2(o.start)}–${t2(o.end)}s`)
+          .join(", ")}. The drawing is the visual there: no cards, no slides, no punch-ins and no whips inside those times. Put the graphics in the stretches between them, where the presenter is full screen.`
+      : "",
     c.instruction ? `What the user asked for, in their words:\n${c.instruction}` : "",
     titleText,
   ]
@@ -584,7 +595,8 @@ const timeOn = (D: number) => (t: unknown) => r2(Math.min(D, Math.max(0, typeof 
 function cleanCards(raw: RawCard[] | null | undefined, c: CreatorContext, said: number[], dropped: string[]): CinematicCard[] {
   const D = c.durationS;
   const T = timeOn(D);
-  const cue = c.onscreen ?? [];
+  // The screen recording blocks cards like a pop-up does: the closing calendar may still start over it.
+  const cue = [...(c.onscreen ?? []), ...(c.board ?? []).map((b) => ({ ...b, avatar: true as const }))];
   const cards: CinematicCard[] = [];
   for (const k of raw ?? []) {
     const start = T(k.start);
@@ -660,7 +672,8 @@ function cleanShots(raw: CreatorShot[] | null | undefined, c: CreatorContext, ca
     if (shots.length && s.at >= D - 0.3) continue;
     const prev = shots[shots.length - 1];
     if (prev && s.at - prev.at < 0.8) continue;
-    const whip = s.whip && s.at - lastWhip >= whipGap;
+    // No whips while the screen recording is up (the presenter is small beside it).
+    const whip = s.whip && s.at - lastWhip >= whipGap && !(c.board ?? []).some((b) => s.at >= b.start && s.at < b.end);
     if (whip) lastWhip = s.at;
     shots.push({ at: s.at, close: s.close, ...(whip ? { whip: true } : {}) });
   }
@@ -679,7 +692,7 @@ function cleanShots(raw: CreatorShot[] | null | undefined, c: CreatorContext, ca
 function cleanSlides(raw: RawSlide[] | null | undefined, c: CreatorContext, said: number[], dropped: string[]): KeynoteSlide[] {
   const D = c.durationS;
   const T = timeOn(D);
-  const cue = c.onscreen ?? [];
+  const cue = [...(c.onscreen ?? []), ...(c.board ?? [])];
   const slides: KeynoteSlide[] = [];
   for (const s of raw ?? []) {
     const start = T(s.start);
@@ -754,7 +767,7 @@ function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], droppe
   const punches = oneAtATime(
     (raw.punches ?? [])
       .map((p) => ({ start: T(p.start), end: T(Math.min(p.end, p.start + 2.5)) }))
-      .filter((p) => p.end - p.start >= 0.4 && !overlaps(p, blocked)),
+      .filter((p) => p.end - p.start >= 0.4 && !overlaps(p, blocked) && !overlaps(p, c.board ?? [])),
     0.4
   ).slice(0, capFor(D, 14, 6));
   return { captions, punches, slides: kept, ...(pill ? { pill } : {}) };
@@ -1042,4 +1055,18 @@ export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan,
 /** The clean-up alone, without asking Claude (tests, and replaying a stored raw plan): Claude's raw plan → what the rigs draw. */
 export function planFromRaw(style: CreatorStyle, raw: unknown, c: CreatorContext, title: TitleAsk): CreatorResult {
   return finish(style, raw as RawPlan, c, title);
+}
+
+/**
+ * Your own video's answers (the Remotion tab's questions, Dec 7 2026), kept
+ * to in code whatever the plan says: no cards or slides ("just captions and
+ * the camera"), and no closing call to action.
+ */
+export function keepToAnswers(plan: CreatorPlan, o: { graphics: boolean; cta: boolean }): CreatorPlan {
+  if (o.graphics && o.cta) return plan;
+  const keepCard = (k: CinematicCard) => (k.kind === "calendar" ? o.cta : o.graphics);
+  if (plan.style === "cinematic") return { style: "cinematic", cinematic: { ...plan.cinematic, cards: plan.cinematic.cards.filter(keepCard) } };
+  if (plan.style === "mix") return { style: "mix", mix: { ...plan.mix, cards: plan.mix.cards.filter(keepCard), slides: o.graphics ? plan.mix.slides : [] } };
+  const { pill, ...k } = plan.keynote;
+  return { style: "keynote", keynote: { ...k, slides: o.graphics ? k.slides : [], ...(o.cta && pill ? { pill } : {}) } };
 }

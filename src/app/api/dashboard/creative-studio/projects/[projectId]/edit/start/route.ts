@@ -7,7 +7,7 @@ import { projectDetail } from "@/lib/creative-studio/service";
 import { claudeError } from "@/lib/creative-studio/script";
 import { proposeLayout } from "@/lib/creative-studio/edit";
 import { isCreatorStyle, isEditStyle } from "@/lib/creative-studio/edit-styles";
-import { proposeCreatorPlan, titleAskOf, withDisplay } from "@/lib/creative-studio/creator-edit";
+import { keepToAnswers, proposeCreatorPlan, titleAskOf, withDisplay } from "@/lib/creative-studio/creator-edit";
 import { withAvatarBroll } from "@/lib/creative-studio/avatar-broll";
 import { clearOfCta, ctaStartOf, onscreenOf } from "@/lib/creative-studio/avatar-broll-plan";
 import { captionWords, durationOf, editContext, finalCutFor, latestEdit, ownFit, reactionTrack, mediaTrack } from "@/lib/creative-studio/edit-service";
@@ -15,6 +15,9 @@ import { ownEditBasis, rememberLength } from "@/lib/creative-studio/own-cut-serv
 import { sameCut as sameOwnCut } from "@/lib/creative-studio/own-cut";
 import { EMPTY_OVERLAYS, type CaptionWord, type EditOverlays } from "@/remotion/types";
 import { firmBrief, studioById } from "@/lib/creative-studio/studios";
+import { screenChoiceOf, screenOf, screenTrackFor } from "@/lib/creative-studio/screen-service";
+import { boardOnCut, settleScreen } from "@/lib/creative-studio/screen-edit";
+import type { StoredScreen } from "@/lib/creative-studio/tables";
 
 export const maxDuration = 300;
 
@@ -36,6 +39,12 @@ type Ctx = { params: Promise<{ projectId: string }> };
  * Your own video (the Remotion tab) can also start with no Claude at all:
  * POST { style: "custom", quick: { title, captions } } = the captions Scribe
  * hears and that exact title on for the whole video, nothing else.
+ *
+ * Your own video with a screen recording (Dec 7 2026), any of the above:
+ * screen: { layout: "corner" | "side" | "screen", when: "all" | "writing" }
+ * puts it beside you, in sync (null = none; absent = as the last edit had it).
+ * captions: false = no captions in a new-way edit; graphics: "none" = no
+ * cards or slides; cta: false = no closing call to action (kept to in code).
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
   const access = await requireStudioAdmin();
@@ -50,6 +59,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     keepLook?: unknown;
     quick?: unknown;
     title?: unknown;
+    screen?: unknown;
+    captions?: unknown;
+    graphics?: unknown;
+    cta?: unknown;
   } | null;
   if (!isEditStyle(body?.style)) return NextResponse.json({ error: "Pick a style or describe the edit" }, { status: 400 });
   const style = body.style;
@@ -62,10 +75,28 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const prev = await latestEdit(project.id);
   if (prev?.status === "rendering") return NextResponse.json({ error: "Wait for the current render to finish." }, { status: 409 });
 
+  // Your screen recording beside you: as asked, or as the last edit on this video had it.
+  const screenAsk = project.ownVideo && body.screen !== undefined ? (body.screen === null ? null : screenChoiceOf(body.screen)) : undefined;
+  if (project.ownVideo && body.screen !== undefined && body.screen !== null && !screenAsk) {
+    return NextResponse.json({ error: "Pick how your screen recording shows." }, { status: 400 });
+  }
+  const screenFor = async (sourceS: number): Promise<{ track?: StoredScreen; note: string }> => {
+    if (screenAsk === null) return { note: "" };
+    if (screenAsk === undefined) return { track: prev && prev.finalCutAssetId === finalCut.id ? prev.props.screen : undefined, note: "" };
+    const screen = await screenOf(project.id);
+    if (!screen) throw new ScreenAskError("Upload your screen recording first, or pick “No screen recording”.");
+    try {
+      return screenTrackFor(screen, sourceS, screenAsk);
+    } catch (err) {
+      throw new ScreenAskError(err instanceof Error ? err.message : "Your screen recording isn't ready.");
+    }
+  };
+
   if (quick) {
     try {
-      return NextResponse.json(await quickStart(project, finalCut, prev, quick, body.durationS));
+      return NextResponse.json(await quickStart(project, finalCut, prev, quick, body.durationS, screenFor));
     } catch (err) {
+      if (err instanceof ScreenAskError) return NextResponse.json({ error: err.message }, { status: 400 });
       console.error("[creative-studio] quick edit start failed:", err instanceof Error ? err.message : err);
       return NextResponse.json({ error: err instanceof Error ? err.message : "Making the edit failed" }, { status: 500 });
     }
@@ -76,6 +107,19 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     // It may have no talking at all (it still gets its title).
     if (project.ownVideo) await rememberLength(finalCut, body.durationS);
     const own = project.ownVideo ? await ownEditBasis(finalCut, { hear: true }) : null;
+    // Your screen recording beside you (your own video only).
+    let screenTrack: StoredScreen | undefined;
+    let screenNote = "";
+    if (own) {
+      try {
+        const s = await screenFor(own.sourceS);
+        screenTrack = s.track;
+        screenNote = s.note;
+      } catch (err) {
+        if (err instanceof ScreenAskError) return NextResponse.json({ error: err.message }, { status: 400 });
+        throw err;
+      }
+    }
     const built = own ? { words: own.words, lines: [], unaligned: [] as number[] } : await captionWords(project, finalCut);
     const sameCut = prev && prev.finalCutAssetId === finalCut.id;
     // Caption fixes carry over on the same cut (and, for your own video, the same auto-cut); an edit left with no words gets the fresh ones.
@@ -131,10 +175,15 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           firm,
           format: project.format,
           ...(avatars.media?.cues.length ? { onscreen: onscreenOf(avatars.media) } : {}),
+          ...(screenTrack ? { board: boardOnCut(screenTrack, own?.cut, durationS) } : {}),
           ...(instruction ? { instruction } : {}),
         },
         titleAsk
       );
+      // Your own video's answers: no graphics, or no closing call to action, whatever the plan says.
+      const answered = project.ownVideo ? keepToAnswers(planned.plan, { graphics: body.graphics !== "none", cta: body.cta !== false }) : planned.plan;
+      // Your screen recording gives way to the closing call to action; nothing sits under it.
+      const settled = settleScreen({ creator: answered, cut: own?.cut ?? undefined, durationS }, screenTrack);
       // The closing call to action wins over an avatar popping up under it.
       const media = clearOfCta(avatars.media, ctaStartOf(planned.plan));
       const title = planned.title
@@ -158,18 +207,20 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           overlays: {
             ...EMPTY_OVERLAYS,
             title,
-            captions: true,
+            // Your own video can have the new way without captions.
+            captions: !(project.ownVideo && body.captions === false),
             // Only the title can be placed or sized by hand in the new way.
             ...(layout?.title ? { layout: { title: layout.title } } : {}),
             ...(sizes?.title ? { sizes: { title: sizes.title } } : {}),
           },
-          creator: planned.plan,
+          creator: settled.creator ?? answered,
           ...(instruction ? { instruction } : {}),
           ...(media ? { media } : {}),
+          ...(settled.screen ? { screen: settled.screen } : {}),
           ...((sameCut && prev.props.format === project.format ? prev.props.fit : ownFit(project, finalCut)) ? { fit: "contain" as const } : {}),
           ...(own?.cut ? { cut: own.cut } : {}),
         },
-        notes: `${planned.notes}${unalignedNote}${onscreen.note}${avatars.noteFor(media)}`.trim() || null,
+        notes: `${planned.notes}${unalignedNote}${onscreen.note}${avatars.noteFor(media)}${screenNote}`.trim() || null,
         note: instruction || null,
       });
       return NextResponse.json(await projectDetail(project));
@@ -179,6 +230,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       ...editContext(project, style, durationS, words, built.lines, reaction.pip, onscreen.media),
       instruction: instruction || undefined,
       firm,
+      ...(screenTrack ? { board: boardOnCut(screenTrack, own?.cut, durationS) } : {}),
     });
     const unaligned = unalignedNote;
     await db.insert(creativeEdits).values({
@@ -203,8 +255,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
         // Your own video: all of it when its shape isn't the frame's (or as last picked on the same video).
         ...((sameCut && prev.props.format === project.format ? prev.props.fit : ownFit(project, finalCut)) ? { fit: "contain" as const } : {}),
         ...(own?.cut ? { cut: own.cut } : {}),
+        ...(screenTrack ? { screen: screenTrack } : {}),
       },
-      notes: `${result.notes}${unaligned}${reaction.note}${onscreen.note}`.trim() || null,
+      notes: `${result.notes}${unaligned}${reaction.note}${onscreen.note}${screenNote}`.trim() || null,
       note: instruction || null,
     });
     return NextResponse.json(await projectDetail(project));
@@ -237,11 +290,20 @@ function quickOf(v: unknown): Quick | null {
  * same video carry over, like any new start. Later typed changes go through
  * Claude as usual, with this written down as the instruction.
  */
-async function quickStart(project: Project, finalCut: Cut, prev: Prev, quick: Quick, hint: unknown) {
+async function quickStart(
+  project: Project,
+  finalCut: Cut,
+  prev: Prev,
+  quick: Quick,
+  hint: unknown,
+  screenFor: (sourceS: number) => Promise<{ track?: StoredScreen; note: string }>
+) {
   const sameCut = prev && prev.finalCutAssetId === finalCut.id;
   await rememberLength(finalCut, hint);
   // The auto-cut (fillers out, pauses tightened, 1.2×) once it's ready; until then the whole video.
   const own = await ownEditBasis(finalCut, { hear: quick.captions });
+  // Your screen recording beside you.
+  const screen = await screenFor(own.sourceS);
   let words: CaptionWord[] = [];
   let heardNote = "";
   if (quick.captions) {
@@ -284,12 +346,16 @@ async function quickStart(project: Project, finalCut: Cut, prev: Prev, quick: Qu
       instruction,
       ...(fit ? { fit } : {}),
       ...(own.cut ? { cut: own.cut } : {}),
+      ...(screen.track ? { screen: screen.track } : {}),
     },
     notes:
       `${captions ? "Captions are what Scribe heard, so give them a read before you render (tap a line under Captions to fix a word)." : ""}${heardNote}${
         fit ? " Your video isn't the frame's shape, so all of it shows with black bars. Tap “Fill the frame” to crop it instead." : ""
-      }`.trim() || null,
+      }${screen.note}`.trim() || null,
     note: [quick.title ? `Title “${quick.title}”` : "", quick.captions ? "captions" : "no captions"].filter(Boolean).join(" · "),
   });
   return projectDetail(project);
 }
+
+/** Your screen recording isn't ready for what was asked (a 400 with what to do). */
+class ScreenAskError extends Error {}

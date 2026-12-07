@@ -3,6 +3,7 @@ import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } fr
 import type { EditProps } from "../types";
 import { TitleBanner } from "../components/Overlays";
 import { MediaLayer } from "../components/MediaLayer";
+import { ScreenProvider, ScreenStage } from "../components/ScreenStage";
 import type { BarsSlide, FlowSlide, KeynotePlan, KeynoteSlide, StatSlide, TrendSlide } from "./plan";
 import { compact } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
@@ -25,7 +26,7 @@ import { BUTTON_TAP_DELAY, Cursor, TwoTierCaptions } from "./CinematicRig";
 
 const PUNCH = 1.16;
 
-export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit }) => {
+export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit, screen }) => {
   const plan: KeynotePlan = useMemo(() => (creator?.style === "keynote" ? creator.keynote : { punches: [], slides: [] }), [creator]);
   const shots: PlateShot[] = useMemo(() => {
     const out: PlateShot[] = [{ at: 0, scale: 1, push: 0.03 }];
@@ -44,21 +45,25 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
   const sfx = useMemo(() => [...keynoteSfx(plan), ...mediaSfx(media)], [plan, media]);
   const f = useCreatorFrame();
   return (
-    <AbsoluteFill style={{ backgroundColor: "#000" }}>
-      <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade="contrast(1.04) saturate(1.03)" cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
-      {overlays.captions !== false && <TwoTierCaptions captions={captions} cards={[]} words={words} shown={shown} durationS={durationS} hideDuring={blocked} />}
-      {plan.slides.map((s, i) => (
-        <Slide key={i} slide={s} titled={titled} />
-      ))}
-      {plan.pill && (
-        <CardSpace>
-          <ClosingPill text={plan.pill.text} at={plan.pill.at} />
-        </CardSpace>
-      )}
-      {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
-      <SfxTrack cues={sfx} />
-    </AbsoluteFill>
+    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false} titled={titled}>
+      <AbsoluteFill style={{ backgroundColor: "#000" }}>
+        <ScreenStage>
+          <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade="contrast(1.04) saturate(1.03)" cut={cut} fit={fit} />
+        </ScreenStage>
+        {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
+        {overlays.captions !== false && <TwoTierCaptions captions={captions} cards={[]} words={words} shown={shown} durationS={durationS} hideDuring={blocked} />}
+        {plan.slides.map((s, i) => (
+          <Slide key={i} slide={s} titled={titled} />
+        ))}
+        {plan.pill && (
+          <CardSpace>
+            <ClosingPill text={plan.pill.text} at={plan.pill.at} />
+          </CardSpace>
+        )}
+        {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
+        <SfxTrack cues={sfx} />
+      </AbsoluteFill>
+    </ScreenProvider>
   );
 };
 

@@ -299,8 +299,10 @@ export async function renderProps(edit: Edit, seconds: number): Promise<EditProp
   if (!cut?.storagePath) throw new Error("The final cut for this edit is missing");
   const videoUrl = (await signPaths([cut.storagePath], seconds)).get(cut.storagePath);
   if (!videoUrl) throw new Error("Couldn't sign the final cut for the render");
-  const { pip: stored, media: storedMedia, ...props } = edit.props;
+  const { pip: stored, media: storedMedia, screen: storedScreen, ...props } = edit.props;
   const pip = stored ? await signedPip(stored, seconds) : undefined;
   const media = storedMedia ? await signedMedia(storedMedia, seconds) : undefined;
-  return { style: edit.style, videoUrl, ...props, ...(pip ? { pip } : {}), ...(media ? { media } : {}) };
+  // Your own video's screen recording beside you (screen-service.ts).
+  const screen = storedScreen ? await (await import("@/lib/creative-studio/screen-service")).signedScreen(storedScreen, seconds) : undefined;
+  return { style: edit.style, videoUrl, ...props, ...(pip ? { pip } : {}), ...(media ? { media } : {}), ...(screen ? { screen } : {}) };
 }

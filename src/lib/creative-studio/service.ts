@@ -26,6 +26,7 @@ import { VSL_RULES } from "@/lib/creative-studio/rules.generated";
 import { isNexliVsl, VSL_AUDIENCE_LINE, vslAudienceOf } from "@/lib/creative-studio/vsl-shared";
 import { scoreEligible, scoreIsCurrent, scriptKey } from "@/lib/creative-studio/script-score-shared";
 import { ownCutOf, ownCutView, sourceLengthOf, type OwnCutView } from "@/lib/creative-studio/own-cut";
+import { screenView } from "@/lib/creative-studio/screen-meta";
 import type { TranscriptWord } from "@/lib/creative-studio/tables";
 export { scoreEligible };
 
@@ -223,7 +224,7 @@ export async function projectDetail(project: Project) {
     db
       .select()
       .from(creativeAssets)
-      .where(and(eq(creativeAssets.projectId, project.id), inArray(creativeAssets.kind, ["frame_option", "manus_task", "final_cut", "render", "feed_render", "ad_copy", "source_video", "media_video", "broll"])))
+      .where(and(eq(creativeAssets.projectId, project.id), inArray(creativeAssets.kind, ["frame_option", "manus_task", "final_cut", "render", "feed_render", "ad_copy", "source_video", "media_video", "broll", "screen_video"])))
       .orderBy(asc(creativeAssets.createdAt)),
     db.select().from(creativeCuts).where(eq(creativeCuts.projectId, project.id)).orderBy(asc(creativeCuts.version)),
     db.select().from(creativeEdits).where(eq(creativeEdits.projectId, project.id)).orderBy(asc(creativeEdits.version)),
@@ -260,9 +261,12 @@ export async function projectDetail(project: Project) {
   const avatarCuts = avatarIds.length
     ? await db.select().from(creativeAssets).where(and(inArray(creativeAssets.id, avatarIds), eq(creativeAssets.kind, "final_cut")))
     : [];
+  // Your own video's screen recording (the newest; screen-meta.ts).
+  const screenAsset = project.ownVideo ? [...extras].reverse().find((a) => a.kind === "screen_video") ?? null : null;
   const signed = await signPaths(
     [
       ...mediaFiles,
+      ...(screenAsset ? [screenAsset.storagePath] : []),
       ...broll.map((a) => a.storagePath),
       ...avatarCuts.map((a) => a.storagePath),
       ...[...frames, ...videos, ...options, ...finalCuts, ...cutAssets, ...extras.filter((a) => a.kind === "render" || a.kind === "feed_render")].map((a) => a.storagePath),
@@ -472,6 +476,8 @@ export async function projectDetail(project: Project) {
     }),
     /** The AI avatars' videos that pop up in this video's edits (played by the preview like clips on screen). */
     avatarBroll: avatarCuts.map((a) => ({ id: a.id, proxyUrl: url(a.storagePath) })),
+    /** Your own video's screen recording (played beside you in the edit's preview); null when there's none. */
+    screen: screenAsset ? screenView(screenAsset, url) : null,
     adCopies: extras
       .filter((a) => a.kind === "ad_copy")
       .map((a) => ({ id: a.id, ...normalizeCopy(a.metadata), createdAt: a.createdAt.toISOString() })),

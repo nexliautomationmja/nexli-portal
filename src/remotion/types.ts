@@ -259,6 +259,12 @@ export type EditProps = {
    * other rig, exactly as before.
    */
   creator?: import("./creator/plan").CreatorPlan;
+  /**
+   * Your own video with your screen recording beside you (screen.ts): it
+   * plays in sync while its spans are on, and you move into a corner or a
+   * column. Custom and new-way rigs. Absence = exactly as before.
+   */
+  screen?: import("./screen").ScreenTrack;
 };
 
 export const FPS = 60;

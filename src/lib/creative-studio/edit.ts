@@ -159,6 +159,8 @@ export interface EditContext {
   house?: string;
   /** The user's own video (the Remotion tab): made outside the studio, no presenter or script. Absent on every other edit. */
   own?: boolean;
+  /** Their screen recording (screen-edit.ts): when it fills the frame, and where they are. Absent on every other edit. */
+  board?: { start: number; end: number; layout: "corner" | "side" | "screen" }[];
 }
 
 const t2 = (n: number) => n.toFixed(2);
@@ -190,9 +192,20 @@ function contextText(c: EditContext): string {
     c.instruction ? `How the user wants it edited, in their words:\n${c.instruction}` : "",
     c.reaction ? reactionText(c.reaction) : "",
     c.onscreen ? onscreenText(c.onscreen) : "",
+    c.board?.length ? boardText(c.board) : "",
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** Only with the user's screen recording: when it fills the frame, so graphics stay clear of the drawing. */
+function boardText(spans: NonNullable<EditContext["board"]>): string {
+  const how = { corner: "the user in a bubble in the corner", side: "the user in a column beside it", screen: "the user off screen" };
+  return [
+    "The user's screen recording (a tablet or screen they write and draw on as they talk) fills most of the frame at these times; the captions move into a band under it on their own:",
+    spans.map((s) => `${t2(s.start)}–${t2(s.end)}s: ${how[s.layout]}`).join("\n"),
+    "The drawing is the visual there: no cards, stickers, zooms, qualifier or CTA inside those times. A title banner for the whole video is fine (the screen sits under it).",
+  ].join("\n");
 }
 
 /** Only with clips on screen: when they cover the frame, so graphics stay clear and don't restate them. */

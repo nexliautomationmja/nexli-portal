@@ -13,11 +13,14 @@ import { EditCard, measureDuration } from "@/components/creative-studio/edit-car
 import { uploadFinalCut } from "@/components/creative-studio/final-cut-card";
 import { OWN_MAX_BYTES, formatForShape, readVideoShape, uploadingLabel, videoMime } from "@/components/creative-studio/own-videos";
 import { OwnCutCard } from "@/components/creative-studio/own-cut-card";
+import { OwnScreenCard } from "@/components/creative-studio/own-screen-card";
 
 /**
  * Your own video (the Remotion tab): the upload, its auto-cut (fillers out,
- * pauses tightened, 1.2×), then the Remotion edit — captions and a title,
- * changed in the chat box like any edit. No frame, script or Kling.
+ * pauses tightened, 1.2×), your screen recording if you made one (lined up
+ * and shown beside you), then the Remotion edit — asked step by step, old
+ * way or new way — changed in the chat box like any edit. No frame, script
+ * or Kling.
  */
 export function OwnVideoThread({ detail, onChange }: { detail: ProjectDetail; onChange: (d: ProjectDetail) => void }) {
   const router = useRouter();
@@ -187,6 +190,9 @@ export function OwnVideoThread({ detail, onChange }: { detail: ProjectDetail; on
           </AssistantCard>
 
           {video && <OwnCutCard detail={detail} onChange={onChange} />}
+
+          {/* Your tablet or computer screen, recorded while you talked: lined up and shown beside you. */}
+          {video && <OwnScreenCard detail={detail} onChange={onChange} />}
 
           {video && <EditCard detail={detail} onChange={onChange} onError={setError} />}
 

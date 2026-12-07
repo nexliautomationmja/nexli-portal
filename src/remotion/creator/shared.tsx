@@ -5,6 +5,7 @@ import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
 import type { CaptionWord, MediaTrack } from "../types";
 import { displayWord } from "../components/Captions";
 import { useStage } from "../stage";
+import { useScreenMoment } from "../components/ScreenStage";
 
 /** The new way's type: Inter Tight for headlines and captions, Inter for labels. */
 export const { fontFamily: TIGHT } = loadInterTight("normal", { weights: ["600", "700", "800"], subsets: ["latin"] });
@@ -41,6 +42,9 @@ export interface CreatorFrame {
   cardX: number;
   cardY: number;
   cardScale: number;
+  /** The captions' own left and right edges (the band under a screen recording). Absence = captionInset either side. */
+  captionLeft?: number;
+  captionRight?: number;
 }
 
 const TALL: CreatorFrame = { wide: false, captionY: CAPTION_Y, captionInset: 60, captionScale: 1, topMax: 900, bigMax: 960, cardX: 540, cardY: CARD_Y, cardScale: 1 };
@@ -48,7 +52,13 @@ const WIDE: CreatorFrame = { wide: true, captionY: 846, captionInset: 140, capti
 
 export function useCreatorFrame(): CreatorFrame {
   const { width, height } = useStage();
-  return width > height ? WIDE : TALL;
+  const base = width > height ? WIDE : TALL;
+  // Your screen recording on: the captions sit in the band under it (ScreenStage.tsx).
+  const screen = useScreenMoment();
+  if (!screen?.band) return base;
+  const c = screen.look.captions;
+  const room = Math.max(200, c.right - c.left);
+  return { ...base, captionY: c.y, captionScale: c.scale, captionLeft: c.left, captionRight: width - c.right, topMax: room * 0.94, bigMax: room };
 }
 
 /**

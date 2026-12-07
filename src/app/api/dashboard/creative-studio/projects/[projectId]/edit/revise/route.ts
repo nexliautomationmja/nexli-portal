@@ -12,6 +12,7 @@ import { applySwaps } from "@/lib/creative-studio/words";
 import { captionWords, editContext, finalCutFor, latestEdit } from "@/lib/creative-studio/edit-service";
 import { firmBrief, studioById } from "@/lib/creative-studio/studios";
 import { clearOfCta, ctaStartOf, onscreenOf } from "@/lib/creative-studio/avatar-broll-plan";
+import { boardOnCut, settleScreen } from "@/lib/creative-studio/screen-edit";
 
 export const maxDuration = 300;
 
@@ -42,6 +43,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     // Your own video has no script lines (and may have no talking), so there's nothing to hear again.
     const { lines } = project.ownVideo ? { lines: [] } : await captionWords(project, finalCut);
     const firm = firmBrief(await studioById(access.ownerId, project.studioId));
+    // Your screen recording beside you: the planners keep graphics clear of it.
+    const board = boardOnCut(edit.props.screen, edit.props.cut, edit.props.durationS);
 
     // The new way: the plan changes, the style stays.
     if (isCreatorStyle(edit.style) && edit.props.creator) {
@@ -56,6 +59,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
           firm,
           format: edit.props.format,
           ...(edit.props.media?.cues.length ? { onscreen: onscreenOf(edit.props.media) } : {}),
+          ...(board.length ? { board } : {}),
           ...(edit.props.instruction ? { instruction: edit.props.instruction } : {}),
         },
         edit.props.creator,
@@ -74,6 +78,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       }
       const before = edit.props.overlays.title;
       const asked = captionsAsked(note);
+      // The screen recording gives way to a moved call to action; nothing sits under it.
+      const settled = settleScreen({ creator: result.plan, cut: edit.props.cut, durationS: edit.props.durationS }, edit.props.screen);
       await db.insert(creativeEdits).values({
         projectId: project.id,
         version: edit.version + 1,
@@ -91,7 +97,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
               : null,
             ...(asked === null ? {} : { captions: asked }),
           },
-          creator: result.plan,
+          creator: settled.creator ?? result.plan,
+          ...(settled.screen ? { screen: settled.screen } : {}),
           // An AI avatar popping up under the (moved) call to action comes off.
           ...(edit.props.media ? { media: clearOfCta(edit.props.media, ctaStartOf(result.plan)) } : {}),
         },
@@ -105,6 +112,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       ...editContext(project, edit.style, edit.props.durationS, edit.props.words, lines, edit.props.pip, edit.props.media),
       instruction: edit.props.instruction,
       firm,
+      ...(board.length ? { board } : {}),
     };
     const result = await reviseLayout(ctx, edit.props.overlays, note);
     let words = edit.props.words;

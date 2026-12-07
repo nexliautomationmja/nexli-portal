@@ -13,6 +13,8 @@ const nextConfig: NextConfig = {
     "/api/dashboard/creative-studio/projects/[projectId]/edit/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     // Reaction videos: stills and the light copy of the video she reacts to.
     "/api/dashboard/creative-studio/projects/[projectId]/source/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
+    // Your own video's screen recording: when you're writing on it (samples twice a second).
+    "/api/dashboard/creative-studio/projects/[projectId]/screen/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     "/api/dashboard/creative-studio/ad-copy/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     // Hook Tester: watches a dropped-in video (stills at chosen seconds).
     "/api/dashboard/creative-studio/hook-tests/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],

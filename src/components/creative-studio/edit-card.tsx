@@ -43,9 +43,10 @@ import {
 import { BoxColorPicker } from "@/components/creative-studio/box-colors";
 import { FxIcon, ICON_INFO } from "@/remotion/components/fx-icons";
 import { CTA_CLASSES, ProgressRing } from "@/components/launch-pad";
+import { OwnEditQuestions, type OwnStart } from "@/components/creative-studio/own-edit-questions";
+import { ScreenEditPanel } from "@/components/creative-studio/screen-edit-panel";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { api, send, videoFileName } from "@/components/creative-studio/client";
-import type { CreativeFormat } from "@/lib/creative-studio/tables";
 import { TITLE_MAX } from "@/lib/creative-studio/edit-text";
 import { SaveVideoLink } from "@/components/creative-studio/save-video";
 import { AwsLimitNote } from "@/components/creative-studio/aws-limit-note";
@@ -241,46 +242,36 @@ export function EditCard({
   const rendering = latest?.status === "rendering";
   const showPicker = !latest || picking;
 
-  // Your own video's start: a title, captions on/off and the frame (from the video's shape until changed).
-  const [quick, setQuick] = useState<{ title: string; captions: boolean; format: CreativeFormat }>(() => ({
-    title: latest?.props?.overlays.title?.text ?? "",
-    captions: latest?.props ? latest.props.overlays.captions !== false : true,
-    format: p.format,
-  }));
   const cutShape = latest ? finalCuts.find((f) => f.id === latest.finalCutId) : chosenCut;
   const cutAspect = cutShape?.width && cutShape?.height ? cutShape.width / cutShape.height : null;
   // Its shape isn't the frame's (a 4:5 phone video, a 16:10 screen recording): whole video with bars, or cropped to fill.
   const shapeOff = Boolean(own && cutAspect && Math.abs(cutAspect / (vertical ? 9 / 16 : 16 / 9) - 1) > 0.03);
-  async function startQuick(claudeTitle = false) {
+  /** Your own video: the answers to the questions (own-edit-questions.tsx) as one edit. */
+  async function startOwn(s: OwnStart) {
     if (!chosenCut) return;
     setPicking(false);
     setView("auto");
-    const title = quick.title.replace(/\s+/g, " ").trim();
-    setBusy(
-      claudeTitle
-        ? { label: "Claude is writing your title…", detail: "From what's said in the video, with captions" + (quick.captions ? "." : " off.") }
-        : { label: quick.captions ? "Making your captions…" : "Putting your title on…", detail: quick.captions ? "Scribe listens to your video for the words and their timing. Under a minute for most videos." : undefined }
-    );
-    if (quick.format !== p.format) {
-      const f = await send(api(p.id), "PATCH", { format: quick.format });
+    setBusy(s.busy);
+    if (s.format !== p.format) {
+      const f = await send(api(p.id), "PATCH", { format: s.format });
       if (!f.ok) {
         setBusy(null);
         return onError(f.error);
       }
     }
     const durationS = chosenCut.url ? await measureDuration(chosenCut.url) : null;
-    const r = await send(
-      api(`${p.id}/edit/start`),
-      "POST",
-      claudeTitle
-        ? {
-            style: "custom",
-            instruction: `${quick.captions ? "Captions on" : "No captions"}, and one title banner on for the whole video, written from what's said. Nothing else.`,
-            finalCutId: chosenCut.id,
-            durationS,
-          }
-        : { style: "custom", quick: { title, captions: quick.captions }, finalCutId: chosenCut.id, durationS }
-    );
+    const r = await send(api(`${p.id}/edit/start`), "POST", {
+      style: s.style,
+      finalCutId: chosenCut.id,
+      durationS,
+      screen: s.screen,
+      ...(s.quick ? { quick: s.quick } : {}),
+      ...(s.instruction ? { instruction: s.instruction } : {}),
+      ...(s.title ? { title: s.title } : {}),
+      ...(s.captions === false ? { captions: false } : {}),
+      ...(s.graphics ? { graphics: s.graphics } : {}),
+      ...(s.cta === false ? { cta: false } : {}),
+    });
     setBusy(null);
     if (r.ok) onChange(r.data);
     else onError(r.error);
@@ -334,7 +325,15 @@ export function EditCard({
     const cut = finalCuts.find((f) => f.id === latest.finalCutId);
     const videoUrl = cut ? stable(`cut:${cut.id}`, cut.url) : null;
     if (!videoUrl) return null;
-    const { pip: stored, media: storedMedia, ...rest } = latest.props;
+    const { pip: stored, media: storedMedia, screen: storedScreen, ...rest } = latest.props;
+    // Your screen recording beside you: the one on the page, if it's the one this edit was made with.
+    const screenUrl = storedScreen && detail.screen?.id === storedScreen.screenId ? detail.screen.url : null;
+    let screen: EditProps["screen"];
+    if (storedScreen) {
+      const { screenId, when: _when, ...track } = storedScreen;
+      void _when;
+      screen = { ...track, src: stable(`screen:${screenId}`, screenUrl) ?? "" };
+    }
     const media = storedMedia
       ? {
           cues: storedMedia.cues,
@@ -344,12 +343,12 @@ export function EditCard({
           }),
         }
       : undefined;
-    const base = { style: latest.style, videoUrl, ...rest, ...(media ? { media } : {}) };
+    const base = { style: latest.style, videoUrl, ...rest, ...(media ? { media } : {}), ...(screen ? { screen } : {}) };
     if (!stored) return base;
     const { sourceId, summary: _summary, ...track } = stored;
     void _summary;
     return { ...base, pip: { ...track, src: stable(`pip:${sourceId}`, sourceUrl) ?? "" } };
-  }, [latest, finalCuts, sourceUrl, mediaItems]);
+  }, [latest, finalCuts, sourceUrl, mediaItems, detail.screen?.id, detail.screen?.url]);
 
   const elements = useMemo(() => {
     const o = latest?.props?.overlays;
@@ -889,7 +888,7 @@ export function EditCard({
           <div className="space-y-3">
             <p className="text-sm text-neutral-300">
               {own
-                ? "Type your title and Remotion puts it on for the whole video, with captions from what's said, on the auto-cut above. You watch it in the live preview before anything renders."
+                ? "A few questions about how you want it, then Remotion builds it on the auto-cut above. You watch it in the live preview before anything renders."
                 : "Old way or new way? Either way you watch it with everything on in the live preview before anything renders."}
             </p>
             {!own && (
@@ -1004,77 +1003,7 @@ export function EditCard({
                 </select>
               </label>
             )}
-            {own && (
-              <div className="rounded-2xl border border-cyan-400/60 bg-cyan-500/10 p-3 sm:p-4">
-                <label className="block text-[10px] font-black uppercase tracking-[0.16em] text-cyan-200" htmlFor="own-title">
-                  Title
-                </label>
-                <input
-                  id="own-title"
-                  value={quick.title}
-                  maxLength={TITLE_MAX}
-                  onChange={(e) => setQuick((q) => ({ ...q, title: e.target.value }))}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && (quick.title.trim() || quick.captions)) void startQuick();
-                  }}
-                  placeholder="e.g. How I plan my week"
-                  className="mt-1.5 w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-base text-white placeholder:text-neutral-500 focus:border-cyan-400/50 focus:outline-none sm:text-sm"
-                />
-                <p className="mt-1 flex justify-between gap-2 text-[11px] text-neutral-400">
-                  <span>On screen the whole video, in ALL CAPS. Leave it empty for captions only.</span>
-                  <span style={NUM_FONT}>
-                    {quick.title.length}/{TITLE_MAX}
-                  </span>
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-                  <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm font-semibold text-white">
-                    <input
-                      type="checkbox"
-                      checked={quick.captions}
-                      onChange={(e) => setQuick((q) => ({ ...q, captions: e.target.checked }))}
-                      className="h-4 w-4 accent-cyan-400"
-                    />
-                    Captions
-                  </label>
-                  <div className="inline-flex items-center gap-2 text-xs text-neutral-400">
-                    Frame
-                    <span className="inline-flex rounded-full border border-white/10 bg-black/30 p-0.5">
-                      {(["ad_9x16", "vsl_16x9"] as const).map((f) => (
-                        <button
-                          key={f}
-                          type="button"
-                          onClick={() => setQuick((q) => ({ ...q, format: f }))}
-                          aria-pressed={quick.format === f}
-                          className={`min-h-8 rounded-full px-3 text-xs font-bold ${quick.format === f ? "bg-cyan-500 text-[#04121f]" : "text-neutral-300 hover:text-white"}`}
-                        >
-                          {f === "ad_9x16" ? "Vertical 9:16" : "Wide 16:9"}
-                        </button>
-                      ))}
-                    </span>
-                  </div>
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void startQuick()}
-                    disabled={(!quick.title.trim() && !quick.captions) || Boolean(busy) || rendering || !chosenCut}
-                    className={`${CTA_CLASSES} disabled:opacity-50`}
-                  >
-                    {quick.title.trim() ? (quick.captions ? "Add captions + title" : "Add the title") : "Add captions"}
-                  </button>
-                  {!quick.title.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => void startQuick(true)}
-                      disabled={Boolean(busy) || rendering || !chosenCut}
-                      className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/10 px-4 text-xs font-bold text-violet-100 hover:bg-violet-500/20 disabled:opacity-50"
-                    >
-                      <SvgIcon d={SP.sparkles} size={13} /> Let Claude write a title
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
+            {own && <OwnEditQuestions detail={detail} disabled={Boolean(busy) || rendering || !chosenCut} onStart={(answers) => void startOwn(answers)} />}
             {!own && way === "old" && !latest && origin?.look && (
               <div className="rounded-2xl border border-cyan-400/60 bg-cyan-500/10 p-3 sm:p-4">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1117,7 +1046,7 @@ export function EditCard({
                 );
               })}
             </div>
-            {(own || way === "old") && (
+            {!own && way === "old" && (
             <div className={`rounded-2xl border p-3 ${latest?.style === "custom" ? "border-cyan-400/60 bg-cyan-500/10" : "border-white/10 bg-white/[0.03]"}`}>
               <div className="flex flex-wrap items-center gap-1.5">
                 <p className="text-sm font-bold text-white">{own ? "Or describe more" : "Describe it yourself"}</p>
@@ -1479,6 +1408,11 @@ export function EditCard({
                   </div>
                 )}
 
+                {/* Your own video's screen recording: how and when it shows in this edit. */}
+                {own && latest.props && !rendering && (latest.props.screen || detail.screen?.sync) && (
+                  <ScreenEditPanel detail={detail} latest={latest} disabled={Boolean(busy)} onChange={onChange} onError={onError} onSeek={jump} />
+                )}
+
                 {latest.status === "done" && latest.specs && (
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px]" style={NUM_FONT}>
                     <Chip tone={latest.specs.ok ? "green" : "amber"}>{latest.specs.ok ? "✓ Specs pass" : "Check specs"}</Chip>
@@ -1555,11 +1489,7 @@ export function EditCard({
                     <button
                       type="button"
                       onClick={() => {
-                        // Your own video: start over from this edit's title, captions and frame.
-                        if (own && latest.props) {
-                          const o = latest.props.overlays;
-                          setQuick({ title: o.title?.text ?? "", captions: o.captions !== false, format: latest.props.format });
-                        }
+                        // Your own video: the questions start from this edit's answers (own-edit-questions.tsx).
                         // Old way or new way: asked again; the new way's title starts from this edit's.
                         setWay(null);
                         if (latest.props) setNewTitle({ on: Boolean(latest.props.overlays.title), text: latest.props.overlays.title?.text ?? "" });

@@ -507,7 +507,7 @@ export const creativeAssets = pgTable("creative_assets", {
   studioId: uuid("studio_id"),
   /** A reference photo of a saved presenter (null = the studio's default presenter). */
   presenterId: uuid("presenter_id"),
-  /** frame | frame_option | manus_task | reference | clip | cut_part | rough_cut | final_cut | render | feed_render (a render's 4:5 feed version) */
+  /** frame | frame_option | manus_task | reference | clip | cut_part | rough_cut | final_cut | render | feed_render (a render's 4:5 feed version) | screen_video (your own video's screen recording) */
   kind: text("kind").notNull(),
   storagePath: text("storage_path"),
   mime: text("mime"),
@@ -711,7 +711,16 @@ export interface EditPropsStored {
   cut?: import("@/remotion/cut").PlateCut;
   /** The new way (cinematic / keynote): Claude's beat-by-beat plan (remotion/creator/plan.ts). Absent on every old-way edit. */
   creator?: import("@/remotion/creator/plan").CreatorPlan;
+  /** Your own video's screen recording beside you (remotion/screen.ts). Absent on every other edit. */
+  screen?: StoredScreen;
 }
+
+/** Your screen recording in an edit: the Remotion track, with the recording's asset id (kind screen_video) instead of a signed URL. */
+export type StoredScreen = Omit<import("@/remotion/screen").ScreenTrack, "src"> & {
+  screenId: string;
+  /** How the spans were picked: the whole recording, or only while you write (screen-sync.ts). */
+  when: "all" | "writing";
+};
 
 /** Clips on screen in an edit: the clips (by asset) and their cues, as MediaTrack minus the signed URLs. */
 export interface StoredMedia {

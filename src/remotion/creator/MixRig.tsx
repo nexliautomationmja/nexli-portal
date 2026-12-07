@@ -3,6 +3,7 @@ import { AbsoluteFill } from "remotion";
 import type { EditProps } from "../types";
 import { TitleBanner } from "../components/Overlays";
 import { MediaLayer } from "../components/MediaLayer";
+import { ScreenFade, ScreenProvider, ScreenStage } from "../components/ScreenStage";
 import type { MixPlan } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { Card, cinematicSfx, CLOSE, GRADE, TwoTierCaptions } from "./CinematicRig";
@@ -16,7 +17,7 @@ import { CardSpace, Grain, mediaSfx, shownWords, SfxTrack, useCreatorFrame, type
  * full-screen slides for the numbers and the big ideas, each slide arriving
  * on a whoosh. One graphic at a time across cards and slides.
  */
-export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, media, cut, fit, creator }) => {
+export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, media, cut, fit, creator, screen }) => {
   const plan = useMemo<MixPlan>(() => (creator?.style === "mix" ? creator.mix : { shots: [], captions: [], cards: [], slides: [] }), [creator]);
   const shots: PlateShot[] = useMemo(
     () => plan.shots.map((s, i) => ({ at: s.at, scale: s.close ? CLOSE : 1, whip: s.whip, push: s.close ? 0 : i === 0 ? 0.04 : 0.03 })),
@@ -32,25 +33,31 @@ export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, duratio
   }, [plan, media]);
   const f = useCreatorFrame();
   return (
-    <AbsoluteFill style={{ backgroundColor: "#000" }}>
-      <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
-      <AbsoluteFill style={{ background: "radial-gradient(ellipse 85% 70% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%)" }} />
-      <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
-      <Grain opacity={0.06} />
-      {overlays.captions !== false && (
-        <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} hideDuring={plan.slides} />
-      )}
-      <CardSpace>
-        {plan.cards.map((c, i) => (
-          <Card key={i} card={c} />
+    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={overlays.captions !== false} titled={Boolean(overlays.title)}>
+      <AbsoluteFill style={{ backgroundColor: "#000" }}>
+        <ScreenStage>
+          <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
+        </ScreenStage>
+        {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
+        <ScreenFade>
+          <AbsoluteFill style={{ background: "radial-gradient(ellipse 85% 70% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%)" }} />
+          <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
+        </ScreenFade>
+        <Grain opacity={0.06} />
+        {overlays.captions !== false && (
+          <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} hideDuring={plan.slides} />
+        )}
+        <CardSpace>
+          {plan.cards.map((c, i) => (
+            <Card key={i} card={c} />
+          ))}
+        </CardSpace>
+        {plan.slides.map((s, i) => (
+          <Slide key={i} slide={s} titled={Boolean(overlays.title)} />
         ))}
-      </CardSpace>
-      {plan.slides.map((s, i) => (
-        <Slide key={i} slide={s} titled={Boolean(overlays.title)} />
-      ))}
-      {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
-      <SfxTrack cues={sfx} />
-    </AbsoluteFill>
+        {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
+        <SfxTrack cues={sfx} />
+      </AbsoluteFill>
+    </ScreenProvider>
   );
 };

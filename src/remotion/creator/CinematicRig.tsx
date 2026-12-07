@@ -3,6 +3,7 @@ import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } fr
 import type { CaptionWord, EditProps } from "../types";
 import { TitleBanner } from "../components/Overlays";
 import { MediaLayer } from "../components/MediaLayer";
+import { ScreenFade, ScreenProvider, ScreenStage } from "../components/ScreenStage";
 import type { CalendarCard, CheckCard, CinematicCard, CinematicPlan, CounterCard, BigCard, PeopleCard, TwoTierCaption } from "./plan";
 import { full } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
@@ -23,7 +24,7 @@ import { CARD_Y, CardSpace, clamp, easeOut, Grain, HBlurDefs, INTER, mediaSfx, N
 export const CLOSE = 1.22;
 export const GRADE = "contrast(1.07) saturate(1.05) brightness(0.97)";
 
-export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit }) => {
+export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, durationS, creator, media, cut, fit, screen }) => {
   const plan: CinematicPlan = useMemo(() => (creator?.style === "cinematic" ? creator.cinematic : { shots: [], captions: [], cards: [] }), [creator]);
   const shots: PlateShot[] = useMemo(
     () => plan.shots.map((s, i) => ({ at: s.at, scale: s.close ? CLOSE : 1, whip: s.whip, push: s.close ? 0 : i === 0 ? 0.04 : 0.03 })),
@@ -34,21 +35,27 @@ export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, d
   const sfx = useMemo(() => [...cinematicSfx(plan), ...mediaSfx(media)], [plan, media]);
   const f = useCreatorFrame();
   return (
-    <AbsoluteFill style={{ backgroundColor: "#000" }}>
-      <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
-      {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
-      <AbsoluteFill style={{ background: "radial-gradient(ellipse 85% 70% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%)" }} />
-      <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
-      <Grain opacity={0.06} />
-      {captionsOn && <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} />}
-      <CardSpace>
-        {plan.cards.map((c, i) => (
-          <Card key={i} card={c} />
-        ))}
-      </CardSpace>
-      {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
-      <SfxTrack cues={sfx} />
-    </AbsoluteFill>
+    <ScreenProvider screen={screen} cut={cut} durationS={durationS} captions={captionsOn} titled={Boolean(overlays.title)}>
+      <AbsoluteFill style={{ backgroundColor: "#000" }}>
+        <ScreenStage>
+          <CreatorPlate src={videoUrl} shots={shots} durationS={durationS} grade={GRADE} cut={cut} fit={fit} />
+        </ScreenStage>
+        {media && <MediaLayer media={media} plateSrc={videoUrl} vertical={!f.wide} look="creator" />}
+        <ScreenFade>
+          <AbsoluteFill style={{ background: "radial-gradient(ellipse 85% 70% at 50% 42%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.5) 100%)" }} />
+          <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
+        </ScreenFade>
+        <Grain opacity={0.06} />
+        {captionsOn && <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} />}
+        <CardSpace>
+          {plan.cards.map((c, i) => (
+            <Card key={i} card={c} />
+          ))}
+        </CardSpace>
+        {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
+        <SfxTrack cues={sfx} />
+      </AbsoluteFill>
+    </ScreenProvider>
   );
 };
 
@@ -132,8 +139,8 @@ const Caption: React.FC<{ cap: TwoTierCaption; until: number; idx: number; words
       <div
         style={{
           position: "absolute",
-          left: f.captionInset,
-          right: f.captionInset,
+          left: f.captionLeft ?? f.captionInset,
+          right: f.captionRight ?? f.captionInset,
           top: f.captionY,
           transform: `translate(${(1 - enter) * -380}px, -50%)`,
           filter: blur > 0.5 ? `url(#cap-whip-${idx})` : undefined,
