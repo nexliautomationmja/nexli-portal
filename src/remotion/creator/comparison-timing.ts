@@ -1,5 +1,5 @@
 import type { CaptionWord } from "../types";
-import { autoTwoTier, type ComparisonCard, type ComparisonPlan, type CreatorShot, type TwoTierCaption } from "./plan";
+import { autoTwoTier, captionsUnderCard, type ComparisonCard, type ComparisonPlan, type CreatorShot, type TwoTierCaption } from "./plan";
 
 /**
  * When a Comparison card shows, and showing one again (Dec 8 2026). Marcel:
@@ -9,11 +9,13 @@ import { autoTwoTier, type ComparisonCard, type ComparisonPlan, type CreatorShot
  * only: no other style's cards are timed here.
  */
 
-/** One showing: the card it shows (its index in the plan) and when. */
+/** One showing: the card it shows (its index in the plan), when, and whether captions keep running under it. */
 export interface CardShowing {
   from: number;
   start: number;
   end: number;
+  /** "Still show captions" (absent = as the card had it). */
+  captions?: boolean;
 }
 
 /** Copies of one card on top of its first showing ("duplicate it up to 5 times"). */
@@ -79,16 +81,11 @@ function placeCard(k: ComparisonCard, start: number, end: number): ComparisonCar
  * The cards at the times picked (each showing is a copy of a card in the
  * plan, so a card can show again), checked: at least half a second, inside
  * the video, before the closing button, never two at once, at most 5 copies
- * of a card. The captions follow: none while a card is up, and the words a
- * card no longer covers get captions of their own. Returns the new plan or a
- * plain reason.
+ * of a card. Captions are the rig's business (comparisonCaptions): they run
+ * under every card set to "Still show captions" and words left bare get their
+ * own. Returns the new plan or a plain reason.
  */
-export function retimeComparison(
-  plan: ComparisonPlan,
-  showings: CardShowing[],
-  words: CaptionWord[],
-  durationS: number
-): { plan: ComparisonPlan } | { error: string } {
+export function retimeComparison(plan: ComparisonPlan, showings: CardShowing[], durationS: number): { plan: ComparisonPlan } | { error: string } {
   const D = durationS;
   const calendar = plan.cards.find((k) => k.kind === "calendar");
   const timed: { card: ComparisonCard; src: ComparisonCard }[] = [];
@@ -106,7 +103,13 @@ export function retimeComparison(
     if (end - start < MIN_SHOW_S - 0.001) return { error: `${cap(cardWords(src))} at ${clockOf(start)} needs to show for at least half a second.` };
     if (end - start > MAX_SHOW_S) return { error: `${cap(cardWords(src))} at ${clockOf(start)} can show for at most ${MAX_SHOW_S} seconds.` };
     if (calendar && end > calendar.start + 0.01) return { error: `${cap(cardWords(src))} at ${clockOf(start)} has to end before the closing button comes up (${clockOf(calendar.start)}).` };
-    timed.push({ card: placeCard(src, start, end), src });
+    const placed = placeCard(src, start, end);
+    // "Still show captions": kept only when it isn't what the card would do anyway.
+    if (s.captions !== undefined) {
+      delete placed.captions;
+      if (s.captions !== captionsUnderCard(placed)) placed.captions = s.captions;
+    }
+    timed.push({ card: placed, src });
   }
   timed.sort((a, b) => a.card.start - b.card.start);
   for (let i = 1; i < timed.length; i++) {
@@ -116,7 +119,7 @@ export function retimeComparison(
       return { error: `${cap(cardWords(a))} (${clockOf(a.start)}–${clockOf(a.end)}) and ${cardWords(b)} (${clockOf(b.start)}) would be up at the same time. Move one so they don't overlap.` };
   }
   const cards = [...timed.map((t) => t.card), ...(calendar ? [calendar] : [])];
-  return { plan: { ...plan, cards, shots: wideUnder(plan.shots, cards, D), captions: captionsAround(plan.captions, plan.cards, cards, words, D) } };
+  return { plan: { ...plan, cards, shots: wideUnder(plan.shots, cards, D) } };
 }
 
 /** The camera stays wide while a card is up (as the editor plans it), so a card moved or shown again never sits on her pushed-in face. */
@@ -134,25 +137,34 @@ function wideUnder(shots: CreatorShot[], cards: ComparisonCard[], D: number): Cr
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * The captions with the cards where they are now: any under a card come off,
- * and only the words that lost their cover (a card moved off them, or their
- * caption came off) get captions made from the words. Everything else stays.
+ * The captions a Comparison edit shows (Dec 8 2026: captions run under the
+ * cards above her head). The plan's own, plus captions made from the words for
+ * any words left bare outside the cards that hide captions — where a card used
+ * to be, or an edit planned when captions stopped under every card. Each new
+ * one ends where the next caption or hiding card starts.
  */
-function captionsAround(captions: TwoTierCaption[], before: ComparisonCard[], cards: ComparisonCard[], words: CaptionWord[], D: number): TwoTierCaption[] {
-  const spanOf = (k: ComparisonCard) => ({ start: k.start, end: k.kind === "calendar" ? D + 1 : k.end });
-  const under = (t: number, list: { start: number; end: number }[]) => list.some((s) => t >= s.start && t < s.end);
-  const now = cards.map(spanOf);
-  const was = before.map(spanOf);
-  const kept = captions.filter((c) => !now.some((s) => c.from < s.end && c.to > s.start));
-  const dropped = captions.filter((c) => !kept.includes(c));
-  const bare = words.filter((w) => !under(w.start, now) && !covered(w.start, kept) && (under(w.start, was) || covered(w.start, dropped)));
-  if (!bare.length && !dropped.length) return captions;
-  // A new caption ends where the next card or caption starts.
-  const filled = autoTwoTier(bare, bare.map((w) => w.display ?? w.word.toLowerCase())).map((c) => {
-    const next = Math.min(...now.filter((x) => x.start >= c.from).map((x) => x.start));
-    return c.to > next ? { ...c, to: next } : c;
-  });
-  const all = [...kept, ...filled].sort((a, b) => a.from - b.from);
+export function comparisonCaptions(captions: TwoTierCaption[], hiding: ComparisonCard[], words: CaptionWord[], D: number): TwoTierCaption[] {
+  const spans = hiding.map((k) => ({ start: k.start, end: k.kind === "calendar" ? D + 1 : k.end }));
+  const under = (t: number) => spans.some((x) => t >= x.start && t < x.end);
+  const runs: CaptionWord[][] = [];
+  let run: CaptionWord[] = [];
+  for (const w of words) {
+    if (!covered(w.start, captions) && !under(w.start)) run.push(w);
+    else if (run.length) {
+      runs.push(run);
+      run = [];
+    }
+  }
+  if (run.length) runs.push(run);
+  if (!runs.length) return captions;
+  const starts = [...spans.map((x) => x.start), ...captions.map((c) => c.from)];
+  const filled = runs
+    .flatMap((r) => autoTwoTier(r, r.map((w) => w.display ?? w.word.toLowerCase())))
+    .map((c) => {
+      const next = Math.min(Infinity, ...starts.filter((t) => t > c.from + 0.001));
+      return c.to > next ? { ...c, to: next } : c;
+    });
+  const all = [...captions, ...filled].sort((a, b) => a.from - b.from);
   return all.map((c, i) => (i < all.length - 1 && c.to > all[i + 1].from ? { ...c, to: all[i + 1].from } : c));
 }
 

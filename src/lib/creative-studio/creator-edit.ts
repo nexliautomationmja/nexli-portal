@@ -299,7 +299,10 @@ const MIX_RULES = [
 const COMPARISON_RULES = [
   "Style: COMPARISON — Cinematic's look (dark and warm: a wide and a close camera with whips, two-tier captions, frosted-glass cards, the calendar CTA) for a video that compares two sides: a $1M firm and a $10M firm, before and after, the old way and the new way. The renderer puts every card ABOVE HER HEAD (the calendar stays on her chest).",
   part(CINEMATIC_RULES, "shots:", "captions:").replace("Cards sit on her chest, so every card's time must be inside a wide shot.", "Every card's time must be inside a wide shot."),
-  part(CINEMATIC_RULES, "captions:", "cards:"),
+  part(CINEMATIC_RULES, "captions:", "cards:").replace(
+    "while a card is up, no caption shows (leave those words to the card)",
+    "the captions keep running while a card is up (the cards sit above her head); only while the closing calendar is up does no caption show (leave those words to it)"
+  ),
   [
     "cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time, each 1.3–3.5 s (a counter up to 7 s).",
     "They carry the comparison: when she talks about one side, that side's card; when she turns to the other side, the other side's card. Make each pair match — the same kind, with the side named in the label (≤ 4 words) — so they read as one against the other: e.g. big with label \"The $1M firm\" and text \"$1M\", then big with label \"The $10M firm\" and text \"$10M\"; or a counter for each side's figures. Put the second card of a pair soon after the first. People and check cards only where they help the comparison. Kinds:",
@@ -804,6 +807,18 @@ function cleanCinematic(raw: RawCinematic, c: CreatorContext, said: number[], dr
   return { shots, captions, cards };
 }
 
+/** Comparison: Cinematic's clean-up, with captions running under the cards above her head (only the closing calendar stops them). */
+function cleanComparison(raw: RawCinematic, c: CreatorContext, said: number[], dropped: string[]): CinematicPlan {
+  const cards = cleanCards(raw.cards, c, said, dropped);
+  const shots = cleanShots(raw.shots, c, cards);
+  const captions = cleanCaptions(
+    raw.captions,
+    c,
+    cards.filter((k) => k.kind === "calendar").map((k) => cardSpan(k, c.durationS))
+  );
+  return { shots, captions, cards };
+}
+
 function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], dropped: string[]): KeynotePlan {
   const D = c.durationS;
   const T = timeOn(D);
@@ -854,7 +869,7 @@ function finish(style: CreatorStyle, raw: RawPlan, c: CreatorContext, title: Tit
     style === "cinematic"
       ? { style, cinematic: cleanCinematic(raw as RawCinematic, c, said, dropped) }
       : style === "comparison"
-        ? { style, comparison: cleanCinematic(raw as RawCinematic, c, said, dropped) }
+        ? { style, comparison: cleanComparison(raw as RawCinematic, c, said, dropped) }
         : style === "keynote"
         ? { style, keynote: cleanKeynote(raw as RawKeynote, c, said, dropped) }
           : { style, mix: cleanMix(raw as RawMix, c, said, dropped) };

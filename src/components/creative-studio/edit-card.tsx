@@ -23,7 +23,7 @@ import {
   type SizeSlot,
 } from "@/remotion/types";
 import { cleanBox, windowRect, WINDOW_MAX_H, WINDOW_MIN_H } from "@/remotion/media-box";
-import { CHEST_SPOT, comparisonSizeOf, HEAD_CARD_SIZE, HEAD_SPOT, type ComparisonCard, type CreatorPlan } from "@/remotion/creator/plan";
+import { captionsUnderCard, CHEST_SPOT, comparisonSizeOf, HEAD_CARD_SIZE, HEAD_SPOT, type ComparisonCard, type CreatorPlan } from "@/remotion/creator/plan";
 import { cardKey, clockOf, MAX_COPIES, retimeComparison, showingsOf, type CardShowing } from "@/remotion/creator/comparison-timing";
 import { EDIT_STYLES, isCreatorStyle, NEW_STYLES, STYLE_LABEL, suggestedStyle, type NewStyle } from "@/lib/creative-studio/edit-styles";
 import {
@@ -311,7 +311,7 @@ export function EditCard({
   // Sizing a clip's 9:16 window: drag it on the preview, resize from its corner or the slider.
   const [cueDraft, setCueDraft] = useState<{ index: number; box: MediaBox; fit: "fill" | "fit" } | null>(null);
   // A Comparison edit's card timing being set (Dec 8 2026): each showing's card, when (typed) and for how long.
-  const [cardTiming, setCardTiming] = useState<{ rows: { from: number; at: string; len: string }[] } | null>(null);
+  const [cardTiming, setCardTiming] = useState<{ rows: { from: number; at: string; len: string; captions: boolean }[] } | null>(null);
   const cueDrag = useRef<{ mode: "move" | "size"; dx: number; dy: number } | null>(null);
   const [showWords, setShowWords] = useState(false);
   const [view, setView] = useState<"auto" | "preview" | "render">("auto");
@@ -859,16 +859,16 @@ export function EditCard({
     setView("preview");
     const rows = showingsOf(comparisonPlan)
       .sort((a, b) => a.start - b.start)
-      .map((x) => ({ from: x.from, at: clockOf(x.start), len: (x.end - x.start).toFixed(1) }));
+      .map((x) => ({ from: x.from, at: clockOf(x.start), len: (x.end - x.start).toFixed(1), captions: captionsUnderCard(comparisonPlan.cards[x.from]) }));
     setCardTiming({ rows });
     const first = showingsOf(comparisonPlan)[0];
     if (first) still(first.start + 0.4);
   }
-  const showingOf = (row: { from: number; at: string; len: string }): CardShowing => {
+  const showingOf = (row: { from: number; at: string; len: string; captions: boolean }): CardShowing => {
     const start = parseClock(row.at);
-    return { from: row.from, start, end: start + Number(row.len) };
+    return { from: row.from, start, end: start + Number(row.len), captions: row.captions };
   };
-  const timingDraft = cardTiming && comparisonPlan && latest?.props ? retimeComparison(comparisonPlan, cardTiming.rows.map(showingOf), latest.props.words, latest.durationS) : null;
+  const timingDraft = cardTiming && comparisonPlan && latest?.props ? retimeComparison(comparisonPlan, cardTiming.rows.map(showingOf), latest.durationS) : null;
   const timingError = timingDraft && "error" in timingDraft ? timingDraft.error : null;
   /** A copy of a card at another moment: where the preview is, unless that's taken, then after the last card. */
   function showAgain(i: number) {
@@ -883,7 +883,7 @@ export function EditCard({
     const free = (at: number) => at + len <= limit && !spans.some((x) => at < x.end && at + len > x.start);
     const after = Math.round((Math.max(0, ...spans.map((x) => x.end)) + 1) * 10) / 10;
     const at = free(here) ? here : after;
-    setCardTiming({ rows: [...t.rows, { from: row.from, at: clockOf(at), len: len.toFixed(1) }].sort((x, y) => (parseClock(x.at) || 0) - (parseClock(y.at) || 0)) });
+    setCardTiming({ rows: [...t.rows, { from: row.from, at: clockOf(at), len: len.toFixed(1), captions: row.captions }].sort((x, y) => (parseClock(x.at) || 0) - (parseClock(y.at) || 0)) });
     still(at + 0.4);
   }
   async function saveCardTiming() {
@@ -1641,7 +1641,11 @@ export function EditCard({
                               s
                             </label>
                           </div>
-                          <div className="mt-2 flex flex-wrap gap-1.5">
+                          <label className="mt-2 flex min-h-9 cursor-pointer items-center gap-2 text-xs font-semibold text-neutral-300">
+                            <input type="checkbox" checked={row.captions} onChange={(e) => setRow({ captions: e.target.checked })} className="h-4 w-4 accent-cyan-500" />
+                            Still show captions while it&apos;s up
+                          </label>
+                          <div className="mt-1 flex flex-wrap gap-1.5">
                             <button
                               type="button"
                               onClick={() => showAgain(i)}

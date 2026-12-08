@@ -139,6 +139,8 @@ export interface CardSpot {
   spot?: Anchor;
   /** Sized by hand, against its usual size (comparisonSizeOf). */
   size?: number;
+  /** Captions keep running while it's up (Card timing's "Still show captions"). Absent = captionsUnderCard's default. */
+  captions?: boolean;
 }
 export type ComparisonCard = CinematicCard & CardSpot;
 
@@ -154,6 +156,14 @@ export const HEAD_SPOT = { tall: { x: 0.5, y: 0.235 }, wide: { x: 0.5, y: 0.2 } 
 export const CHEST_SPOT = { tall: { x: 0.5, y: 1120 / 1920 }, wide: { x: 0.5, y: 660 / 1080 } } as const;
 /** A card above her head is this size unless sized by hand. */
 export const HEAD_CARD_SIZE = 0.78;
+/**
+ * Captions keep running while this card is up (Dec 8 2026, Marcel: "if the
+ * cards are above her head on the comparison the captions should still show
+ * too"): as set in Card timing, else yes above her head, no on her chest (the
+ * closing calendar, or a card put there by hand).
+ */
+export const captionsUnderCard = (k: Pick<ComparisonCard, "kind" | "spot" | "captions">) => k.captions ?? (k.kind !== "calendar" && (!k.spot || k.spot.y < 0.45));
+
 /** A comparison card's size: by hand, else 78% above her head (the calendar on her chest, 100%). */
 export const comparisonSizeOf = (k: Pick<ComparisonCard, "kind" | "size">) => k.size ?? (k.kind === "calendar" ? 1 : HEAD_CARD_SIZE);
 

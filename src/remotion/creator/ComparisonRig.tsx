@@ -7,7 +7,8 @@ import { ScreenFade, ScreenProvider, ScreenStage } from "../components/ScreenSta
 import { useStage } from "../stage";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { Card, cinematicSfx, CLOSE, GRADE, TwoTierCaptions } from "./CinematicRig";
-import { comparisonSizeOf, HEAD_SPOT, type ComparisonCard, type ComparisonPlan } from "./plan";
+import { captionsUnderCard, comparisonSizeOf, HEAD_SPOT, type ComparisonCard, type ComparisonPlan } from "./plan";
+import { comparisonCaptions } from "./comparison-timing";
 import { CaptionsByHand, CARD_Y, CardSpace, Grain, mediaSfx, shownWords, SfxTrack, useCreatorFrame } from "./shared";
 
 /**
@@ -28,6 +29,10 @@ export const ComparisonRig: React.FC<EditProps> = ({ videoUrl, words, overlays, 
   const captionsOn = overlays.captions !== false;
   const sfx = useMemo(() => [...cinematicSfx(plan), ...mediaSfx(media)], [plan, media]);
   const f = useCreatorFrame();
+  // Captions keep running under the cards above her head (Dec 8 2026); only the cards that hide them (the closing
+  // calendar, one on her chest, or one set so in Card timing) stop them, and words left bare get captions of their own.
+  const hiding = useMemo(() => plan.cards.filter((k) => !captionsUnderCard(k)), [plan.cards]);
+  const captions = useMemo(() => comparisonCaptions(plan.captions, hiding, words, durationS), [plan.captions, hiding, words, durationS]);
   // The title at its usual spot: a card above her head sits under it instead of behind it.
   const title = overlays.title && !overlays.layout?.title ? { ...overlays.title, scale: overlays.sizes?.title } : null;
   return (
@@ -43,7 +48,7 @@ export const ComparisonRig: React.FC<EditProps> = ({ videoUrl, words, overlays, 
             <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(255,170,90,0.05), rgba(0,0,0,0) 40%, rgba(0,0,0,0.18))", mixBlendMode: "soft-light" }} />
           </ScreenFade>
           <Grain opacity={0.06} />
-          {captionsOn && <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} logos={logos} />}
+          {captionsOn && <TwoTierCaptions captions={captions} cards={hiding} words={words} shown={shown} durationS={durationS} logos={logos} />}
           {/* The calendar on her chest (where All cards puts it); every other card above her head, or where it was put by hand. */}
           <CardSpace>{plan.cards.map((c, i) => (onChest(c) ? <Card key={i} card={c} /> : null))}</CardSpace>
           {plan.cards.map((c, i) => (onChest(c) ? null : <SpotCard key={`spot-${i}`} card={c} title={title} />))}
