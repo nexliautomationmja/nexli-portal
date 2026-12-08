@@ -4,9 +4,10 @@ import type { CaptionWord, EditProps } from "../types";
 import { logoCues, type BrandLogo } from "../logos";
 import { TitleBanner } from "../components/Overlays";
 import { MediaLayer } from "../components/MediaLayer";
+import { useStage } from "../stage";
 import { ScreenFade, ScreenProvider, ScreenStage } from "../components/ScreenStage";
 import type { CalendarCard, CheckCard, CinematicCard, CinematicPlan, CounterCard, BigCard, PeopleCard, TwoTierCaption } from "./plan";
-import { full } from "./plan";
+import { cardSizeOf, full, HEAD_SPOT } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
 import { CaptionsByHand, CARD_Y, CardSpace, clamp, easeOut, Grain, HBlurDefs, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useCreatorFrame, useT, type SfxCue } from "./shared";
@@ -49,11 +50,7 @@ export const CinematicRig: React.FC<EditProps> = ({ videoUrl, words, overlays, d
         </ScreenFade>
         <Grain opacity={0.06} />
         {captionsOn && <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} logos={logos} />}
-        <CardSpace>
-          {plan.cards.map((c, i) => (
-            <Card key={i} card={c} />
-          ))}
-        </CardSpace>
+        <CardsLayer cards={plan.cards} title={overlays.title && !overlays.layout?.title ? { ...overlays.title, scale: overlays.sizes?.title } : null} />
         {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
         <SfxTrack cues={sfx} />
       </AbsoluteFill>
@@ -249,6 +246,68 @@ export const Card: React.FC<{ card: CinematicCard }> = ({ card }) => {
     default:
       return null;
   }
+};
+
+/** A card with a spot or size of its own (above her head, or set by hand). */
+const ownSpot = (c: CinematicCard) => Boolean(c.place || c.spot || (c.size && c.size !== 1));
+
+/**
+ * The cards: on her chest where the style (or ✥ Move things for every card)
+ * puts them, and any card with its own spot or size on a layer of its own.
+ * With none of those, exactly the layer it always was.
+ */
+export const CardsLayer: React.FC<{ cards: CinematicCard[]; title?: TitleClear | null }> = ({ cards, title }) => (
+  <>
+    <CardSpace>{cards.map((c, i) => (ownSpot(c) ? null : <Card key={i} card={c} />))}</CardSpace>
+    {cards.map((c, i) => (ownSpot(c) ? <SpotCard key={`own-${i}`} card={c} title={title} /> : null))}
+  </>
+);
+
+/** The title banner at its usual spot (TitleBanner), for keeping a card above her head clear of it. */
+export interface TitleClear {
+  text: string;
+  start: number;
+  end: number;
+  scale?: number;
+}
+
+/** Roughly how tall each card is on the vertical design (px). */
+const CARD_H: Record<CinematicCard["kind"], number> = { people: 270, big: 250, counter: 240, check: 170, calendar: 620 };
+
+/** The title banner's bottom edge (stage px): its padding and lines (50 px capitals, ~29 a line; 16:9 44 px, ~40). */
+function titleBottom(t: TitleClear, wide: boolean, titleTop: number): number {
+  const [top, pad, line, perLine] = wide ? [40, 28, 47.5, 40] : [titleTop, 36, 54, 29];
+  const lines = Math.max(1, Math.ceil(t.text.length / perLine));
+  return top + (pad + lines * line) * (t.scale ?? 1);
+}
+
+/** One card at its own spot and size: the card's design moved so its centre lands there, scaled around it. */
+const SpotCard: React.FC<{ card: CinematicCard; title?: TitleClear | null }> = ({ card, title }) => {
+  const f = useCreatorFrame();
+  const { width, height, titleTop } = useStage();
+  const head = f.wide ? HEAD_SPOT.wide : HEAD_SPOT.tall;
+  const size = cardSizeOf(card);
+  let headY = head.y * height;
+  // Above her head while the title is up: just under the title instead of behind it.
+  if (title && title.start < card.end && title.end > card.start) headY = Math.max(headY, titleBottom(title, f.wide, titleTop) + 24 + (CARD_H[card.kind] * f.cardScale * size) / 2);
+  const x = card.spot ? card.spot.x * width : card.place === "head" ? head.x * width : f.cardX;
+  const y = card.spot ? card.spot.y * height : card.place === "head" ? headY : f.cardY;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 1080,
+        height: 1920,
+        transformOrigin: `540px ${CARD_Y}px`,
+        transform: `translate(${x - 540}px, ${y - CARD_Y}px) scale(${f.cardScale * size})`,
+        pointerEvents: "none",
+      }}
+    >
+      <Card card={card} />
+    </div>
+  );
 };
 
 /** Frosted glass (or a white card), popping in with a spring and a blur. */

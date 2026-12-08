@@ -21,7 +21,7 @@
  * All times are seconds on the cut's timeline.
  */
 
-import type { CaptionWord } from "../types";
+import type { Anchor, CaptionWord } from "../types";
 
 export type CreatorStyle = "cinematic" | "keynote" | "mix";
 
@@ -115,7 +115,30 @@ export interface CalendarCard extends CardBase {
   title?: string;
 }
 
-export type CinematicCard = PeopleCard | BigCard | CounterCard | CheckCard | CalendarCard;
+/**
+ * Where one card sits and how big (Dec 8 2026, Marcel's comparison ad: "the
+ * card for the 1 million and the 10 million to show above her head … the
+ * ability to edit the size of the card"). All absent = her chest, the
+ * style's size, exactly as before.
+ */
+export interface CardSpot {
+  /** "head" = above her head instead of on her chest. */
+  place?: "head";
+  /** Placed by hand (✥ Move things): the card's centre, fractions of the frame. Wins over `place`. (Not `at`: a people card's `at` is its pop-in times.) */
+  spot?: Anchor;
+  /** Sized by hand, against the style's size (1). */
+  size?: number;
+}
+
+export type CinematicCard = (PeopleCard | BigCard | CounterCard | CheckCard | CalendarCard) & CardSpot;
+
+/** Above her head: the spot's centre (fractions of the frame, vertical / 16:9) and a card's size there unless sized by hand. */
+export const HEAD_SPOT = { tall: { x: 0.5, y: 0.235 }, wide: { x: 0.5, y: 0.2 } } as const;
+export const HEAD_CARD_SIZE = 0.78;
+/** On her chest, where the style puts every card (fractions of the frame). */
+export const CHEST_SPOT = { tall: { x: 0.5, y: 1120 / 1920 }, wide: { x: 0.5, y: 660 / 1080 } } as const;
+/** A card's size when none was set by hand. */
+export const cardSizeOf = (k: CardSpot) => k.size ?? (k.place === "head" ? HEAD_CARD_SIZE : 1);
 
 export interface CinematicPlan {
   shots: CreatorShot[];

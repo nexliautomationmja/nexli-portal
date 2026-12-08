@@ -2,6 +2,7 @@ import React, { createContext, useContext } from "react";
 import { AbsoluteFill, useVideoConfig } from "remotion";
 import { FEED_HEIGHT, FEED_WIDTH, type Anchor, type EditProps } from "./types";
 import { FB_SAFE_TOP } from "./theme";
+import type { CinematicCard, CreatorPlan } from "./creator/plan";
 
 /**
  * The feed version (Dec 3 2026, Marcel: "download them in feed format for
@@ -86,6 +87,22 @@ function inWindow(at: Anchor | undefined, margin: number): Anchor | undefined {
 const TEXT_MARGIN = 110;
 /** Ladder pills and tags are one short line. */
 const PILL_MARGIN = 60;
+/** A new-way card placed by hand: most are ~300 px tall. */
+const CARD_MARGIN = 160;
+
+/** New-way cards placed by hand, kept inside the window (the same plan when none was). */
+function cardsInWindow(plan: CreatorPlan): CreatorPlan {
+  const fit = (cards: CinematicCard[]) => (cards.some((k) => k.spot) ? cards.map((k) => (k.spot ? { ...k, spot: inWindow(k.spot, CARD_MARGIN) } : k)) : cards);
+  if (plan.style === "cinematic") {
+    const cards = fit(plan.cinematic.cards);
+    return cards === plan.cinematic.cards ? plan : { ...plan, cinematic: { ...plan.cinematic, cards } };
+  }
+  if (plan.style === "mix") {
+    const cards = fit(plan.mix.cards);
+    return cards === plan.mix.cards ? plan : { ...plan, mix: { ...plan.mix, cards } };
+  }
+  return plan;
+}
 
 /**
  * The edit's hand-placed spots, moved just enough to stay inside the 4:5
@@ -97,6 +114,7 @@ export function fitToFeed(props: EditProps): EditProps {
   const layout = o.layout;
   return {
     ...props,
+    ...(props.creator ? { creator: cardsInWindow(props.creator) } : {}),
     overlays: {
       ...o,
       ...(layout
