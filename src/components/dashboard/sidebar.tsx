@@ -517,6 +517,41 @@ export function Sidebar({ isAdmin, tier = "drs", userName, badges, showNexliMess
         </div>
       </div>
 
+      {/* iPad and up, opened from the home screen (Dec 8 2026, Marcel: no refresh on the iPad app): the phone top bar
+          is hidden at this width, so Back and Refresh float at the top right instead. */}
+      {standalone && (
+        <div
+          className="fixed right-3 z-50 hidden items-center gap-1 rounded-full border border-[var(--card-border)] p-1 shadow-lg shadow-black/30 backdrop-blur-xl md:flex"
+          style={{ top: "calc(env(safe-area-inset-top) + 0.75rem)", background: "var(--glass-bg, rgba(10,14,30,0.72))" }}
+        >
+          {pathname !== "/dashboard" && (
+            <button
+              type="button"
+              onClick={() => window.history.back()}
+              aria-label="Back"
+              className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-[var(--input-bg)]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            aria-label="Refresh"
+            className="flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-[var(--input-bg)]"
+            style={{ color: "var(--text-muted)" }}
+          >
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <path d="M21 3v6h-6" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       {/* Mobile backdrop */}
       {mobileOpen && (
         <div

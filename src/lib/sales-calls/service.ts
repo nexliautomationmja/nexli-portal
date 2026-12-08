@@ -233,14 +233,15 @@ export function cleanSection(sectionId: string, raw: unknown): SectionNotes | nu
   if (Array.isArray(n.ink)) {
     for (const s of n.ink.slice(0, 4000) as { c?: unknown; w?: unknown; hl?: unknown; p?: unknown }[]) {
       if (!s || !Array.isArray(s.p) || s.p.length < 3 || s.p.length > 30_000) continue;
-      const p = (s.p as unknown[]).map((v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : 0));
+      // A tenth of a pad unit: whole units made the writing look jagged.
+      const p = (s.p as unknown[]).map((v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 10) / 10 : 0));
       const c = typeof s.c === "string" && /^#[0-9a-f]{3,8}$/i.test(s.c) ? s.c : "#0b1f44";
       const w = typeof s.w === "number" && Number.isFinite(s.w) ? Math.min(60, Math.max(1, s.w)) : 4;
       // Keep every point inside the pad.
       for (let i = 0; i + 2 < p.length; i += 3) {
         p[i] = Math.min(PAD_WIDTH, Math.max(0, p[i]));
         p[i + 1] = Math.min(height, Math.max(0, p[i + 1]));
-        p[i + 2] = Math.min(100, Math.max(0, p[i + 2]));
+        p[i + 2] = Math.min(100, Math.max(0, Math.round(p[i + 2])));
       }
       ink.push({ c, w, ...(s.hl === true ? { hl: true } : {}), p: p.slice(0, p.length - (p.length % 3)) });
     }

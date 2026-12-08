@@ -1,5 +1,6 @@
 import { BODY_FONT, DISPLAY_FONT, DOC, DOC_COVER, inkOnDark } from "@/lib/sales-calls/doc-style";
 import { PAD_WIDTH, type Stroke } from "@/lib/sales-calls/types";
+import { strokePath } from "@/lib/sales-calls/ink-path";
 
 /**
  * The pieces of the Nexli call-notes document, shared by Marcel's page (where
@@ -78,33 +79,11 @@ export function InkView({ ink }: { ink: Stroke[] }) {
     }
   const y0 = Math.max(0, Math.floor(top - 12));
   const h = Math.ceil(bottom + 12) - y0;
-  const line = (s: Stroke) => {
-    const pts: string[] = [];
-    let pressure = 0;
-    for (let i = 0; i + 2 < s.p.length; i += 3) {
-      pts.push(`${s.p[i]},${s.p[i + 1]}`);
-      pressure += s.p[i + 2];
-    }
-    if (pts.length === 1) pts.push(pts[0]);
-    return { points: pts.join(" "), width: s.hl ? s.w : s.w * (0.4 + (pressure / Math.max(1, pts.length) / 100) * 0.8) };
-  };
   return (
     <svg viewBox={`0 ${y0} ${PAD_WIDTH} ${h}`} className="block h-auto w-full" role="img" aria-label="Handwritten notes">
-      {[...strokes.filter((s) => s.hl), ...strokes.filter((s) => !s.hl)].map((s, i) => {
-        const l = line(s);
-        return (
-          <polyline
-            key={i}
-            points={l.points}
-            fill="none"
-            stroke={s.hl ? s.c : inkOnDark(s.c)}
-            strokeWidth={l.width}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            opacity={s.hl ? 0.32 : 1}
-          />
-        );
-      })}
+      {[...strokes.filter((s) => s.hl), ...strokes.filter((s) => !s.hl)].map((s, i) => (
+        <path key={i} d={strokePath(s)} fill={s.hl ? s.c : inkOnDark(s.c)} opacity={s.hl ? 0.32 : 1} />
+      ))}
     </svg>
   );
 }

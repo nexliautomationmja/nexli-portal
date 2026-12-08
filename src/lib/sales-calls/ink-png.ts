@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { PAD_WIDTH, type Stroke } from "@/lib/sales-calls/types";
 import { DOC, inkOnDark } from "@/lib/sales-calls/doc-style";
+import { strokePath } from "@/lib/sales-calls/ink-path";
 
 /**
  * A section's handwriting as PNG pages for Claude to read, as it looks in the
@@ -13,16 +14,7 @@ const GAP = 140;
 const MARGIN = 24;
 
 function strokeSvg(s: Stroke): string {
-  const pts: string[] = [];
-  let pressure = 0;
-  for (let i = 0; i + 2 < s.p.length; i += 3) {
-    pts.push(`${s.p[i]},${s.p[i + 1]}`);
-    pressure += s.p[i + 2];
-  }
-  const n = Math.max(1, pts.length);
-  const width = s.hl ? s.w : s.w * (0.55 + (pressure / n / 100) * 0.6);
-  if (pts.length === 1) pts.push(pts[0]);
-  return `<polyline points="${pts.join(" ")}" fill="none" stroke="${s.hl ? s.c : inkOnDark(s.c)}" stroke-width="${width.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${s.hl ? ' opacity="0.35"' : ""}/>`;
+  return `<path d="${strokePath(s)}" fill="${s.hl ? s.c : inkOnDark(s.c)}"${s.hl ? ' opacity="0.35"' : ""}/>`;
 }
 
 const rangeOf = (s: Stroke) => {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { Eraser, Highlighter, PenLine, Plus, Redo2, Trash2, Undo2 } from "lucide-react";
 import { HIGHLIGHT, INKS, inkOnDark } from "@/lib/sales-calls/doc-style";
+import { outlinePath, strokeOutline, strokePath } from "@/lib/sales-calls/ink-path";
 import { PAD_MAX_HEIGHT, PAD_WIDTH, type Stroke } from "@/lib/sales-calls/types";
 
 /**
@@ -30,29 +31,22 @@ export interface WritingSpaceHandle {
 
 const ERASE_R = 16;
 
-function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, from = 0) {
-  const p = s.p;
-  const color = s.hl ? s.c : inkOnDark(s.c);
-  ctx.strokeStyle = color;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
+/** A finished stroke's shape, made once (strokes never change once written). */
+const shapes = new WeakMap<Stroke, Path2D>();
+function shapeOf(s: Stroke): Path2D {
+  let path = shapes.get(s);
+  if (!path) {
+    path = new Path2D(strokePath(s));
+    shapes.set(s, path);
+  }
+  return path;
+}
+
+/** One stroke, filled in its ink (the highlighter translucent). */
+function fillStroke(ctx: CanvasRenderingContext2D, s: Stroke, path: Path2D = shapeOf(s)) {
+  ctx.fillStyle = s.hl ? s.c : inkOnDark(s.c);
   ctx.globalAlpha = s.hl ? 0.32 : 1;
-  if (p.length < 6) {
-    if (from > 0 || p.length < 3) return;
-    ctx.beginPath();
-    ctx.fillStyle = color;
-    ctx.arc(p[0], p[1], (s.w * (0.4 + (p[2] / 100) * 0.8)) / 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    return;
-  }
-  for (let i = Math.max(3, from); i + 2 < p.length; i += 3) {
-    ctx.lineWidth = s.hl ? s.w : s.w * (0.4 + (p[i + 2] / 100) * 0.8);
-    ctx.beginPath();
-    ctx.moveTo(p[i - 3], p[i - 2]);
-    ctx.lineTo(p[i], p[i + 1]);
-    ctx.stroke();
-  }
+  ctx.fill(path);
   ctx.globalAlpha = 1;
 }
 
@@ -88,6 +82,11 @@ export function WritingSpace({
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  /** The stroke being written, on its own layer (redrawn once a frame). */
+  const liveCanvas = useRef<HTMLCanvasElement>(null);
+  const frame = useRef(0);
+  /** Where the pencil is about to be (the browser's prediction), drawn ahead of the real points. */
+  const predicted = useRef<number[]>([]);
   const [cssWidth, setCssWidth] = useState(0);
   const [strokes, setStrokes] = useState<Stroke[]>(ink);
   const [padH, setPadH] = useState(height);
@@ -125,8 +124,8 @@ export function WritingSpace({
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-    for (const s of strokes) if (s.hl) drawStroke(ctx, s);
-    for (const s of strokes) if (!s.hl) drawStroke(ctx, s);
+    for (const s of strokes) if (s.hl) fillStroke(ctx, s);
+    for (const s of strokes) if (!s.hl) fillStroke(ctx, s);
   }, [strokes, cssWidth, scale]);
 
   useEffect(() => {
@@ -135,12 +134,48 @@ export function WritingSpace({
     const dpr = window.devicePixelRatio || 1;
     const w = Math.round(cssWidth * dpr);
     const h = Math.round(padH * scale * dpr);
-    if (cv.width !== w || cv.height !== h) {
-      cv.width = w;
-      cv.height = h;
+    for (const c of [cv, liveCanvas.current]) {
+      if (c && (c.width !== w || c.height !== h)) {
+        c.width = w;
+        c.height = h;
+      }
     }
     redraw();
   }, [cssWidth, padH, scale, redraw]);
+
+  /** The stroke being written, once a frame, with the predicted points ahead of it. */
+  const drawLive = useCallback(() => {
+    frame.current = 0;
+    const cv = liveCanvas.current;
+    const ctx = cv?.getContext("2d");
+    if (!cv || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const s = live.current;
+    if (!s || !s.p.length || pen.tool === "eraser") return;
+    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+    fillStroke(ctx, s, new Path2D(outlinePath(strokeOutline(s, true, predicted.current))));
+  }, [scale, pen.tool]);
+  const scheduleLive = useCallback(() => {
+    if (!frame.current) frame.current = requestAnimationFrame(drawLive);
+  }, [drawLive]);
+
+  // Safari's own pencil gestures (text selection, the magnifier, Scribble) never get the pencil on this page.
+  useEffect(() => {
+    const el = liveCanvas.current;
+    if (!el) return;
+    const stop = (e: TouchEvent) => {
+      if (Array.from(e.touches).some((t) => (t as Touch & { touchType?: string }).touchType === "stylus")) e.preventDefault();
+    };
+    el.addEventListener("touchstart", stop, { passive: false });
+    el.addEventListener("touchmove", stop, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", stop);
+      el.removeEventListener("touchmove", stop);
+      if (frame.current) cancelAnimationFrame(frame.current);
+    };
+  }, []);
 
   const commit = useCallback(
     (next: Stroke[], nextH = padH) => {
@@ -181,9 +216,10 @@ export function WritingSpace({
   );
 
   const pressureOf = (e: PointerEvent | React.PointerEvent) => (e.pointerType === "pen" ? Math.round(Math.min(1, Math.max(0.05, e.pressure || 0.5)) * 100) : 55);
+  const tenth = (v: number) => Math.round(v * 10) / 10;
   const pointAt = (ev: { clientX: number; clientY: number }, r: DOMRect) => ({
-    x: Math.min(PAD_WIDTH, Math.max(0, Math.round(((ev.clientX - r.left) / r.width) * PAD_WIDTH))),
-    y: Math.min(padH, Math.max(0, Math.round(((ev.clientY - r.top) / r.height) * padH))),
+    x: Math.min(PAD_WIDTH, Math.max(0, tenth(((ev.clientX - r.left) / r.width) * PAD_WIDTH))),
+    y: Math.min(padH, Math.max(0, tenth(((ev.clientY - r.top) / r.height) * padH))),
   });
 
   function erase(x: number, y: number) {
@@ -221,8 +257,8 @@ export function WritingSpace({
       return;
     }
     live.current = pen.tool === "highlighter" ? { c: HIGHLIGHT, w: 26, hl: true, p: [x, y, 50] } : { c: pen.color, w: pen.thick ? 7 : 4, p: [x, y, pressureOf(e)] };
-    const ctx = canvas.current?.getContext("2d");
-    if (ctx) drawStroke(ctx, live.current);
+    predicted.current = [];
+    scheduleLive();
   }
 
   function move(e: React.PointerEvent<HTMLCanvasElement>) {
@@ -248,15 +284,18 @@ export function WritingSpace({
       }
       return;
     }
-    const from = s.p.length;
     for (const ev of events) {
       const { x, y } = pointAt(ev, r);
       const n = s.p.length;
-      if (Math.abs(x - s.p[n - 3]) + Math.abs(y - s.p[n - 2]) < 2) continue;
+      if (Math.abs(x - s.p[n - 3]) + Math.abs(y - s.p[n - 2]) < 0.6) continue;
       s.p.push(x, y, s.hl ? 50 : pressureOf(ev));
     }
-    const ctx = canvas.current?.getContext("2d");
-    if (ctx && s.p.length > from) drawStroke(ctx, s, from);
+    const ahead = typeof e.nativeEvent.getPredictedEvents === "function" ? e.nativeEvent.getPredictedEvents() : [];
+    predicted.current = ahead.slice(0, 3).flatMap((ev) => {
+      const { x, y } = pointAt(ev, r);
+      return [x, y, s.hl ? 50 : pressureOf(ev)];
+    });
+    scheduleLive();
   }
 
   function up(e: React.PointerEvent<HTMLCanvasElement>) {
@@ -266,13 +305,20 @@ export function WritingSpace({
     }
     const s = live.current;
     live.current = null;
+    predicted.current = [];
     penDownAt.current = e.timeStamp;
+    scheduleLive();
     if (!s) return;
     if (pen.tool === "eraser") {
       if (erased.current) onChange(current.current, padH);
       return;
     }
-    if (s.p.length >= 3) commit([...current.current, s]);
+    if (s.p.length < 3) return;
+    // On the page at once (the live layer clears this frame), then kept.
+    const cv = canvas.current;
+    const ctx = cv?.getContext("2d");
+    if (ctx) fillStroke(ctx, s);
+    commit([...current.current, s]);
   }
 
   return (
@@ -282,15 +328,16 @@ export function WritingSpace({
         className="relative rounded-2xl border border-dashed border-white/[0.12]"
         style={{ WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" }}
       >
+        <canvas ref={canvas} className="block w-full" style={{ height: cssWidth ? padH * scale : padH * 0.6 }} aria-hidden="true" />
         <canvas
-          ref={canvas}
+          ref={liveCanvas}
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={up}
           onContextMenu={(e) => e.preventDefault()}
-          className="block w-full"
-          style={{ height: cssWidth ? padH * scale : padH * 0.6, touchAction: "none", cursor: pen.tool === "eraser" ? "cell" : "crosshair" }}
+          className="absolute inset-0 block h-full w-full"
+          style={{ touchAction: "none", cursor: pen.tool === "eraser" ? "cell" : "crosshair" }}
           aria-label="Write your notes here"
         />
       </div>
