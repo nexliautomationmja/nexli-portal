@@ -24,6 +24,7 @@ import {
 } from "@/remotion/types";
 import { cleanBox, windowRect, WINDOW_MAX_H, WINDOW_MIN_H } from "@/remotion/media-box";
 import { CHEST_SPOT, comparisonSizeOf, HEAD_CARD_SIZE, HEAD_SPOT, type ComparisonCard, type CreatorPlan } from "@/remotion/creator/plan";
+import { cardKey, clockOf, MAX_COPIES, retimeComparison, showingsOf, type CardShowing } from "@/remotion/creator/comparison-timing";
 import { EDIT_STYLES, isCreatorStyle, NEW_STYLES, STYLE_LABEL, suggestedStyle, type NewStyle } from "@/lib/creative-studio/edit-styles";
 import {
   canHaveFx,
@@ -309,6 +310,8 @@ export function EditCard({
   const dragging = useRef(false);
   // Sizing a clip's 9:16 window: drag it on the preview, resize from its corner or the slider.
   const [cueDraft, setCueDraft] = useState<{ index: number; box: MediaBox; fit: "fill" | "fit" } | null>(null);
+  // A Comparison edit's card timing being set (Dec 8 2026): each showing's card, when (typed) and for how long.
+  const [cardTiming, setCardTiming] = useState<{ rows: { from: number; at: string; len: string }[] } | null>(null);
   const cueDrag = useRef<{ mode: "move" | "size"; dx: number; dy: number } | null>(null);
   const [showWords, setShowWords] = useState(false);
   const [view, setView] = useState<"auto" | "preview" | "render">("auto");
@@ -610,6 +613,7 @@ export function EditCard({
   const still = (t: number) => setSeek((s) => ({ t, n: (s?.n ?? 0) + 1, still: true }));
 
   function startMoving() {
+    setCardTiming(null);
     setEditing(null);
     setCueDraft(null);
     const first = movable[0];
@@ -657,6 +661,7 @@ export function EditCard({
   function adjustCue(index: number) {
     const c = latest?.props?.media?.cues[index];
     if (!c) return;
+    setCardTiming(null);
     setMoving(null);
     setEditing(null);
     setView("preview");
@@ -739,6 +744,7 @@ export function EditCard({
   }, []);
 
   function openEditor(target: TextTarget, text: string, start: number, end: number) {
+    setCardTiming(null);
     setMoving(null);
     setView("preview");
     const D = latest?.durationS ?? end;
@@ -842,6 +848,55 @@ export function EditCard({
     } else onError(r.error);
   }
 
+  // ---- Comparison card timing: when each card shows, for how long, and showing one again.
+  const comparisonPlan = latest?.props?.creator?.style === "comparison" ? latest.props.creator.comparison : null;
+  function startTiming() {
+    if (!comparisonPlan) return;
+    setMoving(null);
+    setEditing(null);
+    setCueDraft(null);
+    setCaptionDraft(null);
+    setView("preview");
+    const rows = showingsOf(comparisonPlan)
+      .sort((a, b) => a.start - b.start)
+      .map((x) => ({ from: x.from, at: clockOf(x.start), len: (x.end - x.start).toFixed(1) }));
+    setCardTiming({ rows });
+    const first = showingsOf(comparisonPlan)[0];
+    if (first) still(first.start + 0.4);
+  }
+  const showingOf = (row: { from: number; at: string; len: string }): CardShowing => {
+    const start = parseClock(row.at);
+    return { from: row.from, start, end: start + Number(row.len) };
+  };
+  const timingDraft = cardTiming && comparisonPlan && latest?.props ? retimeComparison(comparisonPlan, cardTiming.rows.map(showingOf), latest.props.words, latest.durationS) : null;
+  const timingError = timingDraft && "error" in timingDraft ? timingDraft.error : null;
+  /** A copy of a card at another moment: where the preview is, unless that's taken, then after the last card. */
+  function showAgain(i: number) {
+    const t = cardTiming;
+    if (!t || !comparisonPlan) return;
+    const row = t.rows[i];
+    const len = Number(row.len) || 1.5;
+    const spans = t.rows.map(showingOf).filter((x) => Number.isFinite(x.start));
+    const calendar = comparisonPlan.cards.find((k) => k.kind === "calendar");
+    const limit = calendar ? calendar.start : (latest?.durationS ?? 0);
+    const here = Math.round(playhead.current() * 10) / 10;
+    const free = (at: number) => at + len <= limit && !spans.some((x) => at < x.end && at + len > x.start);
+    const after = Math.round((Math.max(0, ...spans.map((x) => x.end)) + 1) * 10) / 10;
+    const at = free(here) ? here : after;
+    setCardTiming({ rows: [...t.rows, { from: row.from, at: clockOf(at), len: len.toFixed(1) }].sort((x, y) => (parseClock(x.at) || 0) - (parseClock(y.at) || 0)) });
+    still(at + 0.4);
+  }
+  async function saveCardTiming() {
+    if (!cardTiming) return;
+    setBusy({ label: "Saving when the cards show…" });
+    const r = await send(api(`${p.id}/edit/cards`), "POST", { cards: cardTiming.rows.map(showingOf) });
+    setBusy(null);
+    if (r.ok) {
+      setCardTiming(null);
+      onChange(r.data);
+    } else onError(r.error);
+  }
+
   const withLayout =
     props && moving
       ? {
@@ -899,6 +954,7 @@ export function EditCard({
   const lookChanged = captionDraft !== null && JSON.stringify(plainLook(captionDraft)) !== JSON.stringify(plainLook(savedLook ?? {}));
 
   function openLook() {
+    setCardTiming(null);
     setMoving(null);
     setEditing(null);
     setView("preview");
@@ -967,7 +1023,8 @@ export function EditCard({
   const feedView = vertical && frame === "feed" && !moving && !cueDraft;
   const shownOutput = feedView ? feedOutput : latestOutput;
   const showRender = Boolean(shownOutput) && view !== "preview";
-  const framedProps = previewProps && feedView ? { ...previewProps, feed: true } : previewProps;
+  const timedProps = previewProps && timingDraft && "plan" in timingDraft ? { ...previewProps, creator: { style: "comparison" as const, comparison: timingDraft.plan } } : previewProps;
+  const framedProps = timedProps && feedView ? { ...timedProps, feed: true } : timedProps;
   const notes = edits.filter((e) => e.note);
 
   return (
@@ -1522,7 +1579,109 @@ export function EditCard({
                   </div>
                 </div>
               )}
-              <div className={moving ? "hidden" : "space-y-3"}>
+              {cardTiming && comparisonPlan && (
+                // Phones: above the preview, like ✥ Move things.
+                <div className="space-y-3 max-sm:order-first">
+                  <p className="text-sm text-neutral-200">
+                    When each card shows and <b className="text-white">for how long</b>. <b className="text-white">Show it again</b> puts a copy at another moment (up to {MAX_COPIES} copies of a card). Play the preview and tap <b className="text-white">Now</b> to use where it is.
+                  </p>
+                  <div className="space-y-2">
+                    {cardTiming.rows.map((row, i) => {
+                      const card = comparisonPlan.cards[row.from];
+                      if (!card) return null;
+                      const key = cardKey(card);
+                      const showings = cardTiming.rows.filter((x) => comparisonPlan.cards[x.from] && cardKey(comparisonPlan.cards[x.from]) === key).length;
+                      const setRow = (change: Partial<typeof row>) => setCardTiming((t) => (t ? { rows: t.rows.map((x, j) => (j === i ? { ...x, ...change } : x)) } : t));
+                      const start = parseClock(row.at);
+                      return (
+                        <div key={i} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold text-white">
+                              {cardChip(card)}
+                              {showings > 1 && <span className="ml-1.5 font-semibold text-neutral-500">· shows {showings}×</span>}
+                            </span>
+                            {Number.isFinite(start) && (
+                              <button type="button" onClick={() => jump(Math.max(0, start - 0.3))} className="min-h-8 shrink-0 px-1.5 text-[11px] font-semibold text-cyan-300 hover:text-white">
+                                ▶ Watch
+                              </button>
+                            )}
+                          </div>
+                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-400">
+                              Shows at
+                              <input
+                                value={row.at}
+                                onChange={(e) => setRow({ at: e.target.value })}
+                                inputMode="decimal"
+                                className="h-9 w-20 rounded-lg border border-white/10 bg-black/40 px-2 text-base text-white sm:text-sm"
+                                style={NUM_FONT}
+                                aria-label="Shows at (minutes:seconds)"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setRow({ at: clockOf(Math.round(playhead.current() * 10) / 10) })}
+                              className="min-h-9 rounded-full border border-white/10 bg-white/5 px-2.5 text-[11px] font-bold text-neutral-200 hover:text-white"
+                            >
+                              Now
+                            </button>
+                            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-400">
+                              For
+                              <input
+                                type="number"
+                                min={0.5}
+                                max={30}
+                                step={0.1}
+                                value={row.len}
+                                onChange={(e) => setRow({ len: e.target.value })}
+                                className="h-9 w-16 rounded-lg border border-white/10 bg-black/40 px-2 text-base text-white sm:text-sm"
+                                style={NUM_FONT}
+                                aria-label="How long it shows (seconds)"
+                              />
+                              s
+                            </label>
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => showAgain(i)}
+                              disabled={showings >= MAX_COPIES + 1}
+                              className="min-h-9 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3 text-[11px] font-bold text-cyan-100 hover:bg-cyan-500/20 disabled:opacity-40"
+                            >
+                              {showings >= MAX_COPIES + 1 ? `${MAX_COPIES} copies (the most)` : "Show it again"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCardTiming((t) => (t ? { rows: t.rows.filter((_, j) => j !== i) } : t))}
+                              className="min-h-9 px-2 text-[11px] font-semibold text-neutral-500 hover:text-rose-300"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {(() => {
+                    const calendar = comparisonPlan.cards.find((k) => k.kind === "calendar");
+                    return calendar ? <p className="text-[11px] text-neutral-400">The closing button stays from {clockOf(calendar.start)} to the end; cards end before it.</p> : null;
+                  })()}
+                  {timingError && <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">{timingError}</p>}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => void saveCardTiming()} disabled={Boolean(busy) || Boolean(timingError)} className={`${CTA_CLASSES} disabled:opacity-50`}>
+                      Done
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCardTiming(null)}
+                      className="rounded-full border border-white/10 bg-white/5 px-4 py-2.5 text-sm font-semibold text-neutral-300 hover:bg-white/10 hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className={moving || cardTiming ? "hidden" : "space-y-3"}>
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { label: "Style", value: STYLE_LABEL[latest.style] },
@@ -1693,6 +1852,16 @@ export function EditCard({
                       className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-100 hover:bg-cyan-500/20 hover:text-white"
                     >
                       ✥ Move things
+                    </button>
+                  )}
+                  {!rendering && props && comparisonPlan && comparisonPlan.cards.some((k) => k.kind !== "calendar") && (
+                    <button
+                      type="button"
+                      onClick={startTiming}
+                      disabled={Boolean(busy)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-100 hover:bg-cyan-500/20 hover:text-white"
+                    >
+                      🕑 Card timing
                     </button>
                   )}
                   {!rendering && (
