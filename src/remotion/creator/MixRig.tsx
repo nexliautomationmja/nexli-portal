@@ -6,9 +6,9 @@ import { MediaLayer } from "../components/MediaLayer";
 import { ScreenFade, ScreenProvider, ScreenStage } from "../components/ScreenStage";
 import type { MixPlan } from "./plan";
 import { CreatorPlate, type PlateShot } from "./CreatorPlate";
-import { CardsLayer, cinematicSfx, CLOSE, GRADE, TwoTierCaptions } from "./CinematicRig";
+import { Card, cinematicSfx, CLOSE, GRADE, TwoTierCaptions } from "./CinematicRig";
 import { keynoteSfx, Slide } from "./KeynoteRig";
-import { CaptionsByHand, Grain, mediaSfx, shownWords, SfxTrack, useCreatorFrame, type SfxCue } from "./shared";
+import { CaptionsByHand, CardSpace, Grain, mediaSfx, shownWords, SfxTrack, useCreatorFrame, type SfxCue } from "./shared";
 
 /**
  * The new way, "Mix" (Dec 4 2026; Marcel picked it from a draft): Cinematic's
@@ -48,7 +48,11 @@ export const MixRig: React.FC<EditProps> = ({ videoUrl, words, overlays, duratio
         {overlays.captions !== false && (
           <TwoTierCaptions captions={plan.captions} cards={plan.cards} words={words} shown={shown} durationS={durationS} hideDuring={plan.slides} logos={logos} />
         )}
-        <CardsLayer cards={plan.cards} title={overlays.title && !overlays.layout?.title ? { ...overlays.title, scale: overlays.sizes?.title } : null} />
+        <CardSpace>
+          {plan.cards.map((c, i) => (
+            <Card key={i} card={c} />
+          ))}
+        </CardSpace>
         {plan.slides.map((s, i) => (
           <Slide key={i} slide={s} titled={Boolean(overlays.title)} />
         ))}

@@ -252,7 +252,6 @@ cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time, each 1.3–3
 - counter: a figure she says, counting as she says each step. icon, steps = [{at: the word start where she says it, label (≤ 3 words, what the number is), value}], prefix "$" for money or "", badge (≤ 2 words, e.g. "per plan") and badge_at, or "" and -1. Use one counter for a run of related figures (e.g. $800 → $15,000 → $50,000).
 - check: the qualifier as a white pill with a check. label (e.g. "For CPA firms doing"), text (e.g. "${AUDIENCE.written}").
 - calendar: the booking CTA, last thing in the video, on the closing lines (from the line about the call or the video to the end). tap_at = the word start where she mentions the call or booking; button (≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call") and button_at = the word start of "tap"/"below"/"click". At most one. look "calendar" and title "" for a call or booking. look "training" when the call to action is to watch a free training (a webinar, a masterclass, the full training) rather than to book a call: it's a video player instead of the calendar — the cursor presses its play button at tap_at (the word start where she says to watch it), then it turns into the button (e.g. "Watch the training", ≤ 24 characters); title = the training's name as she says it, or a short name for what it teaches (≤ 36 characters, no quotes).
-place: "chest" for every card, unless the user's words ask for cards above her head — then "head" on those cards (e.g. a comparison of a $1M firm and a $10M firm: a card for each, above her head while she talks about it). The calendar is always "chest".
 Leave every other card field empty: "" for text, -1 for times, [] for lists, false for flags, "" for look, and icon "star".`;
 
 const KEYNOTE_RULES = `Style: KEYNOTE — she stays clean, with bright full-screen slides for the numbers and ideas worth seeing.
@@ -370,7 +369,6 @@ const CINEMATIC_SCHEMA = obj({
       button: NSTR,
       button_at: NNUM,
       look: NSTR,
-      place: { type: "string", enum: ["chest", "head"] },
     }),
   },
   ...COMMON_FIELDS,
@@ -433,8 +431,6 @@ interface RawCard {
   button_at: number | null;
   /** Calendar only: "training" = the free-training player (absent in plans from before Dec 8 2026). */
   look?: string | null;
-  /** "head" = above her head (absent in plans from before Dec 8 2026). */
-  place?: string | null;
 }
 interface RawSlide {
   kind: KeynoteSlide["kind"];
@@ -630,9 +626,6 @@ function cleanCards(raw: RawCard[] | null | undefined, c: CreatorContext, said: 
   const cue = [...(c.onscreen ?? []), ...(c.board ?? []).map((b) => ({ ...b, avatar: true as const }))];
   const cards: CinematicCard[] = [];
   for (const k of raw ?? []) {
-    // A card asked for above her head (the calendar stays on her chest); every branch below pushes at most one card.
-    const pushed = cards.length;
-    const head = k.place === "head" && k.kind !== "calendar";
     const start = T(k.start);
     const end = k.kind === "calendar" ? D : T(k.end);
     if (start < 1 || end - start < 1 || overlaps({ start, end }, k.kind === "calendar" ? cue.filter((o) => !o.avatar) : cue)) continue;
@@ -687,7 +680,6 @@ function cleanCards(raw: RawCard[] | null | undefined, c: CreatorContext, said: 
         cards.push({ kind: "calendar", start, end: D, ...calendarMonth(), tapAt: tAt, button: clipWords(k.button, 24) || "Watch the training", buttonAt: bAt, look: "training", title });
       } else cards.push({ kind: "calendar", start, end: D, ...calendarMonth(), tapAt, button: clip(k.button, 22) || "Watch the video", buttonAt });
     }
-    if (head && cards.length > pushed) cards[cards.length - 1].place = "head";
   }
   const calendar = cards.filter((x) => x.kind === "calendar").sort((a, b) => b.start - a.start)[0];
   const list = oneAtATime(
@@ -1015,7 +1007,6 @@ const rawCards = (cards: CinematicCard[]) =>
     button: k.kind === "calendar" ? k.button : "",
     button_at: k.kind === "calendar" ? k.buttonAt : -1,
     look: k.kind === "calendar" ? (k.look ?? "calendar") : "",
-    place: k.place === "head" ? "head" : "chest",
   }));
 
 /** Slides as Claude writes them. */
@@ -1111,29 +1102,7 @@ export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan,
     : returned
       ? { mode: "text", text: returned }
       : { mode: "none" };
-  const result = finish(c.style, raw, c, title);
-  return { ...result, plan: keepHandSpots(result.plan, current) };
-}
-
-/** The cards of a new-way plan (none for Keynote). */
-const cardsOf = (plan: CreatorPlan): CinematicCard[] => (plan.style === "cinematic" ? plan.cinematic.cards : plan.style === "mix" ? plan.mix.cards : []);
-
-/**
- * Spots and sizes set by hand (✥ Move things) carried onto the revised plan:
- * each goes to the new card of the same kind starting within 0.5 s of the
- * old one (Claude's plan doesn't carry them).
- */
-export function keepHandSpots(next: CreatorPlan, before: CreatorPlan): CreatorPlan {
-  const old = cardsOf(before).filter((k) => k.spot || k.size);
-  if (!old.length || next.style === "keynote") return next;
-  const taken = new Set<CinematicCard>();
-  const cards = cardsOf(next).map((k) => {
-    const was = old.find((o) => !taken.has(o) && o.kind === k.kind && Math.abs(o.start - k.start) < 0.5);
-    if (!was) return k;
-    taken.add(was);
-    return { ...k, ...(was.spot ? { spot: was.spot } : {}), ...(was.size ? { size: was.size } : {}) };
-  });
-  return next.style === "cinematic" ? { ...next, cinematic: { ...next.cinematic, cards } } : { ...next, mix: { ...next.mix, cards } };
+  return finish(c.style, raw, c, title);
 }
 
 /** The clean-up alone, without asking Claude (tests, and replaying a stored raw plan): Claude's raw plan → what the rigs draw. */
