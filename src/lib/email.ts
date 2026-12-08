@@ -245,7 +245,9 @@ const NEXLI_LEGAL_FOOTER_ROW = `
  */
 export const emailWrapper = (
   content: string,
-  branding: OwnerBranding = NEXLI_BRANDING
+  branding: OwnerBranding = NEXLI_BRANDING,
+  /** signIn: false leaves off "Sign in to your Client Portal" (mail to someone with no portal login, e.g. a prospect). */
+  opts: { signIn?: boolean } = {}
 ) => {
   const logoUrl = absoluteLogoUrl(branding.logoUrl);
   const logoAlt = escapeHtml(branding.displayName);
@@ -307,12 +309,16 @@ export const emailWrapper = (
               <p class="nxl-fine" style="margin:0;color:${C.fine};font-size:11px;">
                 ${footerLine}
               </p>
-            </td></tr>${branding.isNexli ? NEXLI_LEGAL_FOOTER_ROW : ""}
+            </td></tr>${branding.isNexli ? NEXLI_LEGAL_FOOTER_ROW : ""}${
+              opts.signIn === false
+                ? ""
+                : `
             <tr><td align="center" style="padding-top:12px;">
               <a href="${PORTAL_URL}/portal" class="nxl-link gb-mono" style="color:${signInColor};font-size:11px;text-decoration:none;opacity:0.6;">
                 Sign in to your Client Portal
               </a>
-            </td></tr>
+            </td></tr>`
+            }
           </table>
         </td></tr>
       </table>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ExternalLink, Kanban, MessageSquareText, Pencil, PhoneCall, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, ExternalLink, Kanban, MessageSquareText, NotebookPen, Pencil, PhoneCall, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import {
   Button,
   Chip,
@@ -47,6 +47,8 @@ export interface PipelineViewProps {
   callPrep?: Record<string, CallPrep>;
   onLibrary?: (lead: Lead) => void;
   onLibraryTexts?: () => void;
+  /** Admins: open (or start) this lead's sales call notes. */
+  onCallNotes?: (lead: Lead) => void;
 }
 
 const STAGE_BTN = {
@@ -149,6 +151,17 @@ function LeadCard({ lead, p }: { lead: Lead; p: PipelineViewProps }) {
       })()}
 
       {lead.notes && <p className="line-clamp-3 text-xs leading-relaxed text-neutral-400">{lead.notes}</p>}
+
+      {p.onCallNotes && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => p.onCallNotes?.(lead)}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-3 text-xs font-semibold text-cyan-100 hover:bg-cyan-500/20 hover:text-white disabled:opacity-50"
+        >
+          <NotebookPen className="h-3.5 w-3.5" aria-hidden="true" /> Call notes
+        </button>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <ValueEdit lead={lead} busy={busy} onValue={(cents) => p.onValue(lead, cents)} />

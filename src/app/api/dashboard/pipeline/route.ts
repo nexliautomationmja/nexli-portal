@@ -258,6 +258,8 @@ export async function GET(req: NextRequest) {
     kpis,
     ghlLocationId: owner?.ghlLocationId ?? null,
     ...(callPrep ? { callPrep } : {}),
+    // Sales call notes (admin-only, Dec 8 2026): the cards show "Call notes".
+    ...(session.user.role === "admin" ? { salesCalls: true } : {}),
   });
 }
 

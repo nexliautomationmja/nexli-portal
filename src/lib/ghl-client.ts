@@ -465,7 +465,9 @@ export async function sendMessage(
  * A text to a CONTACT (not a conversation): the library alerts to Marcel's own
  * "Nexli Alerts" contact (Dec 1 2026). GHL's "Send a new message" takes
  * { type, contactId, message, fromNumber? }; without fromNumber GHL picks
- * the location's number. Never call this with a lead's contact id.
+ * the location's number. Also (Dec 8 2026) a prospect's Bottleneck Analysis
+ * link from Sales calls, and only when Marcel taps Send by text. Nothing
+ * automatic may ever text a lead through this.
  */
 export async function sendSmsToContact(contactId: string, message: string, fromNumber?: string | null): Promise<{ conversationId?: string; messageId?: string }> {
   if (!isGhlId(contactId)) throw new Error("Invalid contact id");

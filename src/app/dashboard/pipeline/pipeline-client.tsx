@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Toast, useToast } from "@/components/rainmaker";
 import { PipelineView } from "./pipeline-view";
 import { LibrarySheet, LibraryTextsSheet } from "./library-sheet";
@@ -21,6 +22,7 @@ import {
 
 /** The DRS pipeline: loads it and runs every action; PipelineView draws the board. */
 export function PipelineClient() {
+  const router = useRouter();
   const [data, setData] = useState<PipelineResponse | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -168,6 +170,19 @@ export function PipelineClient() {
     }
   }
 
+  /** Admins: open this lead's sales call notes (started the first time, with their application). */
+  async function openCallNotes(lead: Lead) {
+    setBusyId(lead.id);
+    try {
+      const r = await fetch("/api/dashboard/sales-calls", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId: lead.id }) });
+      const d = (await r.json().catch(() => ({}))) as { call?: { id: string } };
+      if (d.call) router.push(`/dashboard/sales-calls/${d.call.id}`);
+      else setBusyId(null);
+    } catch {
+      setBusyId(null);
+    }
+  }
+
   return (
     <>
       <PipelineView
@@ -178,6 +193,7 @@ export function PipelineClient() {
         callPrep={data?.callPrep}
         onLibrary={setLibraryLead}
         onLibraryTexts={() => setTextsOpen(true)}
+        onCallNotes={data?.salesCalls ? openCallNotes : undefined}
         busyId={busyId}
         tab={tab}
         onTab={setTab}

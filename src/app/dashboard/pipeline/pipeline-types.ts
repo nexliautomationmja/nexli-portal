@@ -36,6 +36,8 @@ export interface PipelineResponse {
   ghlLocationId?: string | null;
   /** Educational-library call prep per lead id (Nexli's own pipeline only). */
   callPrep?: Record<string, CallPrep>;
+  /** Admins: each card opens its sales call notes. */
+  salesCalls?: boolean;
 }
 
 export interface ContactResult {

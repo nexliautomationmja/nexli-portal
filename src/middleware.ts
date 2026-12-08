@@ -88,6 +88,8 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/esign/") ||
     pathname.startsWith("/engage/") ||
     pathname.startsWith("/invoice/") ||
+    // A prospect's Bottleneck Analysis from a sales call (token link, Dec 8 2026).
+    pathname.startsWith("/analysis/") ||
     pathname.startsWith("/tax-organizer/") ||
     pathname.startsWith("/onboarding/") ||
     pathname.startsWith("/survey/") ||
@@ -190,6 +192,7 @@ export const config = {
     "/esign/:path*",
     "/engage/:path*",
     "/invoice/:path*",
+    "/analysis/:path*",
     "/tax-organizer/:path*",
     "/onboarding/:path*",
     "/survey/:path*",

@@ -189,6 +189,8 @@ const fullNav: NavItem[] = fullNavOrder
 const adminNav: NavItem[] = [
   { href: "/dashboard/creative-studio", label: "Creative Studio", icon: MetaLogo, accent: "meta" },
   { href: "/dashboard/youtube-studio", label: "YouTube Studio", icon: YouTubeLogo, accent: "youtube" },
+  // Dec 8 2026: sales call notes (Apple Pencil) → the prospect's Bottleneck Analysis.
+  { href: "/dashboard/sales-calls", label: "Sales Calls", icon: PenLineIcon, accent: "cyan" },
   { href: "/dashboard/ads", label: "Ads Command Center", icon: MetaLogo, accent: "meta", badgeNoun: "to review", badgeOnIcon: true, shimmer: true },
 ];
 
