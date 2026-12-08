@@ -1356,6 +1356,20 @@ export function ensureCreativeStudioTables(): Promise<void> {
           "at" timestamptz
         )
       `);
+      // Dec 8 2026: auto-cuts run on the server (cut-runner.ts): one row per clip being cut (key = clip id) or cut being joined (key = cut id).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "creative_cut_work" (
+          "key" uuid PRIMARY KEY,
+          "project_id" uuid NOT NULL,
+          "cut_id" uuid NOT NULL,
+          "kind" text NOT NULL,
+          "holder" text,
+          "at" timestamptz,
+          "tries" integer NOT NULL DEFAULT 0,
+          "error" text
+        )
+      `);
+      await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_cut_work_cut_idx" ON "creative_cut_work" ("cut_id")`);
       // Dec 7 2026: brand logos in the captions (brand-logos.ts), one per brand per workspace.
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "creative_brand_logos" (

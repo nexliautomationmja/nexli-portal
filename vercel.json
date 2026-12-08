@@ -47,6 +47,10 @@
     {
       "path": "/api/cron/library-alerts",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/cut-worker",
+      "schedule": "* * * * *"
     }
   ]
 }

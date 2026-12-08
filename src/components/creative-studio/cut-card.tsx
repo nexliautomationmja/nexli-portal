@@ -8,7 +8,6 @@ import { api, send, videoFileName } from "@/components/creative-studio/client";
 import { SaveVideoLink } from "@/components/creative-studio/save-video";
 import { AssistantCard, Chip, SP, SvgIcon, UserBubble } from "@/components/creative-studio/canvas";
 import { TrimEditor } from "@/components/creative-studio/trim-editor";
-import { assembleCut, cutPieces, failCut, useCutsInTab } from "@/components/creative-studio/pipeline";
 
 type Cut = ProjectDetail["cuts"][number];
 
@@ -35,10 +34,8 @@ export function CutCard({
   const latest: Cut | undefined = cuts[cuts.length - 1];
   const clips = detail.clips;
   const allDone = clips.length > 0 && clips.every((c) => c.status === "done" && c.videoUrl);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [showWords, setShowWords] = useState(true);
   const [trimId, setTrimId] = useState<string | null>(null);
-  const running = useRef<string | null>(null);
   const started = useRef<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
 
@@ -58,48 +55,27 @@ export function CutCard({
     });
   }, [allDone, latest, clips, takesKey, p.id, onChange, onError]);
 
-  // Drive a cut that's in progress: each clip's piece (2 at a time), then the join.
-  const busyInTab = useCutsInTab();
-  const waited = useRef(false);
-  const [recheck, setRecheck] = useState(0);
+  // The server cuts it (cut-runner.ts), page open or not; here the card only watches. On opening
+  // a running cut, it makes sure workers are on it (resume never starts a new version), then looks every 5 s.
+  const cuttingId = latest?.status === "cutting" ? latest.id : null;
   useEffect(() => {
-    if (!allDone || !latest || latest.status !== "cutting" || running.current === latest.id) return;
-    // Another cut is running in this tab (a training's board cutting another part, or a page left
-    // mid-cut): this one waits its turn, so the server never cuts more than two clips at once…
-    if (busyInTab > 0) {
-      waited.current = true;
-      return;
-    }
-    // …then looks again before cutting (the board may have cut this very part meanwhile).
-    if (waited.current) {
-      waited.current = false;
-      void send(api(p.id), "GET").then((r) => {
-        if (r.ok) onChange(r.data);
-        else setRecheck((n) => n + 1);
-      });
-      return;
-    }
-    const cutId = latest.id;
-    running.current = cutId;
-    void cutPieces(p.id, cutId, clips.map((c) => c.id), (done, total) => setProgress({ done, total })).then(async (failed) => {
-      if (failed) {
-        // Mark it failed, so the card shows why and "Try again" instead of a stalled progress bar.
-        const r = await failCut(p.id, cutId, failed);
-        running.current = null;
-        setProgress(null);
-        if (r.ok) onChange(r.data);
-        else onError(`Auto-cut stopped: ${failed}`);
-        return;
-      }
-      const r = await assembleCut(p.id, cutId);
-      running.current = null;
-      setProgress(null);
-      if (r.ok) onChange(r.data);
-      else onError(r.error);
-    });
-  }, [allDone, latest, clips, p.id, onChange, onError, busyInTab, recheck]);
+    if (!cuttingId) return;
+    let stop = false;
+    const look = (r: Awaited<ReturnType<typeof send>>) => {
+      if (!stop && r.ok) onChange(r.data);
+    };
+    void send(api(`${p.id}/cut/start`), "POST", { resume: true }).then(look);
+    const t = setInterval(() => {
+      if (!document.hidden) void send(api(p.id), "GET").then(look);
+    }, 5000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [cuttingId, p.id, onChange]);
+  const progress = latest?.status === "cutting" ? latest.progress : null;
 
-  const ready =cuts.filter((c) => c.status === "ready" || c.status === "approved");
+  const ready = cuts.filter((c) => c.status === "ready" || c.status === "approved");
   const shown = latest && latest.status !== "cutting" && latest.url ? latest : ready[ready.length - 1];
   const aspect = p.format === "vsl_16x9" ? "16 / 9" : "9 / 16";
 
@@ -126,7 +102,6 @@ export function CutCard({
   }
   async function retry() {
     if (!latest) return;
-    running.current = null;
     const r = await send(api(`${p.id}/cut/start`), "POST", { note: "Retry" });
     if (r.ok) onChange(r.data);
     else onError(r.error);
@@ -170,10 +145,10 @@ export function CutCard({
           <div className="mb-4 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.06] px-4 py-3">
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="font-semibold text-white">
-                {progress && progress.done >= progress.total
+                {progress && progress.total > 0 && progress.done >= progress.total
                   ? "Joining the clips…"
-                  : !progress && busyInTab > 0
-                    ? "Waiting for the cut that's running to finish (one at a time)…"
+                  : progress?.waiting
+                    ? "In line: the cutters are busy with other videos"
                     : `Cutting your clips · ${latest.settings.speed}× · tight pauses`}
               </span>
               {progress && (
@@ -188,7 +163,9 @@ export function CutCard({
                 style={{ width: `${progress ? Math.max(6, (progress.done / Math.max(1, progress.total)) * 100) : 6}%` }}
               />
             </div>
-            {!allDone && <p className="mt-2 text-xs text-neutral-400">Waiting for the re-rendered takes to finish on Kling…</p>}
+            <p className="mt-2 text-xs text-neutral-400">
+              {!allDone ? "Waiting for the re-rendered takes to finish on Kling… " : ""}It keeps cutting on the server if you close this page.
+            </p>
           </div>
         )}
 

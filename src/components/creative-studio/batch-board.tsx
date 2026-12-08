@@ -55,7 +55,7 @@ function stageOf(v: BatchVideo): { label: string; tone: Tone; step: number; need
 const STEPS = ["Frame", "Script", "Review", "Kling", "Cut", "Edit", "Render", "Done"];
 
 /** How many of each automatic step run at once across the batch. */
-const LIMIT = { manus: 3, script: 2, cut: 1, edit: 2, copy: 2, read: 2, score: 2 };
+const LIMIT = { manus: 3, script: 2, cut: 12, edit: 2, copy: 2, read: 2, score: 2 };
 
 type Kind = keyof typeof LIMIT | "poll" | "pick";
 

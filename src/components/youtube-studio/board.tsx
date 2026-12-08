@@ -8,7 +8,7 @@ import { FIT_OFF, chapterEditInstruction, chapterSize, fitNote, minutesOfWords, 
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { SYNE } from "@/components/launch-pad";
 import { api, send } from "@/components/creative-studio/client";
-import { cutsInTab, runCut } from "@/components/creative-studio/pipeline";
+import { runCut } from "@/components/creative-studio/pipeline";
 import { AwsLimitNote } from "@/components/creative-studio/aws-limit-note";
 import { Chip } from "@/components/creative-studio/canvas";
 import { YT_CTA_CLASSES, YT_GHOST, ytApi, ytSend } from "@/components/youtube-studio/ui";
@@ -20,7 +20,7 @@ type Tone = "neutral" | "blue" | "red" | "amber" | "green";
 type Kind = "manus" | "pick" | "poll" | "script" | "cut" | "edit" | "kling" | "fit" | "broll";
 
 /** How many of each automatic step run at once across the video's chapters. */
-const LIMIT = { manus: 1, script: 3, cut: 1, edit: 2, fit: 3, broll: 1 };
+const LIMIT = { manus: 1, script: 3, cut: 12, edit: 2, fit: 3, broll: 1 };
 
 const chapterHref = (videoId: string, id: string) => `/dashboard/youtube-studio/${videoId}/chapters/${id}`;
 
@@ -264,9 +264,8 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
           continue;
         }
         if (v.status === "clips_ready" && !v.finalCut && (!v.cut || v.cut.status === "cutting")) {
-          // The part open on this page is cut by its own cut card, like any VSL page. And one cut at a
-          // time in this tab, whoever runs it: two at once ran the server out of memory (Dec 7 2026).
-          if (p !== currentRef.current && count("cut") < LIMIT.cut && cutsInTab() === 0) run(p, "cut", "Auto-cutting…", () => runCut(p));
+          // The server cuts every part at once (cut-runner.ts, Dec 8 2026); the part open on this page is watched by its own cut card.
+          if (p !== currentRef.current && count("cut") < LIMIT.cut) run(p, "cut", "Auto-cutting…", () => runCut(p));
           continue;
         }
         // Stock B-roll (when it's on): planned on the approved cut, then each shot cut, before the edit lays out around it.

@@ -72,12 +72,17 @@ export function liveRenders(live: Date) {
  * ahead as it used to.
  */
 export async function withStartGate<T>(fn: () => Promise<T>): Promise<T | null> {
+  return withGate(1, fn);
+}
+
+/** Gate ids: 1 = render starts, 2 = auto-cut work claims (cut-runner.ts). */
+export async function withGate<T>(id: 1 | 2, fn: () => Promise<T>): Promise<T | null> {
   const holder = crypto.randomUUID();
   let held: unknown[];
   try {
     held = rowsOf(
       await db.execute(sql`
-        INSERT INTO "creative_render_gate" ("id", "holder", "at") VALUES (1, ${holder}, now())
+        INSERT INTO "creative_render_gate" ("id", "holder", "at") VALUES (${id}, ${holder}, now())
         ON CONFLICT ("id") DO UPDATE SET "holder" = EXCLUDED."holder", "at" = EXCLUDED."at"
         WHERE "creative_render_gate"."holder" IS NULL OR "creative_render_gate"."at" < now() - interval '30 seconds'
         RETURNING "id"
@@ -92,7 +97,7 @@ export async function withStartGate<T>(fn: () => Promise<T>): Promise<T | null> 
     return await fn();
   } finally {
     await db
-      .execute(sql`UPDATE "creative_render_gate" SET "holder" = NULL WHERE "id" = 1 AND "holder" = ${holder}`)
+      .execute(sql`UPDATE "creative_render_gate" SET "holder" = NULL WHERE "id" = ${id} AND "holder" = ${holder}`)
       .catch(() => {});
   }
 }

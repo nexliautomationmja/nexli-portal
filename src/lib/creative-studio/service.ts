@@ -27,6 +27,7 @@ import { isNexliVsl, VSL_AUDIENCE_LINE, vslAudienceOf } from "@/lib/creative-stu
 import { scoreEligible, scoreIsCurrent, scriptKey } from "@/lib/creative-studio/script-score-shared";
 import { ownCutOf, ownCutView, sourceLengthOf, type OwnCutView } from "@/lib/creative-studio/own-cut";
 import { screenView } from "@/lib/creative-studio/screen-meta";
+import { cutProgress } from "@/lib/creative-studio/cut-plans";
 import type { TranscriptWord } from "@/lib/creative-studio/tables";
 export { scoreEligible };
 
@@ -231,6 +232,9 @@ export async function projectDetail(project: Project) {
     studioById(project.ownerId, project.studioId),
     db.select().from(creativeFeedRenders).where(eq(creativeFeedRenders.projectId, project.id)),
   ]);
+  // A cut the server is working on (cut-runner.ts): how far it is, for the card.
+  const runningCut = [...cuts].reverse().find((c) => c.status === "cutting") ?? null;
+  const runningProgress = runningCut ? await cutProgress(project, runningCut, clips).catch(() => null) : null;
   const cutAssetIds = cuts.map((c) => c.assetId).filter((v): v is string => Boolean(v));
   const cutAssets = cutAssetIds.length ? await db.select().from(creativeAssets).where(inArray(creativeAssets.id, cutAssetIds)) : [];
   const cutPath = new Map(cutAssets.map((a) => [a.id, a.storagePath]));
@@ -430,6 +434,8 @@ export async function projectDetail(project: Project) {
         sections: pl.sections ?? [],
       })),
       url: c.assetId ? url(cutPath.get(c.assetId) ?? null) : null,
+      /** While the server cuts it: clips cut so far, being cut, or waiting for a free cutter. */
+      progress: c.id === runningCut?.id ? runningProgress : null,
       createdAt: c.createdAt.toISOString(),
     })),
     edits: edits.map((e) => ({

@@ -2,22 +2,11 @@ import { promises as fs } from "fs";
 import path from "path";
 import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import {
-  creativeAssets,
-  creativeClips,
-  creativeCuts,
-  creativeProjects,
-  type CutClipPlan,
-  type CutOverride,
-  type CutSettings,
-  type ManualTrim,
-  type TimeCut,
-} from "@/lib/creative-studio/tables";
-import { buildClipPlan, probeDuration, tempDir } from "@/lib/creative-studio/autocut";
+import { creativeAssets, creativeClips, creativeCuts, type CutOverride } from "@/lib/creative-studio/tables";
+import { probeDuration, tempDir } from "@/lib/creative-studio/autocut";
 import { transcribeClip } from "@/lib/creative-studio/transcribe";
 import { readStorage } from "@/lib/creative-studio/frames";
 
-type Project = typeof creativeProjects.$inferSelect;
 type Clip = typeof creativeClips.$inferSelect;
 type Cut = typeof creativeCuts.$inferSelect;
 
@@ -43,13 +32,6 @@ export async function loadCut(projectId: string, cutId: string): Promise<Cut | n
 
 export function overridesFor(cut: Cut | null, clipId: string): CutOverride[] {
   return cut?.plan.find((p) => p.clipId === clipId)?.overrides ?? [];
-}
-
-/** A clip's fixes in this cut (overrides + manual trim) — only if they were made on its current take. */
-export function entryFor(cut: Cut | null, clip: Clip): { overrides: CutOverride[]; manual: ManualTrim | null; sections: TimeCut[] } {
-  const e = cut?.plan.find((p) => p.clipId === clip.id);
-  if (!e || e.version !== clip.version) return { overrides: [], manual: null, sections: [] };
-  return { overrides: e.overrides ?? [], manual: e.manual ?? null, sections: e.sections ?? [] };
 }
 
 /** Download a clip's rendered video to a temp file. */
@@ -82,28 +64,6 @@ export async function ensureTranscript(clip: Clip, videoFile: string): Promise<C
     .where(eq(creativeClips.id, clip.id))
     .returning();
   return updated;
-}
-
-export function planFor(
-  project: Project,
-  clip: Clip,
-  settings: CutSettings,
-  overrides: CutOverride[],
-  manual: ManualTrim | null = null,
-  sections: TimeCut[] = []
-): CutClipPlan {
-  const t = clip.transcript && clip.transcript.version === clip.version ? clip.transcript : null;
-  return buildClipPlan({
-    clipId: clip.id,
-    version: clip.version,
-    transcript: t,
-    sourceS: t?.durationS || clip.durationS,
-    settings,
-    overrides,
-    format: project.format,
-    manual,
-    sections,
-  });
 }
 
 const pieceRows = (projectId: string, hash: string) =>
@@ -158,3 +118,4 @@ export async function releasePiece(claimId: string) {
 }
 
 export { tempDir };
+export { entryFor, planFor } from "@/lib/creative-studio/cut-plans";

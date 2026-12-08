@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/db";
-import { creativeCuts } from "@/lib/creative-studio/tables";
 import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio/access";
 import { projectDetail } from "@/lib/creative-studio/service";
+import { failCut } from "@/lib/creative-studio/cut-runner";
 
 type Ctx = { params: Promise<{ projectId: string }> };
 
@@ -19,9 +17,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!project) return notFound();
   const body = (await req.json().catch(() => null)) as { cutId?: string; error?: string } | null;
   if (!body?.cutId || !/^[0-9a-f-]{36}$/i.test(body.cutId)) return NextResponse.json({ error: "Cut not found" }, { status: 404 });
-  await db
-    .update(creativeCuts)
-    .set({ status: "failed", error: (body.error || "The cut didn't finish.").slice(0, 500) })
-    .where(and(eq(creativeCuts.id, body.cutId), eq(creativeCuts.projectId, project.id), eq(creativeCuts.status, "cutting")));
+  await failCut(project.id, body.cutId, body.error || "The cut didn't finish.");
   return NextResponse.json(await projectDetail(project));
 }

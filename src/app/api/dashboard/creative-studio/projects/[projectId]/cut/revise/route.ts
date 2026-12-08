@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { kickCutWorkers } from "@/lib/creative-studio/cut-runner";
 import { db } from "@/db";
 import { creativeCuts, type CutOverride } from "@/lib/creative-studio/tables";
 import { loadProject, notFound, requireStudioAdmin } from "@/lib/creative-studio/access";
@@ -88,5 +89,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       note,
     })
     .returning({ id: creativeCuts.id });
+  // The server's workers cut it (cut-runner.ts), page open or not.
+  after(() => kickCutWorkers().catch((err) => console.warn("[creative-studio] sending cut workers failed:", err instanceof Error ? err.message : err)));
   return NextResponse.json({ ...(await projectDetail(project)), cutId: cut.id, summary: rev.summary, rerender });
 }

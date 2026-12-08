@@ -25,6 +25,8 @@ const nextConfig: NextConfig = {
     "/api/dashboard/youtube-studio/**": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     // Background Kling checks and render saves (reads a finished render's specs).
     "/api/cron/creative-studio": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
+    // Auto-cuts on the server (cut-runner.ts): each worker cuts clips and joins them.
+    "/api/cron/cut-worker": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
   },
 };
 
