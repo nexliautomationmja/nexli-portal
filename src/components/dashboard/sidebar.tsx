@@ -31,6 +31,7 @@ import {
 import { NotificationBell } from "@/components/dashboard/notification-bell";
 import { MetaLogo } from "@/components/creative-studio/meta";
 import { YouTubeLogo } from "@/components/youtube-studio/youtube-logo";
+import { NexliMark } from "@/components/sales-calls/nexli-mark";
 import { ShimmerPill } from "@/components/ui/shimmer-pill";
 import type { Tier } from "@/lib/tier-access";
 
@@ -187,10 +188,10 @@ const fullNav: NavItem[] = fullNavOrder
 
 /** Admin-only tools (Marcel and team members), shown right after Engagements. */
 const adminNav: NavItem[] = [
+  // Dec 8 2026: sales call notes (Apple Pencil) → the prospect's Bottleneck Analysis; right under Engagements, with Nexli's mark.
+  { href: "/dashboard/sales-calls", label: "Sales Calls", icon: NexliMark, accent: "cyan" },
   { href: "/dashboard/creative-studio", label: "Creative Studio", icon: MetaLogo, accent: "meta" },
   { href: "/dashboard/youtube-studio", label: "YouTube Studio", icon: YouTubeLogo, accent: "youtube" },
-  // Dec 8 2026: sales call notes (Apple Pencil) → the prospect's Bottleneck Analysis.
-  { href: "/dashboard/sales-calls", label: "Sales Calls", icon: PenLineIcon, accent: "cyan" },
   { href: "/dashboard/ads", label: "Ads Command Center", icon: MetaLogo, accent: "meta", badgeNoun: "to review", badgeOnIcon: true, shimmer: true },
 ];
 
