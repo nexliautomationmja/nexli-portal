@@ -1,6 +1,7 @@
 import { EMAIL_COLORS as C, emailButton, emailWrapper, escapeHtml, sendEmail } from "@/lib/email";
 import { sendSmsToContact } from "@/lib/ghl-client";
 import type { Analysis } from "@/lib/sales-calls/types";
+import { STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 
 /**
  * Sending a prospect their call notes (Dec 8 2026): an email in the portal's
@@ -31,15 +32,24 @@ export function notesEmail(name: string, firm: string | null, url: string): { su
   return { subject: `Your call notes${firm ? ` · ${firm}` : ""}`, html };
 }
 
+const STATUS_COLOR: Record<AreaStatus, string> = { "in-place": "#34D399", "needs-work": "#F59E0B", missing: "#F43F5E", "not-discussed": "#94A3B8" };
+
+/** With their Bottleneck Analysis: the scorecard, THE bottleneck and the plan in the email, the full document a tap away. */
 export function analysisEmail(a: Analysis, name: string, url: string): { subject: string; html: string } {
-  const bottlenecks = a.bottlenecks.length
+  const areas = a.areas ?? [];
+  const scorecard = areas.length
     ? box(
-        label("Your biggest bottlenecks") +
-          a.bottlenecks
-            .map((b, i) => `<p style="margin:0 0 10px;color:${C.body};font-size:13px;line-height:1.6;"><strong style="color:${C.ink};">${i + 1}. ${escapeHtml(b.title)}</strong>${b.why ? `<br/>${lines(b.why)}` : ""}</p>`)
+        label("Where your firm stands") +
+          areas
+            .map(
+              (x) =>
+                `<p style="margin:0 0 8px;color:${C.body};font-size:13px;line-height:1.5;"><strong style="color:${C.ink};">${escapeHtml(x.name)}</strong> &middot; <span style="color:${STATUS_COLOR[x.status]};font-weight:700;">${STATUS_LABEL[x.status]}</span></p>`
+            )
             .join("")
       )
     : "";
+  const [top] = a.bottlenecks;
+  const bottleneck = top ? box(label("Your #1 bottleneck") + `<p style="margin:0;color:${C.body};font-size:13px;line-height:1.6;"><strong style="color:${C.ink};">${escapeHtml(top.title)}</strong>${top.why ? `<br/>${lines(top.why)}` : ""}</p>`) : "";
   const plan = a.plan.length
     ? box(
         label("Your plan of action") +
@@ -49,14 +59,17 @@ export function analysisEmail(a: Analysis, name: string, url: string): { subject
       )
     : "";
   const goal = a.goal.trim() ? box(label("Where you want to be") + p(lines(a.goal), "margin:0;")) : "";
-  const html = emailWrapper(`
+  const html = emailWrapper(
+    `
     <h1 style="margin:0 0 10px;color:${C.ink};font-size:22px;font-weight:800;">${escapeHtml(a.headline)}</h1>
     ${p(`Hi ${escapeHtml(firstName(name))},`)}
     ${a.intro.trim() ? p(lines(a.intro)) : ""}
     ${goal}
-    ${bottlenecks}
+    ${scorecard}
+    ${bottleneck}
     ${plan}
-    <div style="text-align:center;margin:26px 0;">${emailButton(url, "Open your notes and plan of action")}</div>
+    <div style="text-align:center;margin:26px 0 12px;">${emailButton(url, "Open your Bottleneck Analysis")}</div>
+    <p style="margin:0 0 22px;text-align:center;font-size:13px;"><a href="${url}/notes" class="nxl-link" style="color:${C.link};text-decoration:underline;">Your call notes, as I wrote them</a></p>
     ${a.closing.trim() ? p(lines(a.closing)) : ""}
     ${p(`Marcel<br/><span style="color:${C.fine};font-size:12px;">Nexli</span>`, "margin-top:18px;")}
   `,

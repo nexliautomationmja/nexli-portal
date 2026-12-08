@@ -3,29 +3,36 @@ import { askClaude } from "@/lib/creative-studio/script";
 import { AUDIENCE } from "@/lib/creative-studio/offer-facts";
 import { inkPages } from "@/lib/sales-calls/ink-png";
 import { SECTIONS } from "@/lib/sales-calls/template";
-import type { Analysis, ApplicationInfo, SectionNotes } from "@/lib/sales-calls/types";
+import type { Analysis, AnalysisArea, ApplicationInfo, SectionNotes } from "@/lib/sales-calls/types";
+import { isStatus, METHOD } from "@/lib/sales-calls/methodology";
 
 /**
  * The prospect's Bottleneck Analysis from Marcel's call notes (Dec 8 2026):
  * Claude reads his handwriting (and anything typed) section by section, with
  * what they put in their application, and writes the analysis to the
- * prospect: what we heard, the bottlenecks, where they want to be, and a plan
- * of action. Marcel edits it before anything is sent.
+ * prospect, scored against Nexli's method (methodology.ts): each area's status,
+ * what we heard, what it's costing them and the fix; the biggest bottlenecks;
+ * where they want to be; and a plan of action. Marcel edits it before anything
+ * is sent.
  */
 
-const SYSTEM = `You write a Bottleneck Analysis for Nexli, an agency that builds client-acquisition systems for CPA firms (${AUDIENCE.written}): website, funnel, automations, education, ads.
+const methodText = METHOD.map((m, i) => `${i + 1}. ${m.name} (id "${m.id}"; from the notes under: ${m.from.map((id) => SECTIONS.find((x) => x.id === id)?.title ?? id).join(", ")}). What good looks like: ${m.good}`).join("\n");
 
-Marcel (Nexli's founder) just ran a discovery call with a CPA firm owner and took notes on his iPad, mostly handwritten, under his question template. Read every note (the handwriting images and any typed text) and write the analysis TO THE PROSPECT ("you", "your firm"), so they leave the call with notes worth keeping and a clear plan, whether or not they ever work with Nexli.
+const SYSTEM = `You write a Bottleneck Analysis for Nexli, an agency that builds client-acquisition systems for CPA firms (${AUDIENCE.written}): the website, the funnel, ads, education, automations and the sales process behind them.
+
+Marcel (Nexli's founder) just ran a discovery call with a CPA firm owner and took notes on his iPad, mostly handwritten, under his question template. Read every note (the handwriting images and any typed text), then analyze the firm the way Nexli does: area by area, against what good looks like, with the real question underneath: is this firm doing the things that actually bring in and close planning clients? Write it TO THE PROSPECT ("you", "your firm"). It's theirs to keep whether or not they ever work with Nexli.
+
+Nexli's method, the five areas and the standard for each:
+${methodText}
 
 Rules:
-- Only what's in the notes and their application. Never invent numbers, results, clients, quotes or facts. If a figure isn't in the notes, don't state one.
-- Handwriting is shorthand: read it generously but never guess beyond it. Put exactly what you read, section by section, in "read" (plain text; "[unclear]" for a word you can't make out). "read" is for Marcel only.
-- No pricing, investment, offers, packages, guarantees or pressure. No "we" promises about results. It is their analysis, not a pitch.
-- Warm, direct, specific, like a sharp advisor's written follow-up. Short paragraphs. Write CPA, never C-P-A.
-- findings: one per area discussed (how they get business, revenue and growth, capacity, services and focus, as covered), each a short title and 2–4 sentences of what we heard.
-- bottlenecks: the 2–4 biggest things holding the firm back, each with why it matters for them.
+- areas: exactly these five, in this order, with these ids and names. status: "in-place" when the notes show they do it well, "needs-work" when they do part of it or do it badly, "missing" when they don't do it at all, "not-discussed" when the notes don't cover it (then heard, impact and fix are ""). heard: what we heard, in 1–3 sentences, specific to them. impact: what it's costing them, in 1–2 sentences, in their terms (time, revenue, the clients they attract, the goal). fix: what good looks like for their firm, in 1–3 sentences, concrete.
+- bottlenecks: the 1–3 biggest constraints across the areas, biggest first, each a short title and why it's the one holding them back. The first is THE bottleneck.
 - goal: their 6-month to 1-year picture in their own terms (one or two sentences); "" if the notes don't say.
-- plan: 3–6 concrete steps in order, each a short imperative step and one or two sentences of detail. Steps they can act on; where Nexli's kind of system is the fix, describe the fix, not Nexli.
+- plan: 3–6 concrete steps in order, each a short imperative step and one or two sentences of detail, starting with the biggest bottleneck. Describe the fix, not Nexli.
+- Only what's in the notes and their application. Never invent numbers, results, clients, quotes or facts. If a figure isn't in the notes, don't state one. Handwriting is shorthand: read it generously but never guess beyond it. Put exactly what you read, section by section, in "read" (plain text; "[unclear]" for a word you can't make out). "read" is for Marcel only.
+- No pricing, investment, offers, packages, guarantees or pressure; no promises about results. It's their analysis, not a pitch.
+- Warm, direct and specific, like a sharp advisor's written follow-up. Write CPA, never C-P-A.
 - headline: "Bottleneck Analysis" plus the firm's name if known. intro: 2–3 sentences thanking them for the call and saying what this is. closing: 2–3 sentences on next steps, no pressure.`;
 
 const STR = { type: "string" } as const;
@@ -33,7 +40,16 @@ const obj = (props: Record<string, unknown>) => ({ type: "object", additionalPro
 const SCHEMA = obj({
   headline: STR,
   intro: STR,
-  findings: { type: "array", items: obj({ title: STR, summary: STR }) },
+  areas: {
+    type: "array",
+    items: obj({
+      id: { type: "string", enum: METHOD.map((m) => m.id) },
+      status: { type: "string", enum: ["in-place", "needs-work", "missing", "not-discussed"] },
+      heard: STR,
+      impact: STR,
+      fix: STR,
+    }),
+  },
   bottlenecks: { type: "array", items: obj({ title: STR, why: STR }) },
   goal: STR,
   plan: { type: "array", items: obj({ step: STR, detail: STR }) },
@@ -97,13 +113,19 @@ export async function draftAnalysis(input: {
     refusal: "Claude couldn't write this analysis. Try again, or adjust the notes.",
     tooLong: "The analysis came back cut off. Try again.",
     unreadable: "Claude's answer couldn't be read. Try again.",
-  })) as Omit<Analysis, "draftedAt">;
+  })) as Omit<Analysis, "draftedAt" | "areas"> & { areas?: { id: string; status: string; heard: string; impact: string; fix: string }[] };
   const clip = (s: unknown, n: number) => (typeof s === "string" ? s.trim().slice(0, n) : "");
+  const areas: AnalysisArea[] = METHOD.map((m) => {
+    const got = (raw.areas ?? []).find((x) => x.id === m.id);
+    const status = got && isStatus(got.status) ? got.status : "not-discussed";
+    const empty = status === "not-discussed";
+    return { id: m.id, name: m.name, status, heard: empty ? "" : clip(got?.heard, 1200), impact: empty ? "" : clip(got?.impact, 1000), fix: empty ? "" : clip(got?.fix, 1200) };
+  });
   return {
     headline: clip(raw.headline, 120) || `Bottleneck Analysis${input.firm ? ` · ${input.firm}` : ""}`,
     intro: clip(raw.intro, 1200),
-    findings: (raw.findings ?? []).slice(0, 8).map((f) => ({ title: clip(f.title, 80), summary: clip(f.summary, 1500) })).filter((f) => f.title || f.summary),
-    bottlenecks: (raw.bottlenecks ?? []).slice(0, 6).map((b) => ({ title: clip(b.title, 100), why: clip(b.why, 1200) })).filter((b) => b.title),
+    areas,
+    bottlenecks: (raw.bottlenecks ?? []).slice(0, 3).map((b) => ({ title: clip(b.title, 100), why: clip(b.why, 1200) })).filter((b) => b.title),
     goal: clip(raw.goal, 800),
     plan: (raw.plan ?? []).slice(0, 8).map((p) => ({ step: clip(p.step, 120), detail: clip(p.detail, 1200) })).filter((p) => p.step),
     closing: clip(raw.closing, 1200),
@@ -119,7 +141,17 @@ export function cleanAnalysis(raw: unknown, before: Analysis): Analysis {
   return {
     headline: clip(a.headline, 160),
     intro: clip(a.intro, 3000),
-    findings: (Array.isArray(a.findings) ? a.findings : []).slice(0, 12).map((f) => ({ title: clip(f?.title, 120), summary: clip(f?.summary, 3000) })),
+    areas: METHOD.map((m) => {
+      const got = (Array.isArray(a.areas) ? a.areas : []).find((x) => x?.id === m.id) ?? before.areas?.find((x) => x.id === m.id);
+      return {
+        id: m.id,
+        name: m.name,
+        status: got && isStatus(got.status) ? got.status : "not-discussed",
+        heard: clip(got?.heard, 3000),
+        impact: clip(got?.impact, 3000),
+        fix: clip(got?.fix, 3000),
+      };
+    }),
     bottlenecks: (Array.isArray(a.bottlenecks) ? a.bottlenecks : []).slice(0, 10).map((b) => ({ title: clip(b?.title, 160), why: clip(b?.why, 3000) })),
     goal: clip(a.goal, 2000),
     plan: (Array.isArray(a.plan) ? a.plan : []).slice(0, 12).map((p) => ({ step: clip(p?.step, 160), detail: clip(p?.detail, 3000) })),

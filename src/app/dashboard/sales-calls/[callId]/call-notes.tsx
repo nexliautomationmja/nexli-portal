@@ -8,7 +8,8 @@ import { DEFAULT_PEN, PenBar, WritingSpace, type PenSettings, type WritingSpaceH
 import { DocCover, DocFooter, DocQuestions, DocSectionHead } from "@/components/sales-calls/doc";
 import { BODY_FONT, DOC } from "@/lib/sales-calls/doc-style";
 import { CLOSE, OPENING, SECTIONS, type CallSection } from "@/lib/sales-calls/template";
-import { emptyNotes, type Analysis, type SalesCallView, type SectionNotes, type Stroke } from "@/lib/sales-calls/types";
+import { emptyNotes, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke } from "@/lib/sales-calls/types";
+import { STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 
 /**
  * One sales call's notes (Dec 8 2026), as a Nexli-branded document: Marcel's
@@ -418,7 +419,7 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
     setError(r.error);
     return false;
   }
-  async function send(via: "email" | "sms" | "link") {
+  async function send(via: "email" | "sms" | "link" | "notes") {
     const what = view.analysis ? "their notes and Bottleneck Analysis" : "their call notes";
     if (via === "email" && !window.confirm(`Email ${what} to ${email}?`)) return;
     if (via === "sms" && !window.confirm(`Text ${view.name} the link to ${what}${view.phone ? ` (${view.phone})` : ""}?`)) return;
@@ -426,18 +427,19 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
     if (!(await saveEdits())) return;
     setBusy(via);
     setError(null);
-    const r = await call<{ call: SalesCallView }>(api(view.id, "/send"), "POST", { via, ...(via === "email" ? { to: email } : {}) });
+    const r = await call<{ call: SalesCallView }>(api(view.id, "/send"), "POST", { via: via === "notes" ? "link" : via, ...(via === "email" ? { to: email } : {}) });
     setBusy(null);
     if (!r.ok) return setError(r.error);
     onChange(r.data.call);
-    if (via === "link" && r.data.call.shareUrl) window.open(r.data.call.shareUrl, "_blank", "noopener");
+    if ((via === "link" || via === "notes") && r.data.call.shareUrl) window.open(via === "notes" ? `${r.data.call.shareUrl}/notes` : r.data.call.shareUrl, "_blank", "noopener");
     else setSentNote(via === "email" ? `Emailed to ${email}.` : "Texted.");
   }
 
   const set = (patch: Partial<Analysis>) => setDraft((d) => (d ? { ...d, ...patch } : d));
-  const list = <K extends "findings" | "bottlenecks" | "plan">(k: K, i: number, patch: Partial<Analysis[K][number]>) =>
+  const setArea = (id: string, patch: Partial<AnalysisArea>) => setDraft((d) => (d ? { ...d, areas: (d.areas ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)) } : d));
+  const list = <K extends "bottlenecks" | "plan">(k: K, i: number, patch: Partial<Analysis[K][number]>) =>
     setDraft((d) => (d ? { ...d, [k]: d[k].map((x, j) => (j === i ? { ...x, ...patch } : x)) } : d));
-  const remove = (k: "findings" | "bottlenecks" | "plan", i: number) => setDraft((d) => (d ? { ...d, [k]: d[k].filter((_, j) => j !== i) } : d));
+  const remove = (k: "bottlenecks" | "plan", i: number) => setDraft((d) => (d ? { ...d, [k]: d[k].filter((_, j) => j !== i) } : d));
   const area = (value: string, onValue: (v: string) => void, label: string, rows = 3) => (
     <textarea value={value} onChange={(e) => onValue(e.target.value)} rows={rows} aria-label={label} className={`${FIELD} resize-y`} />
   );
@@ -453,11 +455,19 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
       <Surface elevated className="p-4 sm:p-6">
         <h2 className="text-xl font-bold text-white">Send {first} the document</h2>
         <p className="mt-1 text-sm text-neutral-400">
-          They get it as a link: your handwritten notes on the Nexli document{view.analysis ? ", with their Bottleneck Analysis on top" : ""}. Your coaching notes, the tie-down and the offer line aren&apos;t in it.
+          {view.analysis
+            ? "They get two Nexli documents: their Bottleneck Analysis, and your handwritten call notes a tap away."
+            : "They get your handwritten call notes as a Nexli document. Write their Bottleneck Analysis below to send that too."}{" "}
+          Your coaching notes, the tie-down and the offer line are never in them.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Button variant="ghost" onClick={() => void send("link")} busy={busy === "link"}>
-            <ExternalLink className="h-4 w-4" /> Preview their copy
+          {view.analysis && (
+            <Button variant="ghost" onClick={() => void send("link")} busy={busy === "link"}>
+              <ExternalLink className="h-4 w-4" /> Preview the analysis
+            </Button>
+          )}
+          <Button variant="ghost" onClick={() => void send("notes")} busy={busy === "notes"}>
+            <ExternalLink className="h-4 w-4" /> Preview the call notes
           </Button>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -491,9 +501,9 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
       <Surface className="p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-white">Their Bottleneck Analysis (optional)</h2>
+            <h2 className="text-lg font-bold text-white">Their Bottleneck Analysis</h2>
             <p className="mt-1 text-sm text-neutral-400">
-              For the email: Claude reads your notes (handwriting too) and writes their analysis and plan of action, on top of the document. Edit it before sending.
+              Its own Nexli document. Claude breaks down your handwritten notes the Nexli way: the five areas (acquisition, revenue and growth, capacity, offer and focus, sales process), each scored with what we heard, what it&apos;s costing them and what good looks like, then their #1 bottleneck and a plan of action. Edit anything before sending.
             </p>
           </div>
           <div className="flex gap-2">
@@ -526,8 +536,38 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
               <span className="text-xs font-semibold text-neutral-400">Where they want to be</span>
               {area(draft.goal, (v) => set({ goal: v }), "Where they want to be", 2)}
             </label>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-neutral-400">The five areas</p>
+              {(draft.areas ?? []).map((x) => (
+                <div key={x.id} className="space-y-1.5 rounded-xl border border-white/10 bg-white/[0.02] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-white">{x.name}</span>
+                    <select value={x.status} onChange={(e) => setArea(x.id, { status: e.target.value as AreaStatus })} aria-label={`${x.name} status`} className={`${FIELD} w-auto`}>
+                      {(Object.keys(STATUS_LABEL) as AreaStatus[]).map((k) => (
+                        <option key={k} value={k}>
+                          {STATUS_LABEL[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {x.status !== "not-discussed" &&
+                    (
+                      [
+                        ["heard", "What we heard"],
+                        ["impact", "What it's costing them"],
+                        ["fix", "What good looks like"],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <label key={k} className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-neutral-500">{label}</span>
+                        <textarea value={x[k]} onChange={(e) => setArea(x.id, { [k]: e.target.value })} rows={2} className={`${FIELD} resize-y`} />
+                      </label>
+                    ))}
+                </div>
+              ))}
+            </div>
             <EditList
-              title="Their biggest bottlenecks"
+              title="Their biggest bottlenecks (the first is #1)"
               items={draft.bottlenecks.map((b) => [b.title, b.why])}
               onTitle={(i, v) => list("bottlenecks", i, { title: v })}
               onBody={(i, v) => list("bottlenecks", i, { why: v })}

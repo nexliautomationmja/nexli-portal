@@ -6,6 +6,7 @@ import Link from "next/link";
 import { FileText, Search } from "lucide-react";
 import { Button, Chip, EmptyState, FIELD, Notice, PageColumn, PageHero, RainmakerCanvas, Skeleton, Surface } from "@/components/rainmaker";
 import type { SalesCallSummary } from "@/lib/sales-calls/types";
+import { SECTIONS } from "@/lib/sales-calls/template";
 import type { Lead, PipelineResponse } from "@/app/dashboard/pipeline/pipeline-types";
 
 /**
@@ -111,7 +112,7 @@ export function SalesCallsClient() {
                   </span>
                 </span>
                 <span className="flex flex-wrap gap-1.5">
-                  <Chip tone="neutral">{c.written} of 6 written</Chip>
+                  <Chip tone="neutral">{c.written} of {SECTIONS.length} written</Chip>
                   {c.analysis && <Chip tone="cyan">Analysis</Chip>}
                   {c.sentAt && <Chip tone="green">Sent</Chip>}
                 </span>

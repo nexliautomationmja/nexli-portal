@@ -75,8 +75,22 @@ export const SECTIONS: CallSection[] = [
     ],
   },
   {
-    id: "picture",
+    // Dec 8 2026, Marcel: "the sales process is going to be one of the most important parts".
+    id: "sales",
     part: "Section 5",
+    title: "Sales process",
+    questions: [
+      "How are you closing clients?",
+      "Are you dealing with them over the phone?",
+      "Are you doing Zoom?",
+      "How do they sign?",
+      "Do you just send them a proposal by email, then email again 2 weeks later, hoping they sign?",
+      "How are you getting prospects to close?",
+    ],
+  },
+  {
+    id: "picture",
+    part: "Section 6",
     title: "The 6-month picture",
     questions: ["Where do you truly want to be in 6 months to a year?"],
     coach:
@@ -84,7 +98,7 @@ export const SECTIONS: CallSection[] = [
   },
   {
     id: "tiedown",
-    part: "Section 6",
+    part: "Section 7",
     title: "Tie-down",
     internal: true,
     questions: [],

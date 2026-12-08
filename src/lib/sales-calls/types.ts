@@ -42,12 +42,28 @@ export interface ApplicationInfo {
   taxSavings: string | null;
 }
 
-/** The prospect's Bottleneck Analysis: Claude's draft from the notes, edited by Marcel, then sent. */
+/** One area of Nexli's method (methodology.ts), scored from the notes. */
+export interface AnalysisArea {
+  /** The method area's id. */
+  id: string;
+  name: string;
+  status: import("@/lib/sales-calls/methodology").AreaStatus;
+  /** What we heard on the call. */
+  heard: string;
+  /** What it's costing them. */
+  impact: string;
+  /** What good looks like for them: the fix. */
+  fix: string;
+}
+
+/** The prospect's Bottleneck Analysis: Claude's draft from the notes, scored against Nexli's method, edited by Marcel, then sent. */
 export interface Analysis {
   headline: string;
   intro: string;
-  /** What we heard, area by area. */
-  findings: { title: string; summary: string }[];
+  /** Nexli's method, area by area (Dec 8 2026). Absent in the first drafts. */
+  areas?: AnalysisArea[];
+  /** What we heard, area by area (the first drafts, before the method areas). */
+  findings?: { title: string; summary: string }[];
   /** The biggest bottlenecks holding the firm back. */
   bottlenecks: { title: string; why: string }[];
   /** Where they want to be (their 6-month picture, in their words). */
