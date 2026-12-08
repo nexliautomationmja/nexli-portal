@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeEdits, creativeProjects } from "@/lib/creative-studio/tables";
-import { presignOutput } from "@/lib/creative-studio/remotion";
+import { mp4Name, presignDownload, presignOutput } from "@/lib/creative-studio/remotion";
 import type { StitchState } from "@/lib/youtube-studio/stitch";
 import type { YoutubePackage } from "@/lib/youtube-studio/package";
 import { signPaths } from "@/lib/creative-studio/storage";
@@ -37,7 +37,7 @@ export interface YoutubeVideoView {
   planning: boolean;
   chapters: ChapterLite[];
   /** The joined MP4: its link (6 h), size and chapter starts; `current` = made from every chapter's latest render. */
-  stitch: (StitchState & { url: string | null; current: boolean }) | null;
+  stitch: (StitchState & { url: string | null; /** Saves the file (attachment) instead of opening it. */ downloadUrl: string | null; current: boolean }) | null;
   /** The YouTube upload details (title, description, tags), once written. */
   package: YoutubePackage | null;
   error: string | null;
@@ -87,7 +87,7 @@ export async function videoView(video: YoutubeVideo): Promise<YoutubeVideoView> 
     outlineMinutes: outlineMinutes(video.outline),
     planning: Boolean(video.claimedAt && Date.now() - video.claimedAt.getTime() < PLANNING_MS),
     chapters: chapters.map((c) => ({ id: c.id, index: c.youtubeIndex ?? 0, title: c.title, status: c.status })),
-    stitch: await stitchView(video.stitch as StitchState | null, chapters.map((c) => c.id)),
+    stitch: await stitchView(video.stitch as StitchState | null, chapters.map((c) => c.id), video.title),
     package: (video.package as unknown as YoutubePackage | null) ?? null,
     error: video.error,
     createdAt: video.createdAt.toISOString(),
@@ -95,9 +95,18 @@ export async function videoView(video: YoutubeVideo): Promise<YoutubeVideoView> 
 }
 
 /** The join as the page shows it: a fresh link, and whether every chapter's latest render is in it. */
-async function stitchView(stitch: StitchState | null, chapterIds: string[]): Promise<YoutubeVideoView["stitch"]> {
+async function stitchView(stitch: StitchState | null, chapterIds: string[], title: string): Promise<YoutubeVideoView["stitch"]> {
   if (!stitch) return null;
-  const url = stitch.status === "done" && stitch.bucket && stitch.key ? await presignOutput(stitch.bucket, stitch.key, 6 * 3600).catch(() => null) : null;
+  const onS3 = stitch.status === "done" && stitch.bucket && stitch.key;
+  const [url, downloadUrl] = onS3
+    ? await Promise.all([
+        presignOutput(stitch.bucket!, stitch.key!, 6 * 3600).catch(() => null),
+        presignDownload(stitch.bucket!, stitch.key!, mp4Name(title), 6 * 3600).catch((err) => {
+          console.error("[youtube-studio] download link failed:", err instanceof Error ? err.message : err);
+          return null;
+        }),
+      ])
+    : [null, null];
   let current = false;
   if (stitch.chapters?.length && chapterIds.length) {
     const edits = await db
@@ -109,7 +118,7 @@ async function stitchView(stitch: StitchState | null, chapterIds: string[]): Pro
     for (const e of edits) if (!latest.has(e.projectId)) latest.set(e.projectId, e.id);
     current = stitch.chapters.length === chapterIds.length && stitch.chapters.every((c) => latest.get(c.projectId) === c.editId);
   }
-  return { ...stitch, url, current };
+  return { ...stitch, url, downloadUrl, current };
 }
 
 /** The owner's videos, newest first, for the home page: YouTube videos, or (Dec 7 2026) only the free trainings. */

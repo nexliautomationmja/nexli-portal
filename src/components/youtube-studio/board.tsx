@@ -608,7 +608,8 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
         <div className="mt-3 space-y-3">
           <video src={st.url} controls playsInline preload="metadata" className="aspect-video w-full rounded-2xl border border-white/10 bg-black" />
           <div className="flex flex-wrap items-center gap-2">
-            <a href={st.url} download className={`${toneOf(video).cta} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
+            {/* A link S3 sends as a download (attachment): a plain link to another site opens instead of saving. */}
+            <a href={st.downloadUrl ?? st.url} download className={`${toneOf(video).cta} !inline-flex !min-h-10 !px-4 !py-2 !text-xs`}>
               Download the MP4
             </a>
             {ready && !st.current && (

@@ -192,6 +192,31 @@ export function presignOutput(bucketName: string, key: string, seconds = 6 * 360
   return presignUrl({ region: region(), bucketName, objectKey: key, expiresInSeconds: seconds });
 }
 
+/**
+ * A link that SAVES the file instead of opening it (Dec 7 2026): browsers
+ * ignore <a download> on another site's links, so a plain S3 link to a joined
+ * training opened (or, in the phone app, did nothing) instead of downloading.
+ * S3 sends this one with "Content-Disposition: attachment" and a file name.
+ */
+export async function presignDownload(bucketName: string, key: string, filename: string, seconds = 6 * 3600): Promise<string> {
+  const { client, sdk } = remotionS3();
+  const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
+  const name = filename.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "video.mp4";
+  const command = new sdk.GetObjectCommand({
+    Bucket: bucketName,
+    Key: key,
+    ResponseContentDisposition: `attachment; filename="${name}"`,
+    ResponseContentType: "video/mp4",
+  });
+  return getSignedUrl(client, command, { expiresIn: seconds });
+}
+
+/** "nexli-how-firms-win-planning-clients-v3.mp4" (the server's version of client.ts videoFileName). */
+export function mp4Name(title: string, ...parts: (string | number)[]): string {
+  const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return `${["nexli", slug(title) || "video", ...parts.map((x) => slug(String(x)))].filter(Boolean).join("-")}.mp4`;
+}
+
 export interface QuotaRequest {
   desired: number;
   /** PENDING | CASE_OPENED | APPROVED | DENIED | NOT_APPROVED | CASE_CLOSED | INVALID_REQUEST */

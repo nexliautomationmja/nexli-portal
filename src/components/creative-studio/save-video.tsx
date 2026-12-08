@@ -23,8 +23,11 @@ export function SaveVideoLink({
   className,
   children,
   touchLabel = "Save to Photos",
+  downloadUrl,
 }: {
   url: string;
+  /** A server-signed link that saves the file (a render kept on S3); otherwise one is made from `url`. */
+  downloadUrl?: string | null;
   filename: string;
   className?: string;
   /** The desktop label (e.g. an icon + "Download"). */
@@ -34,7 +37,7 @@ export function SaveVideoLink({
 }) {
   const touch = useIsTouch();
   const [busy, setBusy] = useState(false);
-  const href = downloadHref(url, filename);
+  const href = downloadUrl ?? downloadHref(url, filename);
 
   if (!touch) {
     return (

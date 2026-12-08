@@ -1521,6 +1521,7 @@ export function EditCard({
                   {latestOutput && (
                     <SaveVideoLink
                       url={latestOutput}
+                      downloadUrl={latest.outputDownloadUrl}
                       filename={videoFileName(p.title, latest.style, `v${latest.version}`, ...(vertical ? ["reels-9x16"] : []))}
                       touchLabel={vertical ? "Save Reels 9:16" : undefined}
                       className={CTA_CLASSES}
@@ -1532,6 +1533,7 @@ export function EditCard({
                   {vertical && latest.status === "done" && feedOutput && (
                     <SaveVideoLink
                       url={feedOutput}
+                      downloadUrl={latest.feed?.downloadUrl}
                       filename={videoFileName(p.title, latest.style, `v${latest.version}`, "feed-4x5")}
                       touchLabel="Save Feed 4:5"
                       className={CTA_CLASSES}
@@ -1609,6 +1611,7 @@ export function EditCard({
                     Last render: v{lastDone.version} · {STYLE_LABEL[lastDone.style]} ·{" "}
                     <SaveVideoLink
                       url={lastDone.outputUrl}
+                      downloadUrl={lastDone.outputDownloadUrl}
                       filename={videoFileName(p.title, lastDone.style, `v${lastDone.version}`, ...(vertical ? ["reels-9x16"] : []))}
                       touchLabel={vertical ? "Save Reels 9:16" : undefined}
                       className="inline-flex min-h-8 items-center font-semibold text-neutral-300 hover:text-white"
@@ -1620,6 +1623,7 @@ export function EditCard({
                         {" · "}
                         <SaveVideoLink
                           url={lastDone.feed.url}
+                          downloadUrl={lastDone.feed.downloadUrl}
                           filename={videoFileName(p.title, lastDone.style, `v${lastDone.version}`, "feed-4x5")}
                           touchLabel="Save Feed 4:5"
                           className="inline-flex min-h-8 items-center font-semibold text-neutral-300 hover:text-white"

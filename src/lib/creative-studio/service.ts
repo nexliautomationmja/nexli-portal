@@ -278,13 +278,26 @@ export async function projectDetail(project: Project) {
   // Renders too big to copy into storage stay in the Lambda bucket (signed there).
   // (Keyed by the edit's id, or the feed version's.)
   const s3Outputs = new Map<string, string>();
+  // …and a second link that saves the file: browsers ignore <a download> on S3's links (presignDownload).
+  const s3Downloads = new Map<string, string>();
   const onS3 = [...edits, ...feeds].filter((e) => e.status === "done" && !e.outputAssetId && e.outputKey && e.renderBucket);
   if (onS3.length) {
-    const { presignOutput } = await import("@/lib/creative-studio/remotion");
+    const { mp4Name, presignDownload, presignOutput } = await import("@/lib/creative-studio/remotion");
+    const editById = new Map(edits.map((e) => [e.id, e]));
+    const nameOf = (e: (typeof onS3)[number]) => {
+      const feedOfEdit = "editId" in e ? editById.get(e.editId) : undefined;
+      const ed = feedOfEdit ?? ("version" in e ? e : undefined);
+      const tail = feedOfEdit ? ["feed-4x5"] : project.format === "vsl_16x9" ? [] : ["reels-9x16"];
+      return mp4Name(project.title, ...(ed ? [ed.style, `v${ed.version}`] : []), ...tail);
+    };
     await Promise.all(
       onS3.map(async (e) => {
-        const u = await presignOutput(e.renderBucket!, e.outputKey!).catch(() => null);
+        const [u, d] = await Promise.all([
+          presignOutput(e.renderBucket!, e.outputKey!).catch(() => null),
+          presignDownload(e.renderBucket!, e.outputKey!, nameOf(e)).catch(() => null),
+        ]);
         if (u) s3Outputs.set(e.id, u);
+        if (d) s3Downloads.set(e.id, d);
       })
     );
   }
@@ -438,6 +451,8 @@ export async function projectDetail(project: Project) {
       error: e.error,
       specs: e.specs ?? null,
       outputUrl: e.outputAssetId ? url(renders.get(e.outputAssetId) ?? null) : s3Outputs.get(e.id) ?? null,
+      /** Only for renders kept on S3: the link that saves the file (storage links download via ?download=). */
+      outputDownloadUrl: s3Downloads.get(e.id) ?? null,
       /** The render's 4:5 feed version (feed-render.ts); null = none yet (a VSL never has one). */
       feed: (() => {
         const f = feedOf.get(e.id);
@@ -449,6 +464,7 @@ export async function projectDetail(project: Project) {
           error: f.error,
           specs: f.specs ?? null,
           url: f.status === "done" ? (f.outputAssetId ? url(renders.get(f.outputAssetId) ?? null) : s3Outputs.get(f.id) ?? null) : null,
+          downloadUrl: f.status === "done" ? s3Downloads.get(f.id) ?? null : null,
         };
       })(),
       createdAt: e.createdAt.toISOString(),
