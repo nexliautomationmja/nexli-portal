@@ -2,6 +2,7 @@ import React, { createContext, useContext } from "react";
 import { AbsoluteFill, useVideoConfig } from "remotion";
 import { FEED_HEIGHT, FEED_WIDTH, type Anchor, type EditProps } from "./types";
 import { FB_SAFE_TOP } from "./theme";
+import type { CreatorPlan } from "./creator/plan";
 
 /**
  * The feed version (Dec 3 2026, Marcel: "download them in feed format for
@@ -86,6 +87,14 @@ function inWindow(at: Anchor | undefined, margin: number): Anchor | undefined {
 const TEXT_MARGIN = 110;
 /** Ladder pills and tags are one short line. */
 const PILL_MARGIN = 60;
+/** A Comparison card placed by hand: most are ~300 px tall. */
+const CARD_MARGIN = 160;
+
+/** A Comparison edit's cards placed by hand, kept inside the window (every other plan as it is). */
+function cardsInWindow(plan: CreatorPlan | undefined): CreatorPlan | undefined {
+  if (plan?.style !== "comparison" || !plan.comparison.cards.some((k) => k.spot)) return plan;
+  return { ...plan, comparison: { ...plan.comparison, cards: plan.comparison.cards.map((k) => (k.spot ? { ...k, spot: inWindow(k.spot, CARD_MARGIN) } : k)) } };
+}
 
 /**
  * The edit's hand-placed spots, moved just enough to stay inside the 4:5
@@ -97,6 +106,7 @@ export function fitToFeed(props: EditProps): EditProps {
   const layout = o.layout;
   return {
     ...props,
+    ...(props.creator?.style === "comparison" ? { creator: cardsInWindow(props.creator) } : {}),
     overlays: {
       ...o,
       ...(layout

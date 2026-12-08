@@ -137,10 +137,10 @@ export function avatarCues(spans: AvatarSpan[], videos: AvatarVideo[], seed: str
   return { cues, used };
 }
 
-/** When the closing call to action starts: the calendar card (Cinematic, Mix) or the button (Keynote). Null = none. */
+/** When the closing call to action starts: the calendar card (Cinematic, Mix, Comparison) or the button (Keynote). Null = none. */
 export function ctaStartOf(plan: CreatorPlan): number | null {
   if (plan.style === "keynote") return plan.keynote.pill?.at ?? null;
-  const cards = plan.style === "cinematic" ? plan.cinematic.cards : plan.mix.cards;
+  const cards = plan.style === "cinematic" ? plan.cinematic.cards : plan.style === "comparison" ? plan.comparison.cards : plan.mix.cards;
   return cards.find((c) => c.kind === "calendar")?.start ?? null;
 }
 

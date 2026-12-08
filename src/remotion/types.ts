@@ -10,7 +10,7 @@
  * The old way's four rulebook styles and "your way", plus the new way's
  * creator styles (creator/plan.ts): cinematic, keynote and mix.
  */
-export type EditStyle = "solo" | "pov" | "vsl" | "ladder" | "custom" | "cinematic" | "keynote" | "mix";
+export type EditStyle = "solo" | "pov" | "vsl" | "ladder" | "custom" | "cinematic" | "keynote" | "mix" | "comparison";
 export type EditFormat = "ad_9x16" | "vsl_16x9";
 
 export interface CaptionWord {
@@ -296,4 +296,5 @@ export const COMPOSITION_ID: Record<EditStyle, string> = {
   cinematic: "NexliCinematic",
   keynote: "NexliKeynote",
   mix: "NexliMix",
+  comparison: "NexliComparison",
 };

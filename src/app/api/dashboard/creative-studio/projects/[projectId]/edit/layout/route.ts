@@ -6,8 +6,20 @@ import { projectDetail } from "@/lib/creative-studio/service";
 import { latestEdit } from "@/lib/creative-studio/edit-service";
 import type { Anchor, EditLayout, LadderRung, MediaLayout, MovableSlot, PipSize } from "@/remotion/types";
 import { cleanBox } from "@/remotion/media-box";
+import { comparisonSizeOf, type ComparisonCard } from "@/remotion/creator/plan";
 
 type Ctx = { params: Promise<{ projectId: string }> };
+
+/** A Comparison card in a few words, for the version's note. */
+function cardName(k: ComparisonCard): string {
+  if (k.kind === "big" || k.kind === "check") return k.text;
+  if (k.kind === "counter") {
+    const last = k.steps[k.steps.length - 1];
+    return last ? `${k.prefix ?? ""}${last.value.toLocaleString("en-US")}` : "counter";
+  }
+  if (k.kind === "people") return k.title;
+  return k.button;
+}
 
 const SLOTS: MovableSlot[] = ["title", "qualifier", "cta", "captions", "stickers", "cards", "pip"];
 const PIP_SIZES: PipSize[] = ["s", "m", "l"];
@@ -24,7 +36,9 @@ const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
  * window also takes where it sits and how big, and fill or fit). Ladder pills and tags take
  * { rungs: [{ pillAt, tagAt }] } in rung order (null = back over the person). The captions'
  * size can come along: { captionScale } (1 = the style's size), and the cards'
- * too: { cardScale } (overlays.sizes.cards, what ✎ sizes in the old way). Saved as a new
+ * too: { cardScale } (overlays.sizes.cards, what ✎ sizes in the old way). A Comparison
+ * edit's cards each take { cards: [{ spot, size }] } in card order (null = above
+ * her head where the style puts it, at its usual size). Saved as a new
  * version (no Claude call), so "Undo last change" puts the old spots back.
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -39,6 +53,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     rungs?: { pillAt?: unknown; tagAt?: unknown }[];
     captionScale?: unknown;
     cardScale?: unknown;
+    cards?: { spot?: unknown; size?: unknown }[];
   } | null;
   const edit = await latestEdit(project.id);
   if (!edit) return NextResponse.json({ error: "Pick a style first" }, { status: 400 });
@@ -131,6 +146,33 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       sized = `${sized} ${scale === 1 ? "Cards back to their usual size." : `Cards at ${Math.round(scale * 100)}% size.`}`.trim();
     }
   }
+  // A Comparison edit's cards, each placed and sized on its own (Dec 8 2026). No other style has these.
+  let creator = edit.props.creator;
+  if (creator?.style === "comparison" && Array.isArray(body?.cards) && body.cards.length === creator.comparison.cards.length) {
+    let changed = false;
+    const cards = creator.comparison.cards.map((k, i) => {
+      const spot = anchor(body.cards![i]?.spot);
+      const raw = body.cards![i]?.size;
+      const size = typeof raw === "number" && Number.isFinite(raw) ? Math.round(Math.min(1.8, Math.max(0.4, raw)) * 100) / 100 : undefined;
+      const next = { ...k };
+      delete next.spot;
+      delete next.size;
+      if (spot) next.spot = spot;
+      // Its usual size (78% above her head, the calendar 100%) needs no number.
+      if (size !== undefined && size !== comparisonSizeOf({ kind: k.kind })) next.size = size;
+      const name = `card ${i + 1} (${cardName(k)})`;
+      if (JSON.stringify(next.spot) !== JSON.stringify(k.spot)) {
+        moved.push(name);
+        changed = true;
+      }
+      if (comparisonSizeOf(next) !== comparisonSizeOf(k)) {
+        sized = `${sized} ${name[0].toUpperCase()}${name.slice(1)} at ${Math.round(comparisonSizeOf(next) * 100)}% size.`.trim();
+        changed = true;
+      }
+      return next;
+    });
+    if (changed) creator = { ...creator, comparison: { ...creator.comparison, cards } };
+  }
   if (moved.length === 0 && pipChanges.length === 0 && mediaChanges.length === 0 && !sized) return NextResponse.json(await projectDetail(project));
   const notes = [
     moved.length ? `Moved by hand: ${moved.map((m) => (m === "pip" ? "corner video" : m)).join(", ")}.` : "",
@@ -155,6 +197,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       overlays: { ...(Object.keys(layout).length ? { ...rest, layout } : rest), rungs, ...(captionStyle ? { captionStyle } : {}), ...(sizes ? { sizes } : {}) },
       ...(pip ? { pip } : {}),
       ...(media ? { media } : {}),
+      ...(creator ? { creator } : {}),
     },
     notes,
     note: null,

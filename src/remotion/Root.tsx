@@ -9,6 +9,7 @@ import { CustomRig } from "./rigs/CustomRig";
 import { CinematicRig } from "./creator/CinematicRig";
 import { KeynoteRig } from "./creator/KeynoteRig";
 import { MixRig } from "./creator/MixRig";
+import { ComparisonRig } from "./creator/ComparisonRig";
 import { FeedStage, fitToFeed, isFeed } from "./stage";
 
 /**
@@ -41,6 +42,8 @@ export const RIGS: Record<EditStyle, React.FC<EditProps>> = {
   cinematic: feedable(CinematicRig),
   keynote: feedable(KeynoteRig),
   mix: feedable(MixRig),
+  // Dec 8 2026: Cinematic's look with the cards above her head, each sized on its own.
+  comparison: feedable(ComparisonRig),
 };
 
 /** The frame a render is made in: 9:16, its 4:5 feed version, or 16:9. */

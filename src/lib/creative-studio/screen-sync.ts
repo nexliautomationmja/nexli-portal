@@ -225,6 +225,10 @@ export function planClearOfBoard(plan: CreatorPlan, board: { start: number; end:
     const c = plan.cinematic;
     return { plan: { style: "cinematic", cinematic: { ...c, cards: c.cards.filter(keepCard), shots: c.shots.map(calm) } }, removed };
   }
+  if (plan.style === "comparison") {
+    const c = plan.comparison;
+    return { plan: { style: "comparison", comparison: { ...c, cards: c.cards.filter(keepCard), shots: c.shots.map(calm) } }, removed };
+  }
   if (plan.style === "mix") {
     const m = plan.mix;
     return { plan: { style: "mix", mix: { ...m, cards: m.cards.filter(keepCard), slides: m.slides.filter(keepSlide), shots: m.shots.map(calm) } }, removed };

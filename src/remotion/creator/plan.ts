@@ -21,9 +21,9 @@
  * All times are seconds on the cut's timeline.
  */
 
-import type { CaptionWord } from "../types";
+import type { Anchor, CaptionWord } from "../types";
 
-export type CreatorStyle = "cinematic" | "keynote" | "mix";
+export type CreatorStyle = "cinematic" | "keynote" | "mix" | "comparison";
 
 /** Icons the cards and slides can carry (drawn as SVG in icons.tsx). */
 export const CREATOR_ICONS = ["doc", "money", "clock", "moon", "people", "chart", "calendar", "check", "alert", "phone", "play", "star"] as const;
@@ -123,6 +123,40 @@ export interface CinematicPlan {
   cards: CinematicCard[];
 }
 
+// ---------------------------------------------------------------- comparison
+
+/**
+ * Comparison (Dec 8 2026). Marcel: a comparison ad, "the difference between a
+ * 1 million dollar firm and the 10 million dollar firm … more so like the
+ * cinematic edit but … the card for the 1 million and the 10 million to show
+ * above her head … the ability to edit the size of the card" — its own style,
+ * Cinematic and Mix untouched. Cinematic's camera, captions and cards, with
+ * every card above her head (the closing calendar stays on her chest), each
+ * one movable and sizable on its own (✥ Move things).
+ */
+export interface CardSpot {
+  /** Placed by hand: the card's centre, fractions of the frame. (Not `at`: a people card's `at` is its pop-in times.) */
+  spot?: Anchor;
+  /** Sized by hand, against its usual size (comparisonSizeOf). */
+  size?: number;
+}
+export type ComparisonCard = CinematicCard & CardSpot;
+
+export interface ComparisonPlan {
+  shots: CreatorShot[];
+  captions: TwoTierCaption[];
+  cards: ComparisonCard[];
+}
+
+/** Above her head: the spot's centre (fractions of the frame), vertical and 16:9. */
+export const HEAD_SPOT = { tall: { x: 0.5, y: 0.235 }, wide: { x: 0.5, y: 0.2 } } as const;
+/** On her chest, where Cinematic puts every card (fractions of the frame). */
+export const CHEST_SPOT = { tall: { x: 0.5, y: 1120 / 1920 }, wide: { x: 0.5, y: 660 / 1080 } } as const;
+/** A card above her head is this size unless sized by hand. */
+export const HEAD_CARD_SIZE = 0.78;
+/** A comparison card's size: by hand, else 78% above her head (the calendar on her chest, 100%). */
+export const comparisonSizeOf = (k: Pick<ComparisonCard, "kind" | "size">) => k.size ?? (k.kind === "calendar" ? 1 : HEAD_CARD_SIZE);
+
 // ---------------------------------------------------------------- keynote
 
 /** A big statement: label, huge value, an inline suffix ("/return") and a line under it ("a year"). */
@@ -194,6 +228,7 @@ export interface MixPlan {
 }
 
 export type CreatorPlan =
+  | { style: "comparison"; comparison: ComparisonPlan }
   | { style: "cinematic"; cinematic: CinematicPlan }
   | { style: "keynote"; keynote: KeynotePlan }
   | { style: "mix"; mix: MixPlan };

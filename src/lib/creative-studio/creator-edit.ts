@@ -6,6 +6,7 @@ import {
   type CalendarCard,
   type CinematicCard,
   type CinematicPlan,
+  type ComparisonCard,
   type CreatorIcon,
   type CreatorPlan,
   type CreatorShot,
@@ -288,7 +289,25 @@ const MIX_RULES = [
   `Slide kinds:\n${part(KEYNOTE_RULES, "- stat:", "Leave every other slide field empty")}\nLeave every other slide field empty: "" for text, -1 for times, [] for lists, false for flags, direction "flat".`,
 ].join("\n\n");
 
-const RULES: Record<CreatorStyle, string> = { cinematic: CINEMATIC_RULES, keynote: KEYNOTE_RULES, mix: MIX_RULES };
+/**
+ * Comparison (Dec 8 2026, Marcel's $1M firm vs $10M firm ad): Cinematic's
+ * camera, captions and card kinds, its own card brief, and the cards drawn
+ * above her head by the renderer (ComparisonRig). Cinematic's rules are
+ * untouched; the card pace line is written word for word as Cinematic's so the
+ * VSL swap applies to it too.
+ */
+const COMPARISON_RULES = [
+  "Style: COMPARISON — Cinematic's look (dark and warm: a wide and a close camera with whips, two-tier captions, frosted-glass cards, the calendar CTA) for a video that compares two sides: a $1M firm and a $10M firm, before and after, the old way and the new way. The renderer puts every card ABOVE HER HEAD (the calendar stays on her chest).",
+  part(CINEMATIC_RULES, "shots:", "captions:").replace("Cards sit on her chest, so every card's time must be inside a wide shot.", "Every card's time must be inside a wide shot."),
+  part(CINEMATIC_RULES, "captions:", "cards:"),
+  [
+    "cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time, each 1.3–3.5 s (a counter up to 7 s).",
+    "They carry the comparison: when she talks about one side, that side's card; when she turns to the other side, the other side's card. Make each pair match — the same kind, with the side named in the label (≤ 4 words) — so they read as one against the other: e.g. big with label \"The $1M firm\" and text \"$1M\", then big with label \"The $10M firm\" and text \"$10M\"; or a counter for each side's figures. Put the second card of a pair soon after the first. People and check cards only where they help the comparison. Kinds:",
+  ].join(" "),
+  `${part(CINEMATIC_RULES, "- people:", "Leave every other card field empty")}\nLeave every other card field empty: "" for text, -1 for times, [] for lists, false for flags, "" for look, and icon "star".`,
+].join("\n\n");
+
+const RULES: Record<CreatorStyle, string> = { cinematic: CINEMATIC_RULES, keynote: KEYNOTE_RULES, mix: MIX_RULES, comparison: COMPARISON_RULES };
 
 /**
  * The same rules for a 16:9 VSL (Dec 6 2026, Marcel: Cinematic, Keynote and
@@ -410,7 +429,7 @@ const MIX_SCHEMA = obj({
   ...COMMON_FIELDS,
 });
 
-export const SCHEMAS: Record<CreatorStyle, object> = { cinematic: CINEMATIC_SCHEMA, keynote: KEYNOTE_SCHEMA, mix: MIX_SCHEMA };
+export const SCHEMAS: Record<CreatorStyle, object> = { cinematic: CINEMATIC_SCHEMA, keynote: KEYNOTE_SCHEMA, mix: MIX_SCHEMA, comparison: CINEMATIC_SCHEMA };
 
 interface RawCard {
   kind: CinematicCard["kind"];
@@ -834,9 +853,11 @@ function finish(style: CreatorStyle, raw: RawPlan, c: CreatorContext, title: Tit
   const plan: CreatorPlan =
     style === "cinematic"
       ? { style, cinematic: cleanCinematic(raw as RawCinematic, c, said, dropped) }
-      : style === "keynote"
+      : style === "comparison"
+        ? { style, comparison: cleanCinematic(raw as RawCinematic, c, said, dropped) }
+        : style === "keynote"
         ? { style, keynote: cleanKeynote(raw as RawKeynote, c, said, dropped) }
-        : { style, mix: cleanMix(raw as RawMix, c, said, dropped) };
+          : { style, mix: cleanMix(raw as RawMix, c, said, dropped) };
   const titleText =
     title.mode === "text" ? title.text : title.mode === "write" ? clip(raw.title, TITLE_MAX).replace(/[\u{1F300}-\u{1FAFF}]/gu, "").trim() || null : null;
   const notes = [
@@ -953,7 +974,7 @@ export function mergeParts(style: CreatorStyle, parts: { part: Part; raw: RawPla
   const captions = pick<RawCinematic["captions"][number]>("captions", (x) => x.from);
   const cards = pick<RawCard>("cards", (x) => x.start, (x, isLast) => x.kind !== "calendar" || isLast);
   const slides = pick<RawSlide>("slides", (x) => x.start);
-  if (style === "cinematic") return { ...common, shots, captions, cards } as RawCinematic;
+  if (style === "cinematic" || style === "comparison") return { ...common, shots, captions, cards } as RawCinematic;
   if (style === "mix") return { ...common, shots, captions, cards, slides } as RawMix;
   const pill = (last as RawKeynote).pill;
   return { ...common, captions, punches: pick<{ start: number; end: number }>("punches", (x) => x.start), slides, pill: pill && pill.text ? pill : null } as RawKeynote;
@@ -1035,6 +1056,10 @@ const rawCaptions = (captions: TwoTierCaption[] | undefined) => (captions ?? [])
 
 /** A plan as Claude writes it, for a revision. */
 function asRaw(plan: CreatorPlan): object {
+  if (plan.style === "comparison") {
+    const p = plan.comparison;
+    return { shots: rawShots(p.shots), captions: rawCaptions(p.captions), cards: rawCards(p.cards) };
+  }
   if (plan.style === "cinematic") {
     const p = plan.cinematic;
     return { shots: rawShots(p.shots), captions: rawCaptions(p.captions), cards: rawCards(p.cards) };
@@ -1102,7 +1127,27 @@ export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan,
     : returned
       ? { mode: "text", text: returned }
       : { mode: "none" };
-  return finish(c.style, raw, c, title);
+  const result = finish(c.style, raw, c, title);
+  return { ...result, plan: keepHandSpots(result.plan, current) };
+}
+
+/**
+ * A Comparison edit's cards placed or sized by hand (✥ Move things), carried
+ * onto the revised plan: each goes to the new card of the same kind starting
+ * within 0.5 s of the old one. Every other style comes back as it is.
+ */
+export function keepHandSpots(next: CreatorPlan, before: CreatorPlan): CreatorPlan {
+  if (next.style !== "comparison" || before.style !== "comparison") return next;
+  const old = before.comparison.cards.filter((k) => k.spot || k.size !== undefined);
+  if (!old.length) return next;
+  const taken = new Set<ComparisonCard>();
+  const cards = next.comparison.cards.map((k) => {
+    const was = old.find((o) => !taken.has(o) && o.kind === k.kind && Math.abs(o.start - k.start) < 0.5);
+    if (!was) return k;
+    taken.add(was);
+    return { ...k, ...(was.spot ? { spot: was.spot } : {}), ...(was.size !== undefined ? { size: was.size } : {}) };
+  });
+  return { ...next, comparison: { ...next.comparison, cards } };
 }
 
 /** The clean-up alone, without asking Claude (tests, and replaying a stored raw plan): Claude's raw plan → what the rigs draw. */
@@ -1119,6 +1164,7 @@ export function keepToAnswers(plan: CreatorPlan, o: { graphics: boolean; cta: bo
   if (o.graphics && o.cta) return plan;
   const keepCard = (k: CinematicCard) => (k.kind === "calendar" ? o.cta : o.graphics);
   if (plan.style === "cinematic") return { style: "cinematic", cinematic: { ...plan.cinematic, cards: plan.cinematic.cards.filter(keepCard) } };
+  if (plan.style === "comparison") return { style: "comparison", comparison: { ...plan.comparison, cards: plan.comparison.cards.filter(keepCard) } };
   if (plan.style === "mix") return { style: "mix", mix: { ...plan.mix, cards: plan.mix.cards.filter(keepCard), slides: o.graphics ? plan.mix.slides : [] } };
   const { pill, ...k } = plan.keynote;
   return { style: "keynote", keynote: { ...k, slides: o.graphics ? k.slides : [], ...(o.cta && pill ? { pill } : {}) } };

@@ -8,7 +8,7 @@ import type { ScreenLayout } from "@/remotion/screen";
 import { NUM_FONT } from "@/components/engagement-launch-pad/styles";
 import { CTA_CLASSES } from "@/components/launch-pad";
 import { Chip } from "@/components/creative-studio/canvas";
-import { NEW_STYLES } from "@/lib/creative-studio/edit-styles";
+import { isCreatorStyle, NEW_STYLES, type NewStyle } from "@/lib/creative-studio/edit-styles";
 import { TITLE_MAX } from "@/lib/creative-studio/edit-text";
 import { offsetWords } from "@/components/creative-studio/own-screen-card";
 
@@ -44,10 +44,11 @@ const LAYOUTS: { id: ScreenLayout; label: string; blurb: string; words: string }
 ];
 
 /** The new way's styles, described for your own video (you're on camera, not Daniela). */
-const OWN_BLURBS: Record<"cinematic" | "keynote" | "mix", string> = {
+const OWN_BLURBS: Record<NewStyle, string> = {
   cinematic: "Two-tone captions over you, a wide and a close camera with motion-blur whips, frosted-glass cards, a calendar that turns into the button.",
   keynote: "Kinetic captions and punch-ins on you, then bright full-screen slides tilted in 3D: huge numbers and charts that build as you say them.",
   mix: "Cinematic over you (captions, camera whips, glass cards, the calendar button) with Keynote's full-screen slides for the numbers.",
+  comparison: "Cinematic's look for a this-vs-that video: a card for each side above your head, each one movable and sizable, the calendar button on your chest.",
 };
 
 const GRAPHICS: { id: Graphics; label: string; words: string }[] = [
@@ -80,9 +81,7 @@ export function OwnEditQuestions({
   // 2 · Old way or new way.
   const [way, setWay] = useState<"new" | "old" | null>(null);
   // 3 · The style (the new way).
-  const [style, setStyle] = useState<"cinematic" | "keynote" | "mix">(() =>
-    latest && (latest.style === "cinematic" || latest.style === "keynote" || latest.style === "mix") ? latest.style : "cinematic"
-  );
+  const [style, setStyle] = useState<NewStyle>(() => (latest && isCreatorStyle(latest.style) ? latest.style : "cinematic"));
   // 4 · The details.
   const [format, setFormat] = useState<CreativeFormat>(latest?.props?.format ?? p.format);
   const vertical = format !== "vsl_16x9";
@@ -236,7 +235,7 @@ export function OwnEditQuestions({
       {/* 3 · The style (new way) */}
       {way === "new" && (
         <Question n={step()} title="Which style?">
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2">
             {NEW_STYLES.map((s) => (
               <button
                 key={s.id}

@@ -383,6 +383,7 @@ const SLOTS: Record<EditStyle, (keyof EditOverlays)[]> = {
   cinematic: ["title"],
   keynote: ["title"],
   mix: ["title"],
+  comparison: ["title"],
 };
 
 /** True when a revision used something the style can't render (→ switch to the custom composition). */

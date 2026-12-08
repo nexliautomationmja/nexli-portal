@@ -23,7 +23,8 @@ import {
   type SizeSlot,
 } from "@/remotion/types";
 import { cleanBox, windowRect, WINDOW_MAX_H, WINDOW_MIN_H } from "@/remotion/media-box";
-import { EDIT_STYLES, isCreatorStyle, NEW_STYLES, STYLE_LABEL, suggestedStyle } from "@/lib/creative-studio/edit-styles";
+import { CHEST_SPOT, comparisonSizeOf, HEAD_CARD_SIZE, HEAD_SPOT, type ComparisonCard, type CreatorPlan } from "@/remotion/creator/plan";
+import { EDIT_STYLES, isCreatorStyle, NEW_STYLES, STYLE_LABEL, suggestedStyle, type NewStyle } from "@/lib/creative-studio/edit-styles";
 import {
   canHaveFx,
   defaultColors,
@@ -120,11 +121,49 @@ const LOOK_OPTIONS: { label: string; key: keyof CaptionStyle; values: { v: Capti
 ];
 const LOOK_DEFAULT: Required<CaptionStyle> = { perLine: 3, scale: 1, case: "caps", highlight: "gradient", box: false, font: "outfit" };
 
-/** What ✥ Move things places: a slot, or one ladder pill or tag (by its rung's index). */
-type MoveKey = MovableSlot | `pill:${number}` | `tag:${number}`;
+/** What ✥ Move things places: a slot, one ladder pill or tag (by its rung's index), or one Comparison card (by its index). */
+type MoveKey = MovableSlot | `pill:${number}` | `tag:${number}` | `card:${number}`;
 /** Each rung's hand-placed pill and tag, in rung order. */
 type RungSpots = { pillAt?: Anchor; tagAt?: Anchor }[];
-type Spots = { layout: EditLayout; rungs: RungSpots };
+/** Each Comparison card's hand-placed spot and size, in card order (Dec 8 2026). */
+type CardSpots = { spot?: Anchor; size?: number }[];
+type Spots = { layout: EditLayout; rungs: RungSpots; cards: CardSpots };
+
+/** A Comparison edit's cards (the only style whose cards move and size one by one). */
+const comparisonCards = (plan: CreatorPlan | undefined | null): ComparisonCard[] => (plan?.style === "comparison" ? plan.comparison.cards : []);
+const cardIndexOf = (k: MoveKey) => {
+  const m = /^card:(\d+)$/.exec(k);
+  return m ? Number(m[1]) : null;
+};
+/** A card in a few words, for its chip. */
+function cardChip(k: ComparisonCard): string {
+  const t =
+    k.kind === "big" || k.kind === "check"
+      ? k.text
+      : k.kind === "counter"
+        ? (() => {
+            const last = k.steps[k.steps.length - 1];
+            return last ? `${k.prefix ?? ""}${last.value.toLocaleString("en-US")}` : "Counter";
+          })()
+        : k.kind === "people"
+          ? k.title
+          : k.look === "training"
+            ? "Training player"
+            : "Calendar";
+  return t.length > 18 ? `${t.slice(0, 17)}…` : t;
+}
+/** The Comparison plan with the cards' spots and sizes being placed (live on the preview). */
+function withCardSpots(plan: CreatorPlan | undefined, spots: CardSpots): CreatorPlan | undefined {
+  if (plan?.style !== "comparison") return plan;
+  const cards = plan.comparison.cards.map((k, i) => {
+    const { spot: _s, size: _z, ...rest } = k;
+    void _s;
+    void _z;
+    const x = spots[i];
+    return { ...rest, ...(x?.spot ? { spot: x.spot } : {}), ...(x?.size !== undefined ? { size: x.size } : {}) } as ComparisonCard;
+  });
+  return { ...plan, comparison: { ...plan.comparison, cards } };
+}
 
 const rungOf = (k: MoveKey) => {
   const m = /^(pill|tag):(\d+)$/.exec(k);
@@ -132,11 +171,24 @@ const rungOf = (k: MoveKey) => {
 };
 /** Where that element was placed by hand (undefined = its default spot). */
 function spotOf(m: Spots, k: MoveKey): Anchor | undefined {
+  const ci = cardIndexOf(k);
+  if (ci !== null) return m.cards[ci]?.spot;
   const r = rungOf(k);
   return r ? m.rungs[r.index]?.[r.at] : m.layout[k as MovableSlot];
 }
 /** Place that element (or, with no spot, put it back). */
 function withSpot<T extends Spots>(m: T, k: MoveKey, at: Anchor | undefined): T {
+  const ci = cardIndexOf(k);
+  if (ci !== null) {
+    const cards = m.cards.map((x, i) => {
+      if (i !== ci) return x;
+      const next = { ...x };
+      if (at) next.spot = at;
+      else delete next.spot;
+      return next;
+    });
+    return { ...m, cards };
+  }
   const r = rungOf(k);
   if (r) {
     const rungs = m.rungs.map((x, i) => {
@@ -245,7 +297,15 @@ export function EditCard({
   const [busy, setBusy] = useState<{ label: string; detail?: string } | null>(null);
   const [seek, setSeek] = useState<{ t: number; n: number; still?: boolean } | null>(null);
   // Move mode: tap or drag on the preview to place the picked element (a reaction video's corner video also has a size and captions).
-  const [moving, setMoving] = useState<{ slot: MoveKey; layout: EditLayout; rungs: RungSpots; pip?: { size: PipSize; captions: boolean }; captionScale: number; cardScale: number } | null>(null);
+  const [moving, setMoving] = useState<{
+    slot: MoveKey;
+    layout: EditLayout;
+    rungs: RungSpots;
+    cards: CardSpots;
+    pip?: { size: PipSize; captions: boolean };
+    captionScale: number;
+    cardScale: number;
+  } | null>(null);
   const dragging = useRef(false);
   // Sizing a clip's 9:16 window: drag it on the preview, resize from its corner or the slider.
   const [cueDraft, setCueDraft] = useState<{ index: number; box: MediaBox; fit: "fill" | "fit" } | null>(null);
@@ -429,6 +489,10 @@ export function EditCard({
       const pill = plan?.style === "keynote" ? plan.keynote.pill : undefined;
       if (firstCard) list.push({ slot: "cards", label: firstCard.kind === "calendar" && plan?.style !== "keynote" ? "Cards & button" : "Cards", t: Math.min(firstCard.start + (firstCard.kind === "calendar" ? 1.8 : 0.6), firstCard.end) });
       else if (pill) list.push({ slot: "cards", label: "Closing button", t: pill.at + 1 });
+      // Comparison (Dec 8 2026): every card on its own (above her head by default), sized one by one.
+      comparisonCards(plan).forEach((k, i) =>
+        list.push({ slot: `card:${i}`, label: cardChip(k), t: Math.min(k.start + (k.kind === "calendar" ? 1.8 : 0.6), k.kind === "calendar" ? k.start + 3 : k.end) })
+      );
     }
     const pip = latest.props?.pip;
     if (pip) list.push({ slot: "pip", label: "Corner video", t: (pip.windows[0]?.start ?? 0) + 0.5 });
@@ -556,6 +620,7 @@ export function EditCard({
       slot: first.slot,
       layout: { ...(latest.props.overlays.layout ?? {}) },
       rungs: latest.props.overlays.rungs.map((r) => ({ ...(r.pillAt ? { pillAt: r.pillAt } : {}), ...(r.tagAt ? { tagAt: r.tagAt } : {}) })),
+      cards: comparisonCards(latest.props.creator).map((k) => ({ ...(k.spot ? { spot: k.spot } : {}), ...(k.size !== undefined ? { size: k.size } : {}) })),
       ...(pip ? { pip: { size: pip.size ?? "m", captions: pip.captions !== false } } : {}),
       captionScale: latest.props.overlays.captionStyle?.scale ?? 1,
       cardScale: latest.props.overlays.sizes?.cards ?? 1,
@@ -643,6 +708,7 @@ export function EditCard({
       ...(moving.pip ? { pip: moving.pip } : {}),
       captionScale: moving.captionScale,
       cardScale: moving.cardScale,
+      ...(moving.cards.length ? { cards: moving.cards.map((x) => ({ spot: x.spot ?? null, size: x.size ?? null })) } : {}),
     });
     setBusy(null);
     if (r.ok) {
@@ -785,6 +851,7 @@ export function EditCard({
             moving.cardScale
           ),
           ...(props.pip && moving.pip ? { pip: { ...props.pip, ...moving.pip } } : {}),
+          ...(props.creator?.style === "comparison" ? { creator: withCardSpots(props.creator, moving.cards) } : {}),
         }
       : props;
   const D = latest?.durationS ?? 0;
@@ -1363,6 +1430,67 @@ export function EditCard({
                           {key === "cardScale" && isCreatorStyle(latest.style) && (
                             <p className="text-[11px] text-neutral-400">All the cards (and the closing button) move and size together, so they keep one spot through the video.</p>
                           )}
+                        </div>
+                      );
+                    })()}
+                  {cardIndexOf(moving.slot) !== null &&
+                    (() => {
+                      const i = cardIndexOf(moving.slot)!;
+                      const card = comparisonCards(latest.props?.creator)[i];
+                      if (!card) return null;
+                      const usual = comparisonSizeOf({ kind: card.kind });
+                      const value = moving.cards[i]?.size ?? usual;
+                      const setCard = (change: (x: CardSpots[number]) => CardSpots[number]) =>
+                        setMoving((m) => (m ? { ...m, cards: m.cards.map((x, j) => (j === i ? change(x) : x)) } : m));
+                      const sizeTo = (v: number | undefined) =>
+                        setCard((x) => {
+                          const next = { ...x };
+                          if (v === undefined) delete next.size;
+                          else next.size = v;
+                          return next;
+                        });
+                      const head = vertical ? HEAD_SPOT.tall : HEAD_SPOT.wide;
+                      const chest = vertical ? CHEST_SPOT.tall : CHEST_SPOT.wide;
+                      return (
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span className="text-xs font-semibold text-neutral-400">Size</span>
+                            <input
+                              type="range"
+                              min={0.4}
+                              max={1.8}
+                              step={0.05}
+                              value={value}
+                              onChange={(e) => sizeTo(Math.round(Number(e.target.value) * 100) / 100)}
+                              className="h-9 w-44 accent-cyan-500"
+                              aria-label="This card's size"
+                            />
+                            <span className="w-12 text-xs font-bold text-white" style={NUM_FONT}>
+                              {Math.round(value * 100)}%
+                            </span>
+                            {value !== usual && (
+                              <button type="button" onClick={() => sizeTo(undefined)} className="text-xs font-semibold text-neutral-500 hover:text-white">
+                                Usual size
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setCard((x) => ({ ...x, spot: { ...head }, size: x.size ?? HEAD_CARD_SIZE }))}
+                              className="min-h-9 rounded-full border border-white/10 bg-white/5 px-3 text-xs font-bold text-neutral-200 hover:text-white"
+                            >
+                              Above her head
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCard((x) => ({ ...x, spot: { ...chest }, size: x.size ?? 1 }))}
+                              className="min-h-9 rounded-full border border-white/10 bg-white/5 px-3 text-xs font-bold text-neutral-200 hover:text-white"
+                            >
+                              On her chest
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-neutral-400">Only this card moves and sizes; the others keep their spot.</p>
                         </div>
                       );
                     })()}
@@ -2356,7 +2484,19 @@ export function EditCard({
 
 /** A tiny drawing of each style's layout, for the picker. */
 /** The new way's looks, drawn small. */
-function NewStyleMock({ style }: { style: "cinematic" | "keynote" | "mix" }) {
+function NewStyleMock({ style }: { style: NewStyle }) {
+  if (style === "comparison")
+    return (
+      <div className="relative h-[92px] w-[52px] shrink-0 overflow-hidden rounded-lg border border-white/15 bg-gradient-to-b from-[#3a2a1f] to-[#0e0b12]">
+        <div className="absolute bottom-0 left-1/2 h-[40%] w-[60%] -translate-x-1/2 rounded-t-full bg-slate-400/40" />
+        <div className="absolute bottom-[38%] left-1/2 aspect-square w-[34%] -translate-x-1/2 rounded-full bg-slate-300/50" />
+        <div className="absolute inset-x-2 top-[10%] flex h-[16px] items-center justify-center rounded-[4px] border border-white/40 bg-white/20 text-[7px] font-black text-white">$10M</div>
+        <div className="absolute inset-x-1 top-[66%] text-center leading-none">
+          <div className="text-[5px] font-semibold text-white">the $1M firm</div>
+          <div className="bg-gradient-to-r from-sky-300 via-cyan-400 to-teal-300 bg-clip-text text-[9px] font-black text-transparent">vs $10M</div>
+        </div>
+      </div>
+    );
   if (style === "mix")
     return (
       <div className="relative h-[92px] w-[52px] shrink-0 overflow-hidden rounded-lg border border-white/15 bg-gradient-to-b from-[#3a2a1f] to-[#0e0b12]">
