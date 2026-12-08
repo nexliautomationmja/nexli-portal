@@ -15,7 +15,7 @@ import {
 } from "@/lib/creative-studio/tables";
 import { renderProps } from "@/lib/creative-studio/edit-service";
 import { framesFor, isCrash, isRateLimit, lambdaLimits, presignOutput, renderState, renderersFor, startRender } from "@/lib/creative-studio/remotion";
-import { COOLDOWN_MS, LIVE_MS, MAX_RENDER_ATTEMPTS, STARTING_STALE_MS, liveRenders, plainError } from "@/lib/creative-studio/render-queue";
+import { COOLDOWN_MS, LIVE_MS, MAX_RENDER_ATTEMPTS, STARTING_STALE_MS, liveRenders, plainError, withStartGate } from "@/lib/creative-studio/render-queue";
 import { probeSpecs, tempDir } from "@/lib/creative-studio/autocut";
 import { writeStorage } from "@/lib/creative-studio/frames";
 import { claimPoll, releasePoll } from "@/lib/creative-studio/render";
@@ -104,23 +104,27 @@ export async function startFeedIfFree(feed: Feed): Promise<"started" | "waiting"
 
   const limits = await lambdaLimits();
   const live = new Date(Date.now() - LIVE_MS);
-  const [claimed] = await db
-    .update(creativeFeedRenders)
-    .set({ renderId: STARTING, updatedAt: new Date() })
-    .where(
-      and(
-        eq(creativeFeedRenders.id, feed.id),
-        eq(creativeFeedRenders.status, "rendering"),
-        isNull(creativeFeedRenders.renderId),
-        sql`${liveRenders(live)} < ${limits.parallel}`,
-        sql`NOT EXISTS (SELECT 1 FROM ${creativeEdits} WHERE ${and(
-          eq(creativeEdits.status, "rendering"),
-          isNull(creativeEdits.renderId),
-          gt(creativeEdits.updatedAt, live)
-        )})`
+  // One start at a time across the account (withStartGate in render-queue.ts).
+  const claimed = await withStartGate(async () => {
+    const [row] = await db
+      .update(creativeFeedRenders)
+      .set({ renderId: STARTING, updatedAt: new Date() })
+      .where(
+        and(
+          eq(creativeFeedRenders.id, feed.id),
+          eq(creativeFeedRenders.status, "rendering"),
+          isNull(creativeFeedRenders.renderId),
+          sql`${liveRenders(live)} < ${limits.parallel}`,
+          sql`NOT EXISTS (SELECT 1 FROM ${creativeEdits} WHERE ${and(
+            eq(creativeEdits.status, "rendering"),
+            isNull(creativeEdits.renderId),
+            gt(creativeEdits.updatedAt, live)
+          )})`
+        )
       )
-    )
-    .returning({ id: creativeFeedRenders.id });
+      .returning({ id: creativeFeedRenders.id });
+    return row ?? null;
+  });
   if (!claimed) return "waiting";
 
   try {

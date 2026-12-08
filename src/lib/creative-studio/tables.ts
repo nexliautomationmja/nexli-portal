@@ -1348,6 +1348,14 @@ export function ensureCreativeStudioTables(): Promise<void> {
       `);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_feed_renders_project_idx" ON "creative_feed_renders" ("project_id")`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS "creative_feed_renders_status_idx" ON "creative_feed_renders" ("status", "updated_at")`);
+      // Dec 7 2026: one render start at a time across the account (render-queue.ts withStartGate).
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "creative_render_gate" (
+          "id" integer PRIMARY KEY,
+          "holder" text,
+          "at" timestamptz
+        )
+      `);
       // Dec 7 2026: brand logos in the captions (brand-logos.ts), one per brand per workspace.
       await db.execute(sql`
         CREATE TABLE IF NOT EXISTS "creative_brand_logos" (

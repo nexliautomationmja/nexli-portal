@@ -488,17 +488,16 @@ function Board({ video, onVideo, drive, currentId }: { video: YoutubeVideoView; 
             />
           )}
           {toRender.length > 0 && (
-            <>
-              <Action
+            <Action
               tone={tone.action}
-                text={`${toRender.length} ${tone.part} edit${toRender.length > 1 ? "s" : ""} ready. Watch them on their pages, then render.`}
-                button={`Render ${toRender.length} ${tone.part}${toRender.length > 1 ? "s" : ""}`}
-                onClick={() => void each(toRender, "Starting renders", 2, (v) => send(api(`${v.id}/edit/render`), "POST"))}
-                disabled={Boolean(bulk)}
-              />
-              <AwsLimitNote />
-            </>
+              text={`${toRender.length} ${tone.part} edit${toRender.length > 1 ? "s" : ""} ready. Watch them on their pages, then render.`}
+              button={`Render ${toRender.length} ${tone.part}${toRender.length > 1 ? "s" : ""}`}
+              onClick={() => void each(toRender, "Starting renders", 2, (v) => send(api(`${v.id}/edit/render`), "POST"))}
+              disabled={Boolean(bulk)}
+            />
           )}
+          {/* While parts are ready or rendering: the AWS limit behind how many render at once (hidden once it's high). */}
+          {(toRender.length > 0 || chapters.some((v) => v.edit?.status === "rendering")) && <AwsLimitNote />}
         </div>
       </div>
 

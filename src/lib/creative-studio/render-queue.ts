@@ -61,6 +61,44 @@ export function liveRenders(live: Date) {
   )}))`;
 }
 
+/**
+ * One render start at a time across the account (Dec 7 2026). Two pages (or a
+ * page and the cron) starting different videos at the same moment each read
+ * "0 renders on Lambda" before either had claimed a slot, so both started:
+ * on AWS's 10-copy limit, 2 × 7 copies, and AWS refused both ("Rate
+ * Exceeded"). The slot check + claim now runs inside a one-row gate; the gate
+ * row is updated atomically, so only one request holds it, and a holder that
+ * died lets go after 30 s. If the gate itself can't be reached, the start goes
+ * ahead as it used to.
+ */
+export async function withStartGate<T>(fn: () => Promise<T>): Promise<T | null> {
+  const holder = crypto.randomUUID();
+  let held: unknown[];
+  try {
+    held = rowsOf(
+      await db.execute(sql`
+        INSERT INTO "creative_render_gate" ("id", "holder", "at") VALUES (1, ${holder}, now())
+        ON CONFLICT ("id") DO UPDATE SET "holder" = EXCLUDED."holder", "at" = EXCLUDED."at"
+        WHERE "creative_render_gate"."holder" IS NULL OR "creative_render_gate"."at" < now() - interval '30 seconds'
+        RETURNING "id"
+      `)
+    );
+  } catch (err) {
+    console.warn("[creative-studio] render gate unavailable:", err instanceof Error ? err.message : err);
+    return fn();
+  }
+  if (held.length === 0) return null;
+  try {
+    return await fn();
+  } finally {
+    await db
+      .execute(sql`UPDATE "creative_render_gate" SET "holder" = NULL WHERE "id" = 1 AND "holder" = ${holder}`)
+      .catch(() => {});
+  }
+}
+
+const rowsOf = (r: unknown): unknown[] => (Array.isArray(r) ? r : ((r as { rows?: unknown[] }).rows ?? []));
+
 /** Put an edit in line and start it right away if a slot is free. */
 export async function queueRender(edit: Edit): Promise<void> {
   const [queued] = await db
@@ -97,20 +135,23 @@ export async function startIfFree(edit: Edit): Promise<"started" | "waiting" | "
 
   const limits = await lambdaLimits();
   const live = new Date(Date.now() - LIVE_MS);
-  // One statement claims the slot only while the account has room, so two
-  // pages polling at once can't both start (a near-tie just retries below).
-  const [claimed] = await db
-    .update(creativeEdits)
-    .set({ renderId: STARTING, updatedAt: new Date() })
-    .where(
-      and(
-        eq(creativeEdits.id, edit.id),
-        eq(creativeEdits.status, "rendering"),
-        isNull(creativeEdits.renderId),
-        sql`${liveRenders(live)} < ${limits.parallel}`
+  // Claims the slot only while the account has room, one start at a time
+  // (withStartGate), so two pages polling at once can't both start.
+  const claimed = await withStartGate(async () => {
+    const [row] = await db
+      .update(creativeEdits)
+      .set({ renderId: STARTING, updatedAt: new Date() })
+      .where(
+        and(
+          eq(creativeEdits.id, edit.id),
+          eq(creativeEdits.status, "rendering"),
+          isNull(creativeEdits.renderId),
+          sql`${liveRenders(live)} < ${limits.parallel}`
+        )
       )
-    )
-    .returning({ id: creativeEdits.id });
+      .returning({ id: creativeEdits.id });
+    return row ?? null;
+  });
   if (!claimed) return "waiting";
 
   try {
