@@ -1,4 +1,4 @@
-import { DocCover, DocFooter, DocQuestions, DocSectionHead, InkView } from "@/components/sales-calls/doc";
+import { DocCover, DocFooter, Page, DocQuestions, DocSectionHead, InkView } from "@/components/sales-calls/doc";
 import { BODY_FONT, DOC } from "@/lib/sales-calls/doc-style";
 import { SHARED_SECTIONS } from "@/lib/sales-calls/template";
 import type { ApplicationInfo, SectionNotes } from "@/lib/sales-calls/types";
@@ -16,6 +16,7 @@ export function NotesDocument({
   notes,
   application,
   analysisHref,
+  embedded = false,
 }: {
   name: string;
   firm: string | null;
@@ -24,6 +25,8 @@ export function NotesDocument({
   application: ApplicationInfo | null;
   /** Their Bottleneck Analysis, when there is one. */
   analysisHref?: string | null;
+  /** Inside the portal (a preview): the document alone, no page around it. */
+  embedded?: boolean;
 }) {
   const first = name.trim().split(/\s+/)[0];
   const made = new Date(iso);
@@ -38,8 +41,11 @@ export function NotesDocument({
     : [];
 
   return (
-    <main className="min-h-screen bg-[#060b18] sm:px-4 sm:py-10" style={{ fontFamily: BODY_FONT }}>
-      <article className="mx-auto max-w-3xl overflow-hidden shadow-2xl shadow-black/60 sm:rounded-3xl" style={{ background: DOC.page, color: DOC.body }}>
+    <Page embedded={embedded}>
+      <article
+        className={`mx-auto max-w-3xl overflow-hidden ${embedded ? "rounded-3xl border border-white/10" : "shadow-2xl shadow-black/60 sm:rounded-3xl"}`}
+        style={{ background: DOC.page, color: DOC.body, fontFamily: BODY_FONT }}
+      >
         <DocCover label="Call notes" title={firm || name} sub={`Prepared for ${name} · ${date}`} />
         <div className="space-y-12 px-6 py-10 sm:px-10">
           <p className="text-[15px] leading-relaxed">
@@ -96,6 +102,6 @@ export function NotesDocument({
         </div>
         <DocFooter />
       </article>
-    </main>
+    </Page>
   );
 }

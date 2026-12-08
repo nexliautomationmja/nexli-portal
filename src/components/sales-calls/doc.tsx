@@ -9,6 +9,12 @@ import { strokePath } from "@/lib/sales-calls/ink-path";
  * footer.
  */
 
+/** The page around a prospect's document (none inside the portal). */
+export function Page({ embedded, children }: { embedded: boolean; children: React.ReactNode }) {
+  if (embedded) return <>{children}</>;
+  return <main className="min-h-screen bg-[#060b18] sm:px-4 sm:py-10">{children}</main>;
+}
+
 export function DocCover({ label, title, sub }: { label: string; title: string; sub: string }) {
   return (
     <header className="px-6 pb-8 pt-8 sm:px-10 sm:pb-10 sm:pt-10" style={{ background: DOC_COVER }}>

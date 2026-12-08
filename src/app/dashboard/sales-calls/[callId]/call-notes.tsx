@@ -2,8 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronLeft, ExternalLink, Keyboard, Mail, MessageSquareText, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
-import { AiWorking, Button, FIELD, InfoDisclosure, Notice, PageColumn, RainmakerCanvas, Skeleton, Surface } from "@/components/rainmaker";
+import { Check, ChevronLeft, Copy, ExternalLink, Keyboard, Mail, MessageSquareText, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AiWorking, Button, FIELD, InfoDisclosure } from "@/components/rainmaker";
+import { CTA_CLASSES, ConfettiBurst, SECONDARY_BTN, SHIMMER_CONIC, SYNE, ShimmerPill } from "@/components/launch-pad";
+import { ErrorStrip, LaunchPadCanvas } from "@/components/creative-studio/canvas";
+import { NexliMark } from "@/components/sales-calls/nexli-mark";
+import { BottleneckDocument } from "@/components/sales-calls/bottleneck-document";
+import { NotesDocument } from "@/components/sales-calls/notes-document";
 import { DEFAULT_PEN, PenBar, WritingSpace, type PenSettings, type WritingSpaceHandle } from "@/components/sales-calls/ink-pad";
 import { DocCover, DocFooter, DocQuestions, DocSectionHead } from "@/components/sales-calls/doc";
 import { BODY_FONT, DOC } from "@/lib/sales-calls/doc-style";
@@ -12,12 +17,15 @@ import { emptyNotes, type Analysis, type AnalysisArea, type SalesCallView, type 
 import { STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 
 /**
- * One sales call's notes (Dec 8 2026), as a Nexli-branded document: Marcel's
+ * One sales call (Dec 8 2026), laid out like the engagement composer (Launch
+ * Pad: back pill, shimmer pill, Syne heading, numbered steps): 1 · the call
+ * notes, a Nexli-branded document: Marcel's
  * question template with a blank space under each section to write in with
  * the Apple Pencil, in white on the page (Marcel: "a Nexli-branded document,
  * kind of like my SOP document … leave a blank space for me to write"). Saved
- * as he writes. Then he sends the document to the prospect (email or text),
- * and, when he wants it for the email, Claude's Bottleneck Analysis on top.
+ * as he writes. 2 · their Bottleneck Analysis (Claude, scored on Nexli's
+ * method), edited beside a live preview. 3 · send both documents by email or
+ * text, previewed as the prospect will see them.
  */
 
 const api = (id: string, path = "") => `/api/dashboard/sales-calls/${id}${path}`;
@@ -55,6 +63,7 @@ export function CallNotes({ callId }: { callId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, SectionNotes>>({});
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [pen, setPen] = useState<PenSettings>(DEFAULT_PEN);
   // Undo works on the space written in last.
   const spaces = useRef<Record<string, WritingSpaceHandle | null>>({});
@@ -100,6 +109,9 @@ export function CallNotes({ callId }: { callId: string }) {
     },
     [callId]
   );
+  const flushAll = useCallback(async () => {
+    for (const s of Object.keys(pending.current)) await flush(s);
+  }, [flush]);
 
   /** A section changed: shown at once, saved a moment after the writing stops. */
   const change = useCallback(
@@ -132,27 +144,40 @@ export function CallNotes({ callId }: { callId: string }) {
     };
   }, [flush]);
 
-  if (error) {
+  const go = async (n: 1 | 2 | 3) => {
+    await flushAll();
+    setStep(n);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const header = (
+    <header className="grid grid-cols-[auto_1fr_auto] items-center gap-3 pt-4 sm:pt-5">
+      <Link
+        href="/dashboard/sales-calls"
+        className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-white/10 px-3 text-xs font-semibold text-neutral-400 transition hover:bg-white/5 hover:text-white"
+      >
+        <ChevronLeft className="h-3.5 w-3.5" /> Sales calls
+      </Link>
+      <span className="hidden justify-self-center sm:flex">
+        <ShimmerPill conic={SHIMMER_CONIC}>
+          <NexliMark className="h-2.5 w-auto" />
+          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white md:text-xs">Sales call</span>
+        </ShimmerPill>
+      </span>
+      <span className="justify-self-end text-right text-[11px] text-neutral-400 sm:w-[140px]" role="status">
+        {saving === "saving" ? "Saving…" : saving === "saved" ? "✓ Saved" : saving === "failed" ? "Not saved yet, still trying" : "Saves as you write"}
+      </span>
+    </header>
+  );
+
+  if (error || !view) {
     return (
-      <RainmakerCanvas>
-        <PageColumn width="form">
-          <Notice tone="error" title="Couldn't open these notes" className="mt-10">
-            {error}
-          </Notice>
-        </PageColumn>
-      </RainmakerCanvas>
-    );
-  }
-  if (!view) {
-    return (
-      <RainmakerCanvas>
-        <PageColumn width="form">
-          <div className="space-y-4 pt-10">
-            <Skeleton className="h-48" />
-            <Skeleton className="h-96" />
-          </div>
-        </PageColumn>
-      </RainmakerCanvas>
+      <LaunchPadCanvas>
+        <div className="mx-auto max-w-5xl px-3 pb-10 sm:px-6">
+          {header}
+          <div className="mx-auto mt-10 max-w-3xl">{error ? <ErrorStrip>{error}</ErrorStrip> : <div className="h-96 animate-pulse rounded-3xl bg-white/5" />}</div>
+        </div>
+      </LaunchPadCanvas>
     );
   }
 
@@ -160,69 +185,109 @@ export function CallNotes({ callId }: { callId: string }) {
   const made = new Date(view.createdAt);
   const date = (Number.isNaN(made.getTime()) ? new Date() : made).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const h = active ? hist[active] : undefined;
+  const written = SECTIONS.filter((s) => notes[s.id]?.ink.length || notes[s.id]?.text.trim()).length;
+  const lastSent = view.sent[view.sent.length - 1];
+  const steps: { label: string; summary: string }[] = [
+    { label: "Call notes", summary: `${written} of ${SECTIONS.length} written` },
+    { label: "Bottleneck Analysis", summary: view.analysis ? "Written" : "Not written yet" },
+    { label: "Send", summary: lastSent ? `Sent ${new Date(lastSent.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Not sent yet" },
+  ];
+
   return (
-    <RainmakerCanvas>
-      <PageColumn width="form" className="pb-24">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 pt-5 sm:pt-8">
-          <Link
-            href="/dashboard/sales-calls"
-            className="inline-flex min-h-10 items-center gap-1 rounded-full border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-neutral-300 hover:border-white/20 hover:text-white"
-          >
-            <ChevronLeft className="h-4 w-4" /> Sales calls
-          </Link>
-          <span className="text-xs text-neutral-400" role="status">
-            {saving === "saving" ? "Saving…" : saving === "saved" ? "Saved" : saving === "failed" ? "Not saved yet — it keeps trying" : "Saves as you write"}
-          </span>
-        </div>
+    <LaunchPadCanvas>
+      <div className="mx-auto max-w-5xl px-3 pb-10 sm:px-6 sm:pb-20">
+        {header}
 
-        <article className="overflow-hidden rounded-3xl border border-white/10 shadow-2xl shadow-black/40" style={{ background: DOC.page, color: DOC.body, fontFamily: BODY_FONT }}>
-          <DocCover label="Bottleneck Analysis · Call notes" title={view.firm || view.name} sub={`Prepared for ${view.name} · ${date}`} />
-          <div className="px-5 py-8 sm:px-10">
-            <ProspectFacts view={view} onChange={setView} />
+        <h1 className="lp-card mt-5 text-center text-3xl font-bold tracking-tight text-white sm:mt-8 sm:text-5xl" style={SYNE}>
+          {view.name}
+        </h1>
+        {view.firm && <p className="lp-card mt-2 text-center text-sm text-neutral-400">{view.firm}</p>}
 
-            <YoursOnly>{OPENING}</YoursOnly>
+        <nav aria-label="Steps" className="lp-card mx-auto mt-5 flex max-w-3xl items-center gap-1.5 sm:mt-7 sm:gap-2" style={{ animationDelay: "0.05s" }}>
+          {steps.map((st, i) => {
+            const n = (i + 1) as 1 | 2 | 3;
+            const current = n === step;
+            const done = n === 1 ? written > 0 : n === 2 ? Boolean(view.analysis) : Boolean(lastSent);
+            return (
+              <div key={st.label} className={`flex min-w-0 items-center gap-2 ${current ? "flex-1" : "flex-none sm:flex-1"}`}>
+                <button
+                  type="button"
+                  onClick={() => void go(n)}
+                  className={`flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-2xl border px-2 py-2 text-left transition sm:gap-2.5 sm:px-3 ${
+                    current ? "border-cyan-400/50 bg-cyan-500/10 shadow-lg shadow-cyan-500/10" : "border-white/10 bg-white/[0.04] hover:bg-white/[0.07]"
+                  }`}
+                >
+                  <span
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-black ${
+                      current ? "bg-gradient-to-br from-blue-500 to-cyan-400 text-white" : done ? "bg-emerald-500 text-white" : "bg-white/10 text-neutral-400"
+                    }`}
+                  >
+                    {done && !current ? "✓" : n}
+                  </span>
+                  <span className="min-w-0">
+                    <span className={`${current ? "block" : "hidden sm:block"} truncate text-xs font-bold text-white`}>{st.label}</span>
+                    <span className="hidden truncate text-[10px] text-neutral-400 sm:block">{st.summary}</span>
+                  </span>
+                </button>
+                {i < steps.length - 1 && <span className={`hidden h-px w-4 shrink-0 sm:block ${done ? "bg-emerald-400/60" : "bg-white/10"}`} />}
+              </div>
+            );
+          })}
+        </nav>
 
-            <div className="mt-10 space-y-12">
-              {SECTIONS.map((s) => (
-                <SectionBlock
-                  key={s.id}
-                  section={s}
-                  notes={notes[s.id] ?? emptyNotes()}
-                  revenue={a?.annualRevenue ?? null}
-                  pen={pen}
-                  spaceRef={(el) => {
-                    spaces.current[s.id] = el;
-                  }}
-                  onChange={(patch) => change(s.id, patch)}
-                  onUsed={() => setActive(s.id)}
-                  onHistory={(u, r) => setHist((x) => ({ ...x, [s.id]: { u, r } }))}
-                />
-              ))}
+        <div className="mt-6 sm:mt-8">
+          {step === 1 ? (
+            <div className="mx-auto max-w-4xl">
+              <article className="lp-card overflow-hidden rounded-3xl border border-white/10 shadow-2xl shadow-black/40" style={{ background: DOC.page, color: DOC.body, fontFamily: BODY_FONT }}>
+                <DocCover label="Call notes" title={view.firm || view.name} sub={`Prepared for ${view.name} · ${date}`} />
+                <div className="px-5 py-8 sm:px-10">
+                  <ProspectFacts view={view} onChange={setView} />
+                  <YoursOnly>{OPENING}</YoursOnly>
+                  <div className="mt-10 space-y-12">
+                    {SECTIONS.map((s) => (
+                      <SectionBlock
+                        key={s.id}
+                        section={s}
+                        notes={notes[s.id] ?? emptyNotes()}
+                        revenue={a?.annualRevenue ?? null}
+                        pen={pen}
+                        spaceRef={(el) => {
+                          spaces.current[s.id] = el;
+                        }}
+                        onChange={(patch) => change(s.id, patch)}
+                        onUsed={() => setActive(s.id)}
+                        onHistory={(u, r) => setHist((x) => ({ ...x, [s.id]: { u, r } }))}
+                      />
+                    ))}
+                  </div>
+                  <YoursOnly tone="green">{CLOSE}</YoursOnly>
+                </div>
+                <DocFooter />
+              </article>
+
+              <PenBar
+                pen={pen}
+                onPen={setPen}
+                canUndo={Boolean(h?.u)}
+                canRedo={Boolean(h?.r)}
+                onUndo={() => active && spaces.current[active]?.undo()}
+                onRedo={() => active && spaces.current[active]?.redo()}
+              />
+
+              <div className="mt-6 flex justify-end">
+                <button type="button" onClick={() => void go(2)} className={`${CTA_CLASSES} w-full sm:w-auto`}>
+                  Continue · their Bottleneck Analysis →
+                </button>
+              </div>
             </div>
-
-            <YoursOnly tone="green">{CLOSE}</YoursOnly>
-          </div>
-          <DocFooter />
-        </article>
-
-        <PenBar
-          pen={pen}
-          onPen={setPen}
-          canUndo={Boolean(h?.u)}
-          canRedo={Boolean(h?.r)}
-          onUndo={() => active && spaces.current[active]?.undo()}
-          onRedo={() => active && spaces.current[active]?.redo()}
-        />
-
-        <SendPanel
-          view={view}
-          onChange={setView}
-          beforeSend={async () => {
-            for (const s of Object.keys(pending.current)) await flush(s);
-          }}
-        />
-      </PageColumn>
-    </RainmakerCanvas>
+          ) : step === 2 ? (
+            <AnalysisStep view={view} date={date} onChange={setView} beforeDraft={flushAll} onBack={() => void go(1)} onNext={() => void go(3)} />
+          ) : (
+            <SendStep view={view} notes={notes} date={date} onChange={setView} beforeSend={flushAll} onBack={() => void go(2)} onNotes={() => void go(1)} />
+          )}
+        </div>
+      </div>
+    </LaunchPadCanvas>
   );
 }
 
@@ -370,23 +435,37 @@ function SectionBlock({
   );
 }
 
-/** Sending them the document, and Claude's Bottleneck Analysis for the email when wanted. */
-function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChange: (v: SalesCallView) => void; beforeSend: () => Promise<void> }) {
+const lpLabel = "text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400";
+const lpCard = "rounded-3xl border border-white/10 bg-white/[0.04] p-5";
+
+/** Step 2: Claude's Bottleneck Analysis from the notes, edited beside a live preview of the document they'll get. */
+function AnalysisStep({
+  view,
+  date,
+  onChange,
+  beforeDraft,
+  onBack,
+  onNext,
+}: {
+  view: SalesCallView;
+  date: string;
+  onChange: (v: SalesCallView) => void;
+  beforeDraft: () => Promise<void>;
+  onBack: () => void;
+  onNext: () => void;
+}) {
   const [drafting, setDrafting] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Analysis | null>(view.analysis);
   const [saved, setSaved] = useState(JSON.stringify(view.analysis));
   const [busy, setBusy] = useState<string | null>(null);
-  const [email, setEmail] = useState(view.email ?? "");
-  const [sentNote, setSentNote] = useState<string | null>(null);
   const dirty = draft !== null && JSON.stringify(draft) !== saved;
-  const first = view.name.split(/\s+/)[0];
 
   async function write() {
     if (view.analysis && !window.confirm("Write the analysis again from the notes? Your edits to this one will be replaced.")) return;
     setError(null);
     setDrafting(performance.timeOrigin + performance.now());
-    await beforeSend();
+    await beforeDraft();
     const r = await call<{ call: SalesCallView }>(api(view.id, "/analysis"), "POST");
     setDrafting(null);
     if (r.ok) {
@@ -396,7 +475,7 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
     } else setError(r.error);
   }
   async function removeAnalysis() {
-    if (!window.confirm("Take the analysis off? They'll get the notes document only.")) return;
+    if (!window.confirm("Take the analysis off? They'll get the call notes only.")) return;
     setBusy("remove");
     const r = await call<{ call: SalesCallView }>(api(view.id), "PATCH", { analysis: null });
     setBusy(null);
@@ -419,21 +498,6 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
     setError(r.error);
     return false;
   }
-  async function send(via: "email" | "sms" | "link" | "notes") {
-    const what = view.analysis ? "their notes and Bottleneck Analysis" : "their call notes";
-    if (via === "email" && !window.confirm(`Email ${what} to ${email}?`)) return;
-    if (via === "sms" && !window.confirm(`Text ${view.name} the link to ${what}${view.phone ? ` (${view.phone})` : ""}?`)) return;
-    await beforeSend();
-    if (!(await saveEdits())) return;
-    setBusy(via);
-    setError(null);
-    const r = await call<{ call: SalesCallView }>(api(view.id, "/send"), "POST", { via: via === "notes" ? "link" : via, ...(via === "email" ? { to: email } : {}) });
-    setBusy(null);
-    if (!r.ok) return setError(r.error);
-    onChange(r.data.call);
-    if ((via === "link" || via === "notes") && r.data.call.shareUrl) window.open(via === "notes" ? `${r.data.call.shareUrl}/notes` : r.data.call.shareUrl, "_blank", "noopener");
-    else setSentNote(via === "email" ? `Emailed to ${email}.` : "Texted.");
-  }
 
   const set = (patch: Partial<Analysis>) => setDraft((d) => (d ? { ...d, ...patch } : d));
   const setArea = (id: string, patch: Partial<AnalysisArea>) => setDraft((d) => (d ? { ...d, areas: (d.areas ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)) } : d));
@@ -444,128 +508,131 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
     <textarea value={value} onChange={(e) => onValue(e.target.value)} rows={rows} aria-label={label} className={`${FIELD} resize-y`} />
   );
 
-  return (
-    <div className="mt-8 space-y-6">
-      {error && (
-        <Notice tone="error" onClose={() => setError(null)}>
-          {error}
-        </Notice>
-      )}
+  const footer = (
+    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <button type="button" onClick={onBack} className={`${SECONDARY_BTN} w-full sm:w-auto`}>
+        ← Back to the notes
+      </button>
+      <button
+        type="button"
+        onClick={async () => {
+          if (await saveEdits()) onNext();
+        }}
+        className={`${CTA_CLASSES} w-full sm:w-auto`}
+      >
+        {view.analysis ? "Continue · send it →" : "Skip · send just the notes →"}
+      </button>
+    </div>
+  );
 
-      <Surface elevated className="p-4 sm:p-6">
-        <h2 className="text-xl font-bold text-white">Send {first} the document</h2>
-        <p className="mt-1 text-sm text-neutral-400">
-          {view.analysis
-            ? "They get two Nexli documents: their Bottleneck Analysis, and your handwritten call notes a tap away."
-            : "They get your handwritten call notes as a Nexli document. Write their Bottleneck Analysis below to send that too."}{" "}
-          Your coaching notes, the tie-down and the offer line are never in them.
-        </p>
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {view.analysis && (
-            <Button variant="ghost" onClick={() => void send("link")} busy={busy === "link"}>
-              <ExternalLink className="h-4 w-4" /> Preview the analysis
-            </Button>
-          )}
-          <Button variant="ghost" onClick={() => void send("notes")} busy={busy === "notes"}>
-            <ExternalLink className="h-4 w-4" /> Preview the call notes
-          </Button>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <input value={email} onChange={(e) => setEmail(e.target.value)} inputMode="email" placeholder="their@email.com" aria-label="Their email" className={`${FIELD} max-w-xs`} />
-          <Button onClick={() => void send("email")} disabled={!email.trim()} busy={busy === "email"}>
-            <Mail className="h-4 w-4" /> Send by email
-          </Button>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => void send("sms")} disabled={!view.ghlContactId} busy={busy === "sms"}>
-            <MessageSquareText className="h-4 w-4" /> Send by text
-          </Button>
-          <span className="text-xs text-neutral-400">
-            {view.ghlContactId
-              ? `“Hi ${first}, it's Marcel from Nexli. Thanks for the call today. Here are your notes${view.analysis ? " and your plan of action" : ""} from our Bottleneck Analysis…” + their link`
-              : "Texts go through GHL: start the notes from their Pipeline card so they're linked to their contact."}
+  if (drafting !== null) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        <AiWorking title="Claude is reading your notes and scoring the firm…" startedAt={drafting} note="Your handwriting, area by area, against Nexli's method. Usually under a minute." />
+      </div>
+    );
+  }
+
+  if (!draft) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-5">
+        {error && <ErrorStrip onClose={() => setError(null)}>{error}</ErrorStrip>}
+        <div className="lp-card rounded-3xl border border-cyan-400/25 bg-gradient-to-br from-blue-600/[0.14] via-white/[0.03] to-cyan-500/[0.10] p-6 text-center sm:p-10">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-cyan-500/15 ring-1 ring-cyan-400/30">
+            <Sparkles className="h-6 w-6 text-cyan-200" />
           </span>
+          <p className="mt-4 text-xl font-bold text-white sm:text-2xl" style={SYNE}>
+            Their Bottleneck Analysis
+          </p>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-neutral-400">
+            Claude reads your handwritten notes and breaks them down the Nexli way: client acquisition, revenue and growth, capacity, offer and focus, and the sales process, each
+            scored with what we heard, what it&apos;s costing them and what good looks like. Then their #1 bottleneck and a plan of action, as its own Nexli document.
+          </p>
+          <button type="button" onClick={() => void write()} className={`${CTA_CLASSES} mx-auto mt-6`}>
+            <Sparkles className="h-4 w-4" /> Write their analysis
+          </button>
         </div>
-        {sentNote && <p className="mt-3 text-sm text-emerald-300">{sentNote}</p>}
-        {view.sent.length > 0 && (
-          <ul className="mt-3 space-y-1 text-xs text-neutral-400">
-            {view.sent.map((s, i) => (
-              <li key={i}>
-                {s.via === "email" ? "Emailed" : "Texted"} {s.to} · {new Date(s.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Surface>
+        {footer}
+      </div>
+    );
+  }
 
-      <Surface className="p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-bold text-white">Their Bottleneck Analysis</h2>
-            <p className="mt-1 text-sm text-neutral-400">
-              Its own Nexli document. Claude breaks down your handwritten notes the Nexli way: the five areas (acquisition, revenue and growth, capacity, offer and focus, sales process), each scored with what we heard, what it&apos;s costing them and what good looks like, then their #1 bottleneck and a plan of action. Edit anything before sending.
-            </p>
+  return (
+    <div className="space-y-5">
+      {error && <ErrorStrip onClose={() => setError(null)}>{error}</ErrorStrip>}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,420px)_1fr]">
+        <div className="space-y-4">
+          <div className={lpCard}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className={lpLabel}>Bottleneck Analysis</p>
+              <div className="flex gap-1">
+                <button type="button" onClick={() => void removeAnalysis()} disabled={Boolean(busy)} className="inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-neutral-400 hover:text-rose-300">
+                  <Trash2 className="h-3.5 w-3.5" /> Take it off
+                </button>
+                <button type="button" onClick={() => void write()} disabled={Boolean(busy)} className="inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-cyan-300 hover:text-white">
+                  <Sparkles className="h-3.5 w-3.5" /> Write it again
+                </button>
+              </div>
+            </div>
+            <div className="mt-4 space-y-4">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-neutral-400">Headline (the email&apos;s subject)</span>
+                <input value={draft.headline} onChange={(e) => set({ headline: e.target.value })} className={FIELD} />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-neutral-400">Opening</span>
+                {area(draft.intro, (v) => set({ intro: v }), "Opening")}
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-neutral-400">Where they want to be</span>
+                {area(draft.goal, (v) => set({ goal: v }), "Where they want to be", 2)}
+              </label>
+            </div>
           </div>
-          <div className="flex gap-2">
-            {view.analysis && (
-              <Button variant="ghost" onClick={() => void removeAnalysis()} busy={busy === "remove"}>
-                <Trash2 className="h-4 w-4" /> Take it off
-              </Button>
-            )}
-            <Button onClick={() => void write()} disabled={drafting !== null || Boolean(busy)} variant={view.analysis ? "secondary" : "primary"}>
-              <Sparkles className="h-4 w-4" /> {view.analysis ? "Write it again" : "Write their analysis"}
-            </Button>
-          </div>
-        </div>
-        {drafting !== null && (
-          <div className="mt-4">
-            <AiWorking title="Claude is reading your notes and writing their analysis…" startedAt={drafting} note="Usually under a minute." />
-          </div>
-        )}
-        {draft && drafting === null && (
-          <div className="mt-5 space-y-5">
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-neutral-400">Headline (the email&apos;s subject)</span>
-              <input value={draft.headline} onChange={(e) => set({ headline: e.target.value })} className={FIELD} />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-neutral-400">Opening</span>
-              {area(draft.intro, (v) => set({ intro: v }), "Opening")}
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-neutral-400">Where they want to be</span>
-              {area(draft.goal, (v) => set({ goal: v }), "Where they want to be", 2)}
-            </label>
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-neutral-400">The five areas</p>
+
+          <div className={lpCard}>
+            <p className={lpLabel}>The five areas</p>
+            <div className="mt-3 space-y-2">
               {(draft.areas ?? []).map((x) => (
-                <div key={x.id} className="space-y-1.5 rounded-xl border border-white/10 bg-white/[0.02] p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                <details key={x.id} className="group rounded-2xl border border-white/10 bg-white/[0.03]" open={x.status !== "not-discussed" && x.status !== "in-place"}>
+                  <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 [&::-webkit-details-marker]:hidden">
                     <span className="text-sm font-bold text-white">{x.name}</span>
-                    <select value={x.status} onChange={(e) => setArea(x.id, { status: e.target.value as AreaStatus })} aria-label={`${x.name} status`} className={`${FIELD} w-auto`}>
+                    <select
+                      value={x.status}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => setArea(x.id, { status: e.target.value as AreaStatus })}
+                      aria-label={`${x.name} status`}
+                      className="min-h-9 rounded-full border border-white/10 bg-white/[0.06] px-3 text-xs font-bold text-white outline-none focus:border-cyan-400/60"
+                    >
                       {(Object.keys(STATUS_LABEL) as AreaStatus[]).map((k) => (
                         <option key={k} value={k}>
                           {STATUS_LABEL[k]}
                         </option>
                       ))}
                     </select>
-                  </div>
-                  {x.status !== "not-discussed" &&
-                    (
-                      [
-                        ["heard", "What we heard"],
-                        ["impact", "What it's costing them"],
-                        ["fix", "What good looks like"],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <label key={k} className="block space-y-1">
-                        <span className="text-[11px] font-semibold text-neutral-500">{label}</span>
-                        <textarea value={x[k]} onChange={(e) => setArea(x.id, { [k]: e.target.value })} rows={2} className={`${FIELD} resize-y`} />
-                      </label>
-                    ))}
-                </div>
+                  </summary>
+                  {x.status !== "not-discussed" && (
+                    <div className="space-y-2 px-3.5 pb-3.5">
+                      {(
+                        [
+                          ["heard", "What we heard"],
+                          ["impact", "What it's costing them"],
+                          ["fix", "What good looks like"],
+                        ] as const
+                      ).map(([k, label]) => (
+                        <label key={k} className="block space-y-1">
+                          <span className="text-[11px] font-semibold text-neutral-500">{label}</span>
+                          <textarea value={x[k]} onChange={(e) => setArea(x.id, { [k]: e.target.value })} rows={2} className={`${FIELD} resize-y`} />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </details>
               ))}
             </div>
+          </div>
+
+          <div className={`${lpCard} space-y-5`}>
             <EditList
               title="Their biggest bottlenecks (the first is #1)"
               items={draft.bottlenecks.map((b) => [b.title, b.why])}
@@ -603,8 +670,238 @@ function SendPanel({ view, onChange, beforeSend }: { view: SalesCallView; onChan
               <Check className="h-4 w-4" /> {dirty ? "Save changes" : "Saved"}
             </Button>
           </div>
-        )}
-      </Surface>
+        </div>
+
+        <div className="min-w-0">
+          <div className="lg:sticky lg:top-4">
+            <p className={`${lpLabel} mb-2`}>What they&apos;ll see{dirty ? " · as you edit" : ""}</p>
+            <div className="cs-scroll lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
+              <BottleneckDocument embedded name={view.name} firm={view.firm} date={view.createdAt || date} analysis={draft} notesHref={null} />
+            </div>
+          </div>
+        </div>
+      </div>
+      {footer}
+    </div>
+  );
+}
+
+/** Step 3: send them both documents, previewed as they'll see them; a sent card when it's gone. */
+function SendStep({
+  view,
+  notes,
+  date,
+  onChange,
+  beforeSend,
+  onBack,
+  onNotes,
+}: {
+  view: SalesCallView;
+  notes: Record<string, SectionNotes>;
+  date: string;
+  onChange: (v: SalesCallView) => void;
+  beforeSend: () => Promise<void>;
+  onBack: () => void;
+  onNotes: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [email, setEmail] = useState(view.email ?? "");
+  const [tab, setTab] = useState<"analysis" | "notes">(view.analysis ? "analysis" : "notes");
+  const [sent, setSent] = useState<{ via: "email" | "sms"; to: string } | null>(null);
+  const [burst, setBurst] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const first = view.name.split(/\s+/)[0];
+  const what = view.analysis ? "their Bottleneck Analysis and call notes" : "their call notes";
+
+  async function send(via: "email" | "sms" | "link" | "notes") {
+    if (via === "email" && !window.confirm(`Email ${what} to ${email}?`)) return;
+    if (via === "sms" && !window.confirm(`Text ${view.name} the link to ${what}${view.phone ? ` (${view.phone})` : ""}?`)) return;
+    await beforeSend();
+    setBusy(via);
+    setError(null);
+    const r = await call<{ call: SalesCallView }>(api(view.id, "/send"), "POST", { via: via === "notes" ? "link" : via, ...(via === "email" ? { to: email } : {}) });
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    onChange(r.data.call);
+    if (via === "link" || via === "notes") {
+      if (r.data.call.shareUrl) window.open(via === "notes" ? `${r.data.call.shareUrl}/notes` : r.data.call.shareUrl, "_blank", "noopener");
+      return;
+    }
+    setSent({ via, to: via === "email" ? email : (view.phone ?? "their phone") });
+    setBurst((b) => b + 1);
+  }
+  async function copyLink() {
+    const url = view.shareUrl;
+    if (!url) return;
+    await navigator.clipboard.writeText(url).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  }
+
+  if (sent) {
+    return (
+      <>
+        <ConfettiBurst burst={burst} />
+        <div className="lp-card mx-auto max-w-2xl rounded-3xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/10 via-white/[0.03] to-cyan-500/10 p-5 text-center shadow-2xl shadow-emerald-600/10 sm:p-8">
+          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/20 text-3xl text-emerald-200 ring-1 ring-emerald-400/40" style={{ animation: "lp-check-bounce 0.6s ease-out both" }}>
+            ✓
+          </span>
+          <p className="mt-4 text-lg font-bold text-white" style={SYNE}>
+            {first}&apos;s {view.analysis ? "Bottleneck Analysis is" : "call notes are"} on the way
+          </p>
+          <p className="mt-1 text-sm text-neutral-400">
+            {sent.via === "email" ? "They'll get an email" : "They'll get a text"} with a link to {view.analysis ? "their analysis, with the call notes a tap away" : "their notes"}.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3 text-left">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-cyan-400 text-sm font-black text-white">{view.name.charAt(0).toUpperCase()}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-white">{view.name}</span>
+              <span className="block truncate text-[11px] text-neutral-400">{sent.to}</span>
+            </span>
+            {view.shareUrl && (
+              <button
+                type="button"
+                onClick={() => void copyLink()}
+                className={`min-h-10 w-full shrink-0 rounded-full px-3 text-xs font-bold transition sm:min-h-0 sm:w-auto sm:py-1.5 sm:text-[11px] ${copied ? "bg-emerald-500/25 text-emerald-100" : "bg-white/10 text-white hover:bg-white/20"}`}
+              >
+                {copied ? "✓ Copied" : "Copy their link"}
+              </button>
+            )}
+          </div>
+          <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row sm:flex-wrap">
+            {view.shareUrl && (
+              <a href={view.shareUrl} target="_blank" rel="noopener noreferrer" className={CTA_CLASSES}>
+                See what they see
+              </a>
+            )}
+            <button type="button" onClick={() => setSent(null)} className={SECONDARY_BTN}>
+              Send it another way
+            </button>
+            <Link href="/dashboard/sales-calls" className={SECONDARY_BTN}>
+              All sales calls
+            </Link>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {error && <ErrorStrip onClose={() => setError(null)}>{error}</ErrorStrip>}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,380px)_1fr]">
+        <div className="space-y-4">
+          <div className={lpCard}>
+            <p className={lpLabel}>Sending</p>
+            <p className="mt-2 text-sm text-neutral-300">
+              {view.analysis ? (
+                <>
+                  <span className="font-semibold text-white">Two Nexli documents:</span> their Bottleneck Analysis, with your handwritten call notes a tap away.
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold text-white">Your handwritten call notes</span> as a Nexli document.{" "}
+                  <button type="button" onClick={onBack} className="font-semibold text-cyan-300 hover:text-white">
+                    Write their analysis
+                  </button>{" "}
+                  to send that too.
+                </>
+              )}
+            </p>
+            <p className="mt-2 text-[11px] text-neutral-500">Your coaching notes, the tie-down and the offer line are never in them.</p>
+          </div>
+
+          <div className={lpCard}>
+            <p className={lpLabel}>By email</p>
+            <input value={email} onChange={(e) => setEmail(e.target.value)} inputMode="email" placeholder="their@email.com" aria-label="Their email" className={`${FIELD} mt-3`} />
+            <button type="button" onClick={() => void send("email")} disabled={!email.trim() || Boolean(busy)} className={`${CTA_CLASSES} mt-3 w-full`}>
+              <Mail className="h-4 w-4" /> {busy === "email" ? "Sending…" : `Email it to ${first}`}
+            </button>
+          </div>
+
+          <div className={lpCard}>
+            <p className={lpLabel}>By text</p>
+            {view.ghlContactId ? (
+              <>
+                <p className="mt-2 rounded-2xl border border-white/10 bg-black/20 px-3.5 py-3 text-xs leading-relaxed text-neutral-300">
+                  Hi {first}, it&apos;s Marcel from Nexli. Thanks for the call today. Here are your notes{view.analysis ? " and your plan of action" : ""} from our Bottleneck Analysis: <span className="text-cyan-300">their link</span>
+                </p>
+                <button type="button" onClick={() => void send("sms")} disabled={Boolean(busy)} className={`${SECONDARY_BTN} mt-3 inline-flex w-full items-center justify-center gap-2`}>
+                  <MessageSquareText className="h-4 w-4" /> {busy === "sms" ? "Sending…" : `Text it to ${first}`}
+                </button>
+              </>
+            ) : (
+              <p className="mt-2 text-xs text-neutral-400">Texts go through GHL: start the notes from their Pipeline card so they&apos;re linked to their contact.</p>
+            )}
+          </div>
+
+          {view.sent.length > 0 && (
+            <div className={lpCard}>
+              <p className={lpLabel}>Sent</p>
+              <ul className="mt-2 space-y-1.5 text-xs text-neutral-300">
+                {view.sent.map((s, i) => (
+                  <li key={i} className="flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      {s.via === "email" ? "Emailed" : "Texted"} {s.to}
+                    </span>
+                    <span className="shrink-0 text-neutral-500">{new Date(s.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                  </li>
+                ))}
+              </ul>
+              {view.shareUrl && (
+                <button type="button" onClick={() => void copyLink()} className="mt-3 inline-flex min-h-9 items-center gap-1.5 text-[11px] font-semibold text-cyan-300 hover:text-white">
+                  <Copy className="h-3.5 w-3.5" /> {copied ? "Copied" : "Copy their link"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="min-w-0">
+          <div className="lg:sticky lg:top-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-full border border-white/10 bg-white/[0.04] p-1 text-xs font-bold">
+                {(
+                  [
+                    ["analysis", "Bottleneck Analysis"],
+                    ["notes", "Call notes"],
+                  ] as const
+                )
+                  .filter(([k]) => k === "notes" || view.analysis)
+                  .map(([k, label]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setTab(k)}
+                      className={`min-h-9 rounded-full px-3.5 transition ${tab === k ? "bg-gradient-to-r from-blue-600 to-cyan-500 text-white shadow-lg shadow-blue-500/30" : "text-neutral-400 hover:text-white"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+              </div>
+              <button type="button" onClick={() => void send(tab === "notes" ? "notes" : "link")} disabled={Boolean(busy)} className="inline-flex min-h-9 items-center gap-1.5 text-[11px] font-semibold text-neutral-400 hover:text-white">
+                <ExternalLink className="h-3.5 w-3.5" /> Open their page
+              </button>
+            </div>
+            <div className="cs-scroll lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
+              {tab === "analysis" && view.analysis ? (
+                <BottleneckDocument embedded name={view.name} firm={view.firm} date={view.createdAt || date} analysis={view.analysis} notesHref={null} />
+              ) : (
+                <NotesDocument embedded name={view.name} firm={view.firm} date={view.createdAt || date} notes={notes} application={view.application} />
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <button type="button" onClick={onBack} className={`${SECONDARY_BTN} w-full sm:w-auto`}>
+          ← Back to the analysis
+        </button>
+        <button type="button" onClick={onNotes} className={`${SECONDARY_BTN} w-full sm:w-auto`}>
+          Back to the notes
+        </button>
+      </div>
     </div>
   );
 }
