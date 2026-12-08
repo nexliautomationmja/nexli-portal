@@ -30,7 +30,9 @@ const CSP_DIRECTIVES = [
   // contact avatars (leadconnector / msgsndr CDNs); Stripe assets; the AI
   // avatar portraits on nexli.net (Launch Pad avatar step).
   "img-src 'self' data: blob: https://*.supabase.co https://*.supabase.in https://image.mux.com https://*.mux.com https://*.stripe.com https://*.leadconnectorhq.com https://*.msgsndr.com https://storage.googleapis.com https://*.fbcdn.net https://scontent.cdninstagram.com https://*.cdninstagram.com https://www.nexli.net",
-  "media-src 'self' blob: https://*.supabase.co https://*.supabase.in https://stream.mux.com https://*.mux.com https://*.fbcdn.net",
+  // Creative/YouTube Studio videos kept in the Remotion Lambda S3 bucket (joined
+  // trainings, renders too big to copy into storage) play from signed S3 links.
+  "media-src 'self' blob: https://*.supabase.co https://*.supabase.in https://stream.mux.com https://*.mux.com https://*.fbcdn.net https://*.amazonaws.com",
   // API calls the browser makes: Supabase, Stripe, Mux (incl. litix data
   // beacons), Vercel analytics, GHL (leadconnector) and Cal.com embeds.
   // Dev adds the local HMR websocket.
