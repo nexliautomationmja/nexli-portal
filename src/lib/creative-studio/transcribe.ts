@@ -57,9 +57,20 @@ async function scribe(form: FormData): Promise<ScribeResponse> {
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    throw new Error(`Speech-to-text failed (${res.status}): ${detail.slice(0, 200)}`);
+    throw new Error(scribeRefusal(res.status, detail));
   }
   return (await res.json()) as ScribeResponse;
+}
+
+/** A plain-English reason for an ElevenLabs refusal (it sends 401 for a bad key, a key without Speech to Text, and an empty plan alike). */
+function scribeRefusal(status: number, detail: string): string {
+  const reason = /"status"\s*:\s*"([^"]+)"/.exec(detail)?.[1] ?? "";
+  if (reason === "invalid_api_key")
+    return "ElevenLabs says the API key is invalid (it was deleted or replaced in ElevenLabs), so clips can't be transcribed. Make a new key in ElevenLabs → Developers → API Keys, put it in Vercel as ELEVENLABS_API_KEY, and redeploy.";
+  if (reason === "missing_permissions")
+    return "The ElevenLabs API key isn't allowed to use Speech to Text. In ElevenLabs → Developers → API Keys, edit the key and turn on Speech to Text.";
+  if (reason === "quota_exceeded") return "ElevenLabs is out of credits for this month, so clips can't be transcribed. Top up the plan, then try again.";
+  return `Speech-to-text failed (${status}): ${detail.slice(0, 200)}`;
 }
 
 function toTranscript(data: ScribeResponse, version: number): ClipTranscript {
