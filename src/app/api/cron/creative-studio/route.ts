@@ -8,6 +8,7 @@ import { pollFeedRenders, projectsWithFeedsRendering } from "@/lib/creative-stud
 import { accessToken, KlingNotConnectedError, KlingToolError } from "@/lib/creative-studio/kling-mcp";
 import { ensureYoutubeTables, youtubeVideos } from "@/lib/youtube-studio/tables";
 import { feedVideo } from "@/lib/youtube-studio/kling-feed";
+import { checkJoinedFile } from "@/lib/youtube-studio/stitch-check";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -100,6 +101,16 @@ export async function GET(req: NextRequest) {
     } catch (err) {
       console.error("[cron/creative-studio] YouTube feed failed:", err instanceof Error ? err.message : err);
     }
+  }
+
+  // Joined videos from the last 2 days: can S3 hand the file out? (logged; stitch-check.ts)
+  const joined = await db
+    .select({ title: youtubeVideos.title, stitch: youtubeVideos.stitch })
+    .from(youtubeVideos)
+    .where(and(sql`${youtubeVideos.stitch}->>'status' = 'done'`, sql`${youtubeVideos.updatedAt} > now() - interval '2 days'`));
+  for (const j of joined) {
+    const st = j.stitch as { bucket?: string; key?: string } | null;
+    if (st?.bucket && st.key) await checkJoinedFile(st.bucket, st.key, j.title).catch(() => null);
   }
 
   // Lambda renders: rendering (or waiting for a slot) in the last 2 days.

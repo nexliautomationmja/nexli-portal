@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { creativeEdits, creativeProjects } from "@/lib/creative-studio/tables";
 import { mp4Name, presignDownload, presignOutput } from "@/lib/creative-studio/remotion";
+import { checkJoinedFile } from "@/lib/youtube-studio/stitch-check";
 import type { StitchState } from "@/lib/youtube-studio/stitch";
 import type { YoutubePackage } from "@/lib/youtube-studio/package";
 import { signPaths } from "@/lib/creative-studio/storage";
@@ -37,7 +38,7 @@ export interface YoutubeVideoView {
   planning: boolean;
   chapters: ChapterLite[];
   /** The joined MP4: its link (6 h), size and chapter starts; `current` = made from every chapter's latest render. */
-  stitch: (StitchState & { url: string | null; /** Saves the file (attachment) instead of opening it. */ downloadUrl: string | null; current: boolean }) | null;
+  stitch: (StitchState & { url: string | null; /** Saves the file (attachment) instead of opening it. */ downloadUrl: string | null; /** S3 wouldn't hand the file out (stitch-check.ts). */ problem: string | null; current: boolean }) | null;
   /** The YouTube upload details (title, description, tags), once written. */
   package: YoutubePackage | null;
   error: string | null;
@@ -107,6 +108,8 @@ async function stitchView(stitch: StitchState | null, chapterIds: string[], titl
         }),
       ])
     : [null, null];
+  // Whether S3 actually hands the file out (logged; shown on the card when it doesn't).
+  const problem = onS3 ? await checkJoinedFile(stitch.bucket!, stitch.key!, title).catch((err) => (err instanceof Error ? err.message : String(err))) : null;
   let current = false;
   if (stitch.chapters?.length && chapterIds.length) {
     const edits = await db
@@ -118,7 +121,7 @@ async function stitchView(stitch: StitchState | null, chapterIds: string[], titl
     for (const e of edits) if (!latest.has(e.projectId)) latest.set(e.projectId, e.id);
     current = stitch.chapters.length === chapterIds.length && stitch.chapters.every((c) => latest.get(c.projectId) === c.editId);
   }
-  return { ...stitch, url, downloadUrl, current };
+  return { ...stitch, url, downloadUrl, problem, current };
 }
 
 /** The owner's videos, newest first, for the home page: YouTube videos, or (Dec 7 2026) only the free trainings. */

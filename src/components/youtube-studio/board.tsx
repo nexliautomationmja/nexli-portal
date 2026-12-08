@@ -634,6 +634,7 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
           )}
         </div>
       )}
+      {st?.status === "done" && st.problem && <p className="mt-2 text-xs text-rose-200">{st.problem}</p>}
       {(error || st?.error) && <p className="mt-2 text-xs text-rose-200">{error ?? st?.error}</p>}
     </div>
   );
