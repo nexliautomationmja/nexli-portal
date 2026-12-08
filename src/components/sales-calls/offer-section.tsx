@@ -22,7 +22,11 @@ import { SYNE } from "@/components/launch-pad/primitives";
 import { MetaLogo } from "@/components/creative-studio/meta";
 import { NexliMark } from "@/components/sales-calls/nexli-mark";
 import { ShimmerBox, STATUS_TONE, TONE, type Tone } from "@/components/sales-calls/doc-page";
-import { FOLLOW_UP_CALL_URL, GROWTH_MONTH, INCLUDED, OFFER, OFFER_PHONE, QUIET_MONTH, SYSTEM_PIECES, workedMonth } from "@/lib/sales-calls/offer";
+import { AdReel } from "@/components/sales-calls/demos/ad-reel";
+import { AvatarReel } from "@/components/sales-calls/demos/avatar-reel";
+import PortalDemo from "@/components/sales-calls/demos/portal-demo";
+import { SiteFrame } from "@/components/sales-calls/demos/site-frame";
+import { FOLLOW_UP_CALL_URL, OFFER, OFFER_PHONE, SYSTEM_PIECES, type PieceDemo } from "@/lib/sales-calls/offer";
 import type { AnalysisArea } from "@/lib/sales-calls/types";
 
 /**
@@ -34,8 +38,11 @@ import type { AnalysisArea } from "@/lib/sales-calls/types";
  */
 
 const SURFACE = "linear-gradient(160deg, #101c33 0%, #0a1020 100%)";
+
+/** The demo firm's lockup for the portal demo's sidebar (nexli.net data/firm-sites/evergreen.ts, the dark version). */
+const EVERGREEN_LOGO =
+  'data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 268 56"><g fill="none" stroke="%23D4A24C" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M24 8 34 22 14 22Z"/><path d="M24 21 39 39 9 39Z"/></g><rect x="22.6" y="39" width="2.8" height="9" rx="1.4" fill="%23D4A24C" opacity=".7"/><path d="M56 12V44" stroke="%23D4A24C" stroke-width="1" opacity=".4"/><text x="70" y="29" fill="%23F4F1EA" font-family="Georgia,serif" font-size="26" textLength="184" lengthAdjust="spacingAndGlyphs">Evergreen</text><text x="70" y="45" fill="%23D4A24C" font-family="Outfit,Arial,sans-serif" font-size="9" font-weight="600" letter-spacing="2.6" textLength="183" lengthAdjust="spacingAndGlyphs">TAX &amp; ADVISORY</text></svg>';
 const MUTED = "rgba(255,255,255,0.64)";
-const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 const PIECE_ICON: Record<string, typeof Sparkles> = {
   website: MonitorSmartphone,
@@ -77,38 +84,6 @@ function Join() {
   );
 }
 
-/** One worked month of the performance fee. */
-function Month({ label, m, tone }: { label: string; m: ReturnType<typeof workedMonth>; tone: "emerald" | "amber" }) {
-  const above = m.above;
-  const rows: [string, string, boolean?][] = [
-    ["Collected from the clients the system brought in", usd(m.collected)],
-    ["Ad spend", `−${usd(m.adSpend)}`],
-    ["Commissions", `−${usd(m.commissions)}`],
-    ["Net attributed revenue", usd(m.net), true],
-  ];
-  return (
-    <div className="rounded-2xl border border-white/10 p-4 sm:p-5" style={{ background: SURFACE }}>
-      <p className={`text-[10px] font-black uppercase tracking-[0.18em] ${tone === "emerald" ? "text-emerald-300" : "text-amber-300"}`}>{label}</p>
-      <div className="mt-3 space-y-1.5">
-        {rows.map(([k, v, strong]) => (
-          <div key={k} className={`flex items-baseline justify-between gap-3 text-[13px] ${strong ? "border-t border-white/10 pt-1.5 font-bold text-white" : ""}`} style={strong ? undefined : { color: MUTED }}>
-            <span>{k}</span>
-            <span className="tabular-nums">{v}</span>
-          </div>
-        ))}
-      </div>
-      <p className="mt-3 text-[12.5px] leading-snug" style={{ color: MUTED }}>
-        {above > 0
-          ? `Your ${OFFER.monthly} covers the first ${OFFER.threshold}. ${OFFER.percent} of the ${usd(above)} above it is ${usd(m.more)}.`
-          : `At or below ${OFFER.threshold}, your ${OFFER.monthly} covers it all.`}
-      </p>
-      <p className={`mt-2 text-2xl font-black ${tone === "emerald" ? "text-emerald-300" : "text-amber-300"}`}>
-        {m.more > 0 ? `${usd(m.more)} more` : "$0 more"}
-      </p>
-    </div>
-  );
-}
-
 /** A lane of "where your money goes": a line with a moving dot, then who gets it. */
 function Lane({ color, logo, name, amount, detail, delay }: { color: string; logo: React.ReactNode; name: string; amount: string; detail: string; delay: number }) {
   return (
@@ -127,6 +102,19 @@ function Lane({ color, logo, name, amount, detail, delay }: { color: string; log
           </span>
         </span>
       </div>
+    </div>
+  );
+}
+
+/** What the prospect can see or try under a piece. */
+function demo(kind: PieceDemo) {
+  if (kind === "site") return <SiteFrame />;
+  if (kind === "avatars") return <AvatarReel />;
+  if (kind === "ads") return <AdReel />;
+  return (
+    <div>
+      <PortalDemo firmName="Evergreen Tax & Advisory" accent="#1F9D63" accent2="#D4A24C" ownerName="Dana Whitfield" logoUrl={EVERGREEN_LOGO} theme="dark" />
+      <p className="mt-2 text-[11px] leading-relaxed text-white/45">Click the tabs and send a letter. Demo data: nothing leaves this page. Yours carries your firm&apos;s name, logo and colors.</p>
     </div>
   );
 }
@@ -173,6 +161,45 @@ export function OfferSection({ areas }: { areas: AnalysisArea[] }) {
     { Icon: MessagesSquare, title: "Walked through on the call", body: "The agreement, line by line, before anything is signed." },
   ];
 
+  const piece = (p: (typeof SYSTEM_PIECES)[number], wide: boolean) => {
+    const i = SYSTEM_PIECES.indexOf(p);
+    const Icon = PIECE_ICON[p.id] ?? Sparkles;
+    const tone = PIECE_TONE[i % PIECE_TONE.length];
+    const fixes = p.fixes.map((id) => weak.get(id)).filter((x): x is AnalysisArea => Boolean(x));
+    return (
+      <div key={p.id} className={`flex flex-col rounded-2xl border border-white/10 ${wide ? "p-4 sm:p-6" : "p-4 sm:p-5"}`} style={{ background: SURFACE }}>
+        <div className="flex items-start gap-3">
+          <Tile tone={tone} n={i + 1}>
+            <Icon className={`h-5 w-5 ${TONE[tone].icon}`} />
+          </Tile>
+          <div className="min-w-0">
+            <p className={`pt-0.5 font-bold leading-snug text-white ${wide ? "text-base sm:text-lg" : "text-[15px]"}`}>{p.title}</p>
+            {fixes.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-black uppercase tracking-[0.16em] text-neutral-500">Fixes</span>
+                {fixes.map((a) => (
+                  <a
+                    key={a.id}
+                    href={`#area-${a.id}`}
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
+                    style={{ color: STATUS_TONE[a.status].fg, background: STATUS_TONE[a.status].bg }}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS_TONE[a.status].dot }} />
+                    {a.name}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+        <p className="mt-3 text-[13.5px] leading-relaxed" style={{ color: MUTED }}>
+          {p.body}
+        </p>
+        {p.demo && <div className="mt-4">{demo(p.demo)}</div>}
+      </div>
+    );
+  };
+
   return (
     <>
       <style>{`
@@ -197,54 +224,10 @@ export function OfferSection({ areas }: { areas: AnalysisArea[] }) {
           </p>
         </div>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          {SYSTEM_PIECES.map((p, i) => {
-            const Icon = PIECE_ICON[p.id] ?? Sparkles;
-            const tone = PIECE_TONE[i % PIECE_TONE.length];
-            const fixes = p.fixes.map((id) => weak.get(id)).filter((x): x is AnalysisArea => Boolean(x));
-            return (
-              <div key={p.id} className="flex flex-col rounded-2xl border border-white/10 p-4 sm:p-5" style={{ background: SURFACE }}>
-                <div className="flex items-start gap-3">
-                  <Tile tone={tone} n={i + 1}>
-                    <Icon className={`h-5 w-5 ${TONE[tone].icon}`} />
-                  </Tile>
-                  <p className="pt-0.5 text-[15px] font-bold leading-snug text-white">{p.title}</p>
-                </div>
-                <p className="mt-3 text-[13.5px] leading-relaxed" style={{ color: MUTED }}>
-                  {p.body}
-                </p>
-                {fixes.length > 0 && (
-                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-                    <span className="text-[10px] font-black uppercase tracking-[0.16em] text-neutral-500">Fixes</span>
-                    {fixes.map((a) => (
-                      <a
-                        key={a.id}
-                        href={`#area-${a.id}`}
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
-                        style={{ color: STATUS_TONE[a.status].fg, background: STATUS_TONE[a.status].bg }}
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS_TONE[a.status].dot }} />
-                        {a.name}
-                      </a>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+        <div className="mt-6 space-y-4">
+          {SYSTEM_PIECES.filter((p) => p.demo).map((p) => piece(p, true))}
         </div>
-
-        <div className="mt-6">
-          <Kicker tone="text-emerald-300">Everything in the engagement</Kicker>
-          <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-            {INCLUDED.map((item) => (
-              <li key={item} className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
-                <span className="text-[13.5px] leading-snug text-white/90">{item}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">{SYSTEM_PIECES.filter((p) => !p.demo).map((p) => piece(p, false))}</div>
       </section>
 
       {/* What it costs */}
@@ -280,20 +263,6 @@ export function OfferSection({ areas }: { areas: AnalysisArea[] }) {
               </div>
             </div>
           ))}
-        </div>
-
-        <div className="mt-5 rounded-2xl border border-white/10 p-4 sm:p-5" style={{ background: SURFACE }}>
-          <Kicker tone="text-amber-300">How the {OFFER.percent} works</Kicker>
-          <p className="mt-1.5 text-[15px] font-bold leading-snug text-white">
-            Your {OFFER.monthly} covers the first {OFFER.threshold} of net attributed revenue each month. Above {OFFER.threshold}, we bill {OFFER.percent} of the difference.
-          </p>
-          <p className="mt-1.5 text-[13px] leading-snug" style={{ color: MUTED }}>
-            Net attributed revenue is what the clients the Nexli system brought you paid that month, minus the agreed ad spend and commissions. Your referrals and other sales are not part of it, and it is not your firm&apos;s net profit.
-          </p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <Month label="A quiet month" m={QUIET_MONTH} tone="emerald" />
-            <Month label="A growth month" m={GROWTH_MONTH} tone="amber" />
-          </div>
         </div>
 
         <div className="mt-5 rounded-2xl border border-white/10 p-4 sm:p-6" style={{ background: SURFACE }}>

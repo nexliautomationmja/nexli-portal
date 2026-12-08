@@ -31,51 +31,50 @@ export const OFFER = {
 } as const;
 
 /**
- * One worked month of the performance fee, in whole dollars: what the clients
- * the system brought in paid, minus the agreed ad spend and commissions; 10%
- * of that, with the month's $10,000 credited against it.
+ * Real Nexli video ads the prospect can watch (Dec 8 2026, Marcel's Mux
+ * playback ids; vertical 1080 × 1920).
  */
-export function workedMonth(collected: number, adSpend: number, commissions: number) {
-  const net = collected - adSpend - commissions;
-  const share = Math.max(0, Math.round(net * (AGENCY.PERFORMANCE_PERCENT / 100)));
-  const credit = AGENCY.FEE_MONTHLY_CENTS / 100;
-  const threshold = (credit * 100) / AGENCY.PERFORMANCE_PERCENT;
-  return { collected, adSpend, commissions, net, share, credit, above: Math.max(0, net - threshold), more: Math.max(0, share - credit) };
-}
-
-/** nexli.net's two example months (lib/agency-offer.ts QUIET_MONTH and BIG_MONTH). */
-export const QUIET_MONTH = workedMonth(90_000, AGENCY.MIN_AD_BUDGET_CENTS / 100, 5_000);
-export const GROWTH_MONTH = workedMonth(165_000, AGENCY.MIN_AD_BUDGET_CENTS / 100, 10_000);
+export const SAMPLE_ADS = [
+  { name: "Abbey", playbackId: "4eaUKIphMd2vzo2qbdoeAqLADHJK9Bm01GaZS5y7ucfI" },
+  { name: "Grace", playbackId: "Qv7dWEUVmCFZaQGdgfB8SYo6BFd00uNFjPZSZwiS9OfU" },
+  { name: "Aniyah", playbackId: "YoYaZQdGUnA3gNpo44jpXbTj02rvdDC4pscd01ng01U3DE" },
+] as const;
 
 /**
  * The system, piece by piece, in Marcel's words, each tied to the areas of
  * the method it fixes (methodology.ts ids): the analysis shows "Fixes" on a
  * piece when one of its areas needs work or is missing.
  */
-export const SYSTEM_PIECES: { id: string; title: string; body: string; fixes: string[] }[] = [
+export type PieceDemo = "site" | "portal" | "avatars" | "ads";
+
+export const SYSTEM_PIECES: { id: string; title: string; body: string; fixes: string[]; demo?: PieceDemo }[] = [
   {
     id: "website",
     title: "A brand-new website that attracts the clients you want",
     body: "On your own domain, with your brand and messaging written for business owners who pay for planning, so the first impression says your firm serves high-value clients.",
     fixes: ["presence"],
+    demo: "site",
   },
   {
     id: "portal",
     title: "Your own branded client portal",
     body: "Send engagement letters with legally binding e-signature, collect payment on invoices, and collect documents securely instead of on paper. It's your firm's own portal, separate from Nexli's systems.",
     fixes: ["sales", "presence"],
+    demo: "portal",
   },
   {
     id: "avatar",
     title: "Your own AI avatar, the face of your firm",
     body: "It fronts your ads and teaches your training, so the brand doesn't depend on you being on camera. A firm that runs on its owner's face is hard to scale and hard to sell; a firm with its own face is one someone can buy.",
     fixes: ["capacity"],
+    demo: "avatars",
   },
   {
     id: "ads",
     title: "Video ads that speak to six- and seven-figure taxpayers",
     body: "Creatives made for you from real ideas, not just photo or carousel ads: videos that move people and bring them to the next step, refreshed every 7 to 14 days, on Meta campaigns we build, run and report on.",
     fixes: ["acquisition", "growth"],
+    demo: "ads",
   },
   {
     id: "funnel",
@@ -86,21 +85,7 @@ export const SYSTEM_PIECES: { id: string; title: string; body: string; fixes: st
   {
     id: "library",
     title: "An education library that answers every question",
-    body: "Videos that answer their questions and doubts before the call, so whoever takes the sales call meets a prospect who is primed and ready to sign.",
+    body: "Like the Nexli library you went through before our call, built for your firm: videos that answer your prospects' questions and doubts before the call, so whoever takes the sales call meets a prospect who is primed and ready to sign.",
     fixes: ["education", "sales"],
   },
 ];
-
-/** Everything in the engagement: nexli.net's AGENCY_INCLUDED, word for word (keep the two in step). */
-export const INCLUDED = [
-  "A custom website on your own domain",
-  "Your branded client portal",
-  "Engagement letters with legally binding e-signature",
-  "Tax organizers that ask by entity type and chase the documents",
-  "Invoicing with online payments",
-  "Secure client messaging and document collection",
-  "AI automations for intake, follow-up and reminders",
-  "Your own AI avatar, cast for your firm",
-  "Ad creative made by us, refreshed typically every 7 to 14 days",
-  "Meta campaigns — built, run and reported on",
-] as const;
