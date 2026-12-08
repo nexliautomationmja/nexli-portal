@@ -236,12 +236,14 @@ export async function convertJoined(videoId: string): Promise<"converted" | "bus
     const res = await fetch(url);
     if (!res.ok || !res.body) throw new Error(`Couldn't read the joined file (${res.status})`);
     const key = st.key.replace(/\.mp4$/, "") + "-faststart.mp4";
+    const t0 = Date.now();
     const bytes = await uploadProgressive(Readable.fromWeb(res.body as import("stream/web").ReadableStream) as AsyncIterable<Buffer>, st.bucket, key, async () => {});
     const next: StitchState = { ...st, key, bytes, format: "progressive", converting: null };
     await db
       .update(youtubeVideos)
       .set({ stitch: next as unknown as Record<string, unknown> })
       .where(and(eq(youtubeVideos.id, videoId), sql`${youtubeVideos.stitch}->>'key' = ${st.key}`));
+    console.info("[youtube-studio] fast-start copy made:", JSON.stringify({ videoId, key, bytes, seconds: Math.round((Date.now() - t0) / 1000) }));
     return "converted";
   } catch (err) {
     console.error("[youtube-studio] fast-start copy failed:", err instanceof Error ? err.message : err);
