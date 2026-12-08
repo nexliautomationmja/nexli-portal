@@ -241,7 +241,11 @@ export const Card: React.FC<{ card: CinematicCard }> = ({ card }) => {
     case "check":
       return <Check card={card} />;
     case "calendar":
-      return <Calendar card={card} />;
+      return card.look === "training" ? (
+        <TrainingPlayer start={card.start} tapAt={card.tapAt} buttonAt={card.buttonAt} title={card.title || "Free training"} button={card.button} />
+      ) : (
+        <Calendar card={card} />
+      );
     default:
       return null;
   }
@@ -553,6 +557,233 @@ const Calendar: React.FC<{ card: CalendarCard }> = ({ card }) => {
             }}
           >
             {card.button}
+            <span style={{ display: "inline-block", transform: `translateY(${bob}px)`, backgroundImage: NEXLI.gradient, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>↓</span>
+          </div>
+        </div>
+      )}
+      {cursorIn > 0 && (
+        <div style={{ opacity: cursorIn }}>
+          <Cursor x={cx} y={cy} press={press} />
+        </div>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+// ---------------------------------------------------------------- free-training player → CTA
+
+const PLAYER_W = 720;
+const PLAYER_PAD = 14;
+const THUMB_W = PLAYER_W - PLAYER_PAD * 2;
+const THUMB_H = Math.round((THUMB_W * 9) / 16);
+/** Its top where the calendar's is, so it sits on her chest the same way (clear of the chin). */
+const PLAYER_TOP = CARD_Y - 174;
+const PLAY_SIZE = 116;
+/** The play button's centre in the thumbnail: under the title (top-left, up to two lines), above the progress bar. */
+const PLAY_CY = Math.round(THUMB_H * 0.64);
+const PLAY_AT = { x: 540, y: PLAYER_TOP + PLAYER_PAD + PLAY_CY };
+
+/**
+ * The free-training CTA (Dec 8 2026, Marcel: "instead of the calendar … a
+ * banner of watching … pressing play"): a video player with the training's
+ * title pops in, the cursor presses play (the icon turns to pause, a ring
+ * ripples out, the progress bar starts moving), then it turns into the same
+ * white button as the calendar's, which the cursor taps. Same timing as the
+ * calendar (start → tapAt → buttonAt), so Cinematic, Mix and Keynote share it.
+ */
+export const TrainingPlayer: React.FC<{ start: number; tapAt: number; buttonAt: number; title: string; button: string }> = ({ start, tapAt, buttonAt, title, button }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const t = frame / fps;
+  if (t < start) return null;
+  const s = spring({ frame: frame - Math.round(start * fps), fps, config: { damping: 15, stiffness: 160, mass: 0.7 } });
+  const morph = ramp(t, buttonAt, buttonAt + 0.28);
+  const tap2 = buttonAt + BUTTON_TAP_DELAY;
+  const c1 = ramp(t, start + 0.25, tapAt - 0.12);
+  const c2 = ramp(t, buttonAt + 0.1, tap2 - 0.1);
+  let cx = 900 + (PLAY_AT.x + 18 - 900) * c1;
+  let cy = 1420 + (PLAY_AT.y + 22 - 1420) * c1;
+  cx += (540 + 120 - cx) * c2;
+  cy += (CARD_Y + 20 - cy) * c2;
+  const press = Math.max(
+    interpolate(t, [tapAt - 0.06, tapAt, tapAt + 0.1], [0, 1, 0], clamp),
+    interpolate(t, [tap2 - 0.06, tap2, tap2 + 0.1], [0, 1, 0], clamp)
+  );
+  const cursorIn = ramp(t, start + 0.2, start + 0.45) * (1 - ramp(t, tap2 + 0.5, tap2 + 0.8));
+  // Pressing play: the button dips, the icon turns to pause, a ring ripples, then the controls fade like a real player's.
+  const playing = ramp(t, tapAt, tapAt + 0.16);
+  const dip = interpolate(t, [tapAt - 0.06, tapAt, tapAt + 0.16], [1, 0.88, 1], clamp);
+  const controls = 1 - 0.8 * ramp(t, tapAt + 0.55, tapAt + 0.95);
+  const ripple = t >= tapAt ? Math.min(1, (t - tapAt) / 0.6) : 0;
+  const progress = t > tapAt ? Math.min(0.5, (t - tapAt) * 0.14) : 0;
+  const secs = t > tapAt ? Math.floor(t - tapAt) : 0;
+  const zoom = 1 + 0.05 * ramp(t, tapAt, buttonAt + 0.3);
+  const pillPress = interpolate(t, [tap2 - 0.05, tap2, tap2 + 0.14], [1, 0.95, 1], clamp);
+  const bob = Math.sin(t * Math.PI * 2 * 1.3) * 7;
+  return (
+    <AbsoluteFill>
+      {morph < 1 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 540 - PLAYER_W / 2,
+            top: PLAYER_TOP,
+            width: PLAYER_W,
+            borderRadius: 46,
+            padding: PLAYER_PAD,
+            background: "rgba(255,255,255,0.97)",
+            boxShadow: "0 30px 90px rgba(0,0,0,0.45)",
+            transform: `scale(${(0.75 + 0.25 * s) * (1 - morph * 0.45)})`,
+            opacity: Math.min(1, s * 1.4) * (1 - morph),
+            filter: `blur(${((1 - Math.min(1, s * 1.2)) * 14 + morph * 18).toFixed(2)}px)`,
+          }}
+        >
+          <div style={{ position: "relative", width: THUMB_W, height: THUMB_H, borderRadius: 34, overflow: "hidden", background: "#0B1022" }}>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                transform: `scale(${zoom})`,
+                background:
+                  "radial-gradient(120% 90% at 80% 12%, rgba(6,182,212,0.5), transparent 55%), radial-gradient(90% 80% at 8% 100%, rgba(37,99,235,0.62), transparent 62%), linear-gradient(140deg, #0B1022 0%, #121A3D 55%, #0A2540 100%)",
+              }}
+            />
+            <div
+              style={{
+                position: "absolute",
+                left: 28,
+                top: 26,
+                padding: "10px 18px",
+                borderRadius: 999,
+                background: NEXLI.gradient,
+                color: "#fff",
+                fontFamily: INTER,
+                fontWeight: 700,
+                fontSize: 22,
+                letterSpacing: "0.12em",
+              }}
+            >
+              FREE TRAINING
+            </div>
+            <div
+              style={{
+                position: "absolute",
+                left: 30,
+                right: 30,
+                top: 84,
+                fontFamily: TIGHT,
+                fontWeight: 800,
+                fontSize: title.length > 26 ? 40 : 48,
+                lineHeight: 1.06,
+                letterSpacing: "-0.03em",
+                color: "#fff",
+                textShadow: "0 4px 18px rgba(0,0,0,0.45)",
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: "vertical",
+                overflow: "hidden",
+              }}
+            >
+              {title}
+            </div>
+            {ripple > 0 && ripple < 1 && (
+              <div
+                style={{
+                  position: "absolute",
+                  left: THUMB_W / 2,
+                  top: PLAY_CY,
+                  width: PLAY_SIZE,
+                  height: PLAY_SIZE,
+                  borderRadius: PLAY_SIZE,
+                  border: "4px solid #fff",
+                  transform: `translate(-50%, -50%) scale(${1 + ripple * 0.9})`,
+                  opacity: 0.6 * (1 - ripple),
+                }}
+              />
+            )}
+            <div
+              style={{
+                position: "absolute",
+                left: THUMB_W / 2 - PLAY_SIZE / 2,
+                top: PLAY_CY - PLAY_SIZE / 2,
+                width: PLAY_SIZE,
+                height: PLAY_SIZE,
+                borderRadius: PLAY_SIZE,
+                background: "rgba(255,255,255,0.96)",
+                boxShadow: "0 16px 40px rgba(0,0,0,0.35)",
+                transform: `scale(${dip})`,
+                opacity: controls,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <svg width="56" height="56" viewBox="0 0 64 64">
+                <defs>
+                  <linearGradient id="nexli-play" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stopColor={NEXLI.blue} />
+                    <stop offset="1" stopColor={NEXLI.cyan} />
+                  </linearGradient>
+                </defs>
+                <path d="M22 14 L52 32 L22 50 Z" fill="url(#nexli-play)" opacity={1 - playing} transform={`translate(${3 * (1 - playing)} 0)`} />
+                <rect x="18" y="15" width="10" height="34" rx="3" fill="url(#nexli-play)" opacity={playing} />
+                <rect x="36" y="15" width="10" height="34" rx="3" fill="url(#nexli-play)" opacity={playing} />
+              </svg>
+            </div>
+            <div style={{ position: "absolute", left: 26, right: 26, bottom: 22, display: "flex", alignItems: "center", gap: 16 }}>
+              <div style={{ fontFamily: INTER, fontWeight: 600, fontSize: 22, color: "rgba(255,255,255,0.9)", fontVariantNumeric: "tabular-nums" }}>0:{String(secs).padStart(2, "0")}</div>
+              <div style={{ position: "relative", flex: 1, height: 8, borderRadius: 8, background: "rgba(255,255,255,0.28)" }}>
+                <div style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: `${(progress * 100).toFixed(2)}%`, borderRadius: 8, background: NEXLI.gradient }} />
+                <div
+                  style={{
+                    position: "absolute",
+                    left: `${(progress * 100).toFixed(2)}%`,
+                    top: 4,
+                    width: 20,
+                    height: 20,
+                    borderRadius: 20,
+                    background: "#fff",
+                    transform: "translate(-50%, -50%)",
+                    boxShadow: "0 2px 8px rgba(0,0,0,0.4)",
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {morph > 0 && (
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: CARD_Y,
+            display: "flex",
+            justifyContent: "center",
+            transform: `translateY(-50%) scale(${(0.7 + 0.3 * morph) * pillPress})`,
+            opacity: morph,
+            filter: morph < 1 ? `blur(${((1 - morph) * 14).toFixed(2)}px)` : undefined,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 18,
+              padding: "30px 56px",
+              borderRadius: 999,
+              background: "#fff",
+              boxShadow: "0 24px 70px rgba(0,0,0,0.45)",
+              fontFamily: TIGHT,
+              fontWeight: 800,
+              fontSize: button.length > 18 ? 52 : 62,
+              letterSpacing: "-0.03em",
+              color: NEXLI.ink,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {button}
             <span style={{ display: "inline-block", transform: `translateY(${bob}px)`, backgroundImage: NEXLI.gradient, WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>↓</span>
           </div>
         </div>

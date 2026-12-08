@@ -104,6 +104,15 @@ export interface CalendarCard extends CardBase {
   tapAt: number;
   button: string;
   buttonAt: number;
+  /**
+   * Dec 8 2026 (Marcel: for the free-training CTA, "instead of the calendar
+   * … a banner of watching … pressing play"): "training" = a video player
+   * with the training's title; the cursor presses play at `tapAt`, and it
+   * turns into the same button at `buttonAt`. Absent = the calendar.
+   */
+  look?: "training";
+  /** The training's name on the player (look "training"). */
+  title?: string;
 }
 
 export type CinematicCard = PeopleCard | BigCard | CounterCard | CheckCard | CalendarCard;
@@ -166,8 +175,12 @@ export interface KeynotePlan {
   /** Hard punch-ins on the presenter. */
   punches: { start: number; end: number }[];
   slides: KeynoteSlide[];
-  /** The closing label over the presenter ("Watch it below"), from `at` to the end. */
-  pill?: { text: string; at: number };
+  /**
+   * The closing label over the presenter ("Watch it below"), from `at` to the end.
+   * look "training" (Dec 8 2026): first the free-training player from `from`
+   * (the cursor presses play), turning into the button at `at`.
+   */
+  pill?: { text: string; at: number; look?: "training"; title?: string; from?: number };
 }
 
 // ---------------------------------------------------------------- mix

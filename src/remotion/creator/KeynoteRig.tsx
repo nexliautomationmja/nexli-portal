@@ -10,7 +10,7 @@ import { CreatorPlate, type PlateShot } from "./CreatorPlate";
 import { CreatorGlyph } from "./icons";
 import { autoTwoTier } from "./plan";
 import { CaptionsByHand, CARD_Y, CardSpace, clamp, easeOut, INTER, mediaSfx, NEXLI, ramp, shownWords, SfxTrack, TIGHT, useCreatorFrame, useT, type SfxCue } from "./shared";
-import { BUTTON_TAP_DELAY, Cursor, TwoTierCaptions } from "./CinematicRig";
+import { BUTTON_TAP_DELAY, Cursor, TrainingPlayer, TwoTierCaptions } from "./CinematicRig";
 
 /**
  * The new way, "Keynote" (Dec 4 2026): the presenter stays clean — the same
@@ -38,7 +38,7 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
   }, [plan.punches]);
   const shown = useMemo(() => shownWords(words), [words]);
   // Never under a slide or the closing pill.
-  const blocked = useMemo(() => [...plan.slides, ...(plan.pill ? [{ start: plan.pill.at, end: durationS + 1 }] : [])], [plan, durationS]);
+  const blocked = useMemo(() => [...plan.slides, ...(plan.pill ? [{ start: plan.pill.from ?? plan.pill.at, end: durationS + 1 }] : [])], [plan, durationS]);
   // The Cinematic captions: the plan's, or (edits made before Keynote had them) made from the words.
   const captions = useMemo(() => plan.captions ?? autoTwoTier(words, shown, blocked), [plan.captions, words, shown, blocked]);
   const titled = Boolean(overlays.title);
@@ -58,7 +58,11 @@ export const KeynoteRig: React.FC<EditProps> = ({ videoUrl, words, overlays, dur
         ))}
         {plan.pill && (
           <CardSpace>
-            <ClosingPill text={plan.pill.text} at={plan.pill.at} />
+            {plan.pill.look === "training" && plan.pill.from !== undefined ? (
+              <TrainingPlayer start={plan.pill.from} tapAt={pillTapAt(plan.pill.from, plan.pill.at)} buttonAt={plan.pill.at} title={plan.pill.title || "Free training"} button={plan.pill.text} />
+            ) : (
+              <ClosingPill text={plan.pill.text} at={plan.pill.at} />
+            )}
           </CardSpace>
         )}
         {overlays.title && <TitleBanner title={overlays.title} vertical={!f.wide} at={overlays.layout?.title} scale={overlays.sizes?.title} />}
@@ -629,6 +633,11 @@ const ClosingPill: React.FC<{ text: string; at: number }> = ({ text, at }) => {
   );
 };
 
+/** When the cursor presses play on Keynote's free-training player: partway between it popping and the button. */
+export function pillTapAt(from: number, at: number): number {
+  return from + Math.min(1, Math.max(0.5, (at - from) * 0.4));
+}
+
 // ---------------------------------------------------------------- sound
 
 export function keynoteSfx(plan: KeynotePlan): SfxCue[] {
@@ -652,6 +661,11 @@ export function keynoteSfx(plan: KeynotePlan): SfxCue[] {
       for (const n of s.nodes) cues.push({ at: n.at, src: "pop", volume: 0.2 });
       if (s.doneAt !== undefined) cues.push({ at: s.doneAt, src: "tick", volume: 0.2 });
     }
+  }
+  if (plan.pill?.look === "training" && plan.pill.from !== undefined) {
+    // The free-training player: in with a swoosh, a click on play (then the button's chime and click below).
+    cues.push({ at: Math.max(0, plan.pill.from - 0.06), src: "swoosh-soft", volume: 0.2 });
+    cues.push({ at: pillTapAt(plan.pill.from, plan.pill.at) - 0.02, src: "click", volume: 0.32 });
   }
   if (plan.pill) {
     cues.push({ at: plan.pill.at, src: "chime", volume: 0.16 });

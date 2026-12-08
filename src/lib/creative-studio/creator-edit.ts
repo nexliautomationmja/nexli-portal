@@ -251,8 +251,8 @@ cards: 3–5 in a 30–60 s ad (fewer when shorter), one at a time, each 1.3–3
 - big: something worth seeing big that is a picture, not a claim — e.g. "2:47 AM" with icon moon and label "Still awake" when she talks about lying awake. icon, label (≤ 3 words), text (≤ 9 characters).
 - counter: a figure she says, counting as she says each step. icon, steps = [{at: the word start where she says it, label (≤ 3 words, what the number is), value}], prefix "$" for money or "", badge (≤ 2 words, e.g. "per plan") and badge_at, or "" and -1. Use one counter for a run of related figures (e.g. $800 → $15,000 → $50,000).
 - check: the qualifier as a white pill with a check. label (e.g. "For CPA firms doing"), text (e.g. "${AUDIENCE.written}").
-- calendar: the booking CTA, last thing in the video, on the closing lines (from the line about the call or the video to the end). tap_at = the word start where she mentions the call or booking; button (≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call") and button_at = the word start of "tap"/"below"/"click". At most one.
-Leave every other card field empty: "" for text, -1 for times, [] for lists, false for flags, and icon "star".`;
+- calendar: the booking CTA, last thing in the video, on the closing lines (from the line about the call or the video to the end). tap_at = the word start where she mentions the call or booking; button (≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call") and button_at = the word start of "tap"/"below"/"click". At most one. look "calendar" and title "" for a call or booking. look "training" when the call to action is to watch a free training (a webinar, a masterclass, the full training) rather than to book a call: it's a video player instead of the calendar — the cursor presses its play button at tap_at (the word start where she says to watch it), then it turns into the button (e.g. "Watch the training", ≤ 24 characters); title = the training's name as she says it, or a short name for what it teaches (≤ 36 characters, no quotes).
+Leave every other card field empty: "" for text, -1 for times, [] for lists, false for flags, "" for look, and icon "star".`;
 
 const KEYNOTE_RULES = `Style: KEYNOTE — she stays clean, with bright full-screen slides for the numbers and ideas worth seeing.
 
@@ -267,7 +267,7 @@ slides: 3–5 in a 30–60 s ad (fewer when shorter), each 1.8–4 s (bars up to
 - flow: 2–3 steps joined by a line (e.g. "First ad" → "Booked call"). label, nodes = [{text (≤ 3 words), icon, at}], done_at (a green check on the last step) or -1.
 Leave every other slide field empty: "" for text, -1 for times, [] for lists, false for flags, direction "flat".
 
-pill: the closing CTA button over her in the last 2–4 s (a white button a cursor taps; ≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call"), at = the word start where it pops; or text "" and at -1 when there's no call to action.`;
+pill: the closing CTA button over her in the last 2–4 s (a white button a cursor taps; ≤ 20 characters, no arrow, e.g. "Watch the video" or "Book your call"), at = the word start where it pops; or text "" and at -1 when there's no call to action. look "button", title "" and from -1 for a call or booking. look "training" when the call to action is to watch a free training (a webinar, a masterclass, the full training) rather than to book a call: first a video player pops at from (the word start where she says to watch it, 1.5–4 s before at), the cursor presses its play button, then it turns into the button at at (e.g. "Watch the training", ≤ 24 characters); title = the training's name as she says it, or a short name for what it teaches (≤ 36 characters, no quotes).`;
 
 /** A piece of another style's rules, from one heading up to the next. */
 function part(rules: string, from: string, to?: string): string {
@@ -284,7 +284,7 @@ const MIX_RULES = [
   `Card kinds:\n${part(CINEMATIC_RULES, "- people:", "Leave every other card field empty")
     .split("\n")
     .filter((l) => !l.startsWith("- counter:"))
-    .join("\n")}\nLeave every other card field empty: "" for text, -1 for times, [] for lists, false for flags, and icon "star".`,
+    .join("\n")}\nLeave every other card field empty: "" for text, -1 for times, [] for lists, false for flags, "" for look, and icon "star".`,
   `Slide kinds:\n${part(KEYNOTE_RULES, "- stat:", "Leave every other slide field empty")}\nLeave every other slide field empty: "" for text, -1 for times, [] for lists, false for flags, direction "flat".`,
 ].join("\n\n");
 
@@ -368,6 +368,7 @@ const CINEMATIC_SCHEMA = obj({
       tap_at: NNUM,
       button: NSTR,
       button_at: NNUM,
+      look: NSTR,
     }),
   },
   ...COMMON_FIELDS,
@@ -397,7 +398,7 @@ const KEYNOTE_SCHEMA = obj({
       done_at: NNUM,
     }),
   },
-  pill: obj({ text: STR, at: NUM }),
+  pill: obj({ text: STR, at: NUM, look: STR, title: STR, from: NUM }),
   ...COMMON_FIELDS,
 });
 
@@ -428,6 +429,8 @@ interface RawCard {
   tap_at: number | null;
   button: string | null;
   button_at: number | null;
+  /** Calendar only: "training" = the free-training player (absent in plans from before Dec 8 2026). */
+  look?: string | null;
 }
 interface RawSlide {
   kind: KeynoteSlide["kind"];
@@ -459,7 +462,7 @@ type RawKeynote = RawCommon & {
   captions: { from: number; to: number; split: number | null }[];
   punches: { start: number; end: number }[];
   slides: RawSlide[];
-  pill: { text: string; at: number } | null;
+  pill: { text: string; at: number; look?: string; title?: string; from?: number } | null;
 };
 
 const t2 = (n: number) => n.toFixed(2);
@@ -540,6 +543,17 @@ async function callPlannerOnce(style: CreatorStyle, content: string, firm: strin
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const clip = (s: string | null | undefined, max: number) => (s ?? "").replace(/\s+/g, " ").replace(/[↓→⬇️👇]/gu, "").trim().slice(0, max);
+/** Like clip, but a label too long loses whole words ("Watch the free training now" → "Watch the free training"). */
+const clipWords = (s: string | null | undefined, max: number) => {
+  const t = clip(s, 1000);
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max + 1);
+  const space = cut.lastIndexOf(" ");
+  let out = (space > max / 2 ? cut.slice(0, space) : t.slice(0, max)).replace(/[\s,.;:–—-]+$/, "");
+  // Not ending on a little word ("… System for").
+  while (/\s(for|to|the|and|of|a|an|in|with|your|on|at|by|from)$/i.test(out)) out = out.replace(/\s\S+$/, "");
+  return out;
+};
 const iconOf = (v: unknown): CreatorIcon => ((CREATOR_ICONS as readonly string[]).includes(String(v)) ? (v as CreatorIcon) : "star");
 
 /** Sorted, never overlapping (each cut short where the next starts), none shorter than `min`. */
@@ -656,7 +670,15 @@ function cleanCards(raw: RawCard[] | null | undefined, c: CreatorContext, said: 
       const tapAt = k.tap_at !== null && T(k.tap_at) > start ? T(k.tap_at) : r2(Math.min(D - 1.5, start + 1.2));
       const buttonAt = k.button_at !== null && T(k.button_at) > tapAt + 0.2 ? T(k.button_at) : r2(Math.min(D - 0.9, tapAt + 0.4));
       if (buttonAt >= D - 0.3) continue;
-      cards.push({ kind: "calendar", start, end: D, ...calendarMonth(), tapAt, button: clip(k.button, 22) || "Watch the video", buttonAt });
+      if (k.look === "training") {
+        // The free-training player: seen ~0.7 s before play is pressed, playing ~1.3 s before it turns into the button.
+        const title = clipWords(k.title, 36).replace(/^["“']+|["”']+$/g, "") || "Free training";
+        const latest = r2(D - 0.9);
+        let bAt = Math.min(latest, Math.max(buttonAt, r2(Math.max(tapAt, start + 0.7) + 1.3)));
+        let tAt = r2(Math.min(Math.max(tapAt, start + 0.7), bAt - 0.8));
+        if (tAt < start + 0.3) [tAt, bAt] = [tapAt, buttonAt];
+        cards.push({ kind: "calendar", start, end: D, ...calendarMonth(), tapAt: tAt, button: clipWords(k.button, 24) || "Watch the training", buttonAt: bAt, look: "training", title });
+      } else cards.push({ kind: "calendar", start, end: D, ...calendarMonth(), tapAt, button: clip(k.button, 22) || "Watch the video", buttonAt });
     }
   }
   const calendar = cards.filter((x) => x.kind === "calendar").sort((a, b) => b.start - a.start)[0];
@@ -774,8 +796,16 @@ function cleanKeynote(raw: RawKeynote, c: CreatorContext, said: number[], droppe
     const lastSlide = kept[kept.length - 1];
     if (lastSlide && at < lastSlide.end) at = lastSlide.end;
     if (at < D - 0.6) pill = { text: pillText, at: Math.max(at, r2(D - 6)) };
+    if (pill && raw.pill.look === "training") {
+      // The free-training player first: from where she says to watch it, at least 1.2 s before the button.
+      const floor = Math.max(1, lastSlide ? lastSlide.end : 0);
+      const asked = typeof raw.pill.from === "number" && raw.pill.from >= 0 ? T(raw.pill.from) : r2(pill.at - 2);
+      const from = r2(Math.max(floor, Math.min(asked, pill.at - 1.8), pill.at - 4));
+      const title = clipWords(raw.pill.title ?? "", 36).replace(/^["“']+|["”']+$/g, "") || "Free training";
+      if (pill.at - from >= 1.2) pill = { text: clipWords(raw.pill.text, 24) || pillText, at: pill.at, look: "training", title, from };
+    }
   }
-  const blocked = [...kept, ...(pill ? [{ start: pill.at, end: D + 1 }] : [])];
+  const blocked = [...kept, ...(pill ? [{ start: pill.from ?? pill.at, end: D + 1 }] : [])];
   const captions = cleanCaptions(raw.captions, c, blocked);
   const punches = oneAtATime(
     (raw.punches ?? [])
@@ -963,7 +993,7 @@ const rawCards = (cards: CinematicCard[]) =>
     kind: k.kind,
     start: k.start,
     end: k.end,
-    title: k.kind === "people" ? k.title : "",
+    title: k.kind === "people" ? k.title : k.kind === "calendar" ? (k.title ?? "") : "",
     chip: k.kind === "people" ? (k.chip ?? "") : "",
     people_at: k.kind === "people" ? k.at : [],
     icon: k.kind === "big" || k.kind === "counter" ? k.icon : "star",
@@ -976,6 +1006,7 @@ const rawCards = (cards: CinematicCard[]) =>
     tap_at: k.kind === "calendar" ? k.tapAt : -1,
     button: k.kind === "calendar" ? k.button : "",
     button_at: k.kind === "calendar" ? k.buttonAt : -1,
+    look: k.kind === "calendar" ? (k.look ?? "calendar") : "",
   }));
 
 /** Slides as Claude writes them. */
@@ -1017,7 +1048,9 @@ function asRaw(plan: CreatorPlan): object {
     captions: rawCaptions(p.captions).map(({ whip: _w, ...x }) => (void _w, x)),
     punches: p.punches,
     slides: rawSlides(p.slides),
-    pill: p.pill ?? { text: "", at: -1 },
+    pill: p.pill
+      ? { text: p.pill.text, at: p.pill.at, look: p.pill.look ?? "button", title: p.pill.title ?? "", from: p.pill.from ?? -1 }
+      : { text: "", at: -1, look: "button", title: "", from: -1 },
   };
 }
 
