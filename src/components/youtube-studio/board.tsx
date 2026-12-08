@@ -589,6 +589,18 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
     }
   }
 
+  // A join from before Dec 7 2026 is a fragmented MP4 (slow to start playing): make the fast-start copy once.
+  const asked = useRef(false);
+  const oldFormat = st?.status === "done" && !st.format;
+  useEffect(() => {
+    if (!oldFormat || asked.current) return;
+    asked.current = true;
+    void ytSend<YoutubeVideoView>(ytApi(`${video.id}/stitch`), "POST", { action: "faststart" }).then((r) => {
+      if (r.data) onVideo(r.data);
+      if (!r.ok) setError(r.error);
+    });
+  }, [oldFormat, video.id, onVideo]);
+
   const mb = st?.bytes ? Math.round(st.bytes / 1024 / 1024) : null;
   const length = st?.durationS ? `${Math.floor(st.durationS / 60)}:${String(Math.round(st.durationS % 60)).padStart(2, "0")}` : null;
   return (
@@ -633,6 +645,9 @@ function FinalCard({ video, ready, onVideo }: { video: YoutubeVideoView; ready: 
             </button>
           )}
         </div>
+      )}
+      {oldFormat && !error && (
+        <p className="mt-2 text-xs text-cyan-200">Making a copy that starts playing right away (about a minute; the download and preview switch to it by themselves)…</p>
       )}
       {st?.status === "done" && st.problem && <p className="mt-2 text-xs text-rose-200">{st.problem}</p>}
       {(error || st?.error) && <p className="mt-2 text-xs text-rose-200">{error ?? st?.error}</p>}

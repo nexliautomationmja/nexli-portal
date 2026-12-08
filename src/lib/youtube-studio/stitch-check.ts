@@ -1,5 +1,3 @@
-import { execFile } from "child_process";
-import { ffmpegPath } from "@/lib/creative-studio/autocut";
 import { mp4Name, presignDownload, presignOutput, remotionS3 } from "@/lib/creative-studio/remotion";
 
 /**
@@ -51,25 +49,12 @@ async function probe(url: string, range: boolean): Promise<Probe> {
   }
 }
 
-/** What ffmpeg sees in the file's first seconds: its streams, and any decode errors. */
-async function streamsOf(url: string): Promise<{ streams: string[]; decode: string }> {
-  const bin = await ffmpegPath();
-  const run = (args: string[]) =>
-    new Promise<string>((resolve) => execFile(bin, args, { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 }, (_e, _o, se) => resolve(String(se))));
-  const info = await run(["-hide_banner", "-i", url]);
-  const decode = await run(["-hide_banner", "-v", "error", "-t", "4", "-i", url, "-f", "null", "-"]);
-  return {
-    streams: info.split("\n").filter((l) => /Stream #|Duration:|major_brand|compatible_brands/.test(l)).map((l) => l.trim().slice(0, 300)),
-    decode: decode.trim().slice(0, 600) || "clean",
-  };
-}
-
 const recent = new Map<string, { at: number; problem: string | null }>();
 const FRESH_MS = 2 * 60_000;
 
-export async function checkJoinedFile(bucket: string, key: string, title: string, o: { log?: boolean; deep?: boolean } = {}): Promise<string | null> {
+export async function checkJoinedFile(bucket: string, key: string, title: string, o: { log?: boolean } = {}): Promise<string | null> {
   const known = recent.get(key);
-  if (!o.deep && known && Date.now() - known.at < FRESH_MS) return known.problem;
+  if (known && Date.now() - known.at < FRESH_MS) return known.problem;
 
   const { client, sdk } = remotionS3();
   const head = await client
@@ -78,10 +63,7 @@ export async function checkJoinedFile(bucket: string, key: string, title: string
     .catch((err: unknown) => ({ error: err instanceof Error ? `${err.name}: ${err.message}` : String(err) }));
   const [playUrl, downloadUrl] = await Promise.all([presignOutput(bucket, key, 600), presignDownload(bucket, key, mp4Name(title), 600)]);
   const [play, playRange, download] = await Promise.all([probe(playUrl, false), probe(playUrl, true), probe(downloadUrl, false)]);
-  // TEMPORARY (Dec 7 2026, the joined training wouldn't play in Marcel's Chrome): what ffmpeg sees, and a
-  // 15-minute link in the (private) logs so the exact file can be tried in a browser. Remove once found.
-  const deep = o.deep ? { ...(await streamsOf(playUrl).catch((err) => ({ error: String(err) }))), debugUrl: await presignOutput(bucket, key, 900) } : undefined;
-  const report = { key, head, play, playRange, download, deep };
+  const report = { key, head, play, playRange, download };
 
   let problem: string | null = null;
   const refused = [play, playRange, download].find((p) => p.status === null || p.status >= 400);
@@ -90,7 +72,7 @@ export async function checkJoinedFile(bucket: string, key: string, title: string
   else if (refused) problem = `AWS refused the file link: ${refused.code ?? refused.status ?? "no answer"}${refused.message ? ` (${refused.message.slice(0, 160)})` : refused.error ? ` (${refused.error.slice(0, 160)})` : ""}.`;
   else if (play.box !== "ftyp") problem = `The joined file doesn't start like an MP4 (first box "${play.box ?? "none"}"). Press Join again.`;
 
-  if (o.log !== false && (o.deep || !known || known.problem !== problem)) {
+  if (o.log !== false && (!known || known.problem !== problem)) {
     (problem ? console.error : console.info)("[youtube-studio] joined file check:", JSON.stringify(report).slice(0, 6000));
   }
   recent.set(key, { at: Date.now(), problem });
