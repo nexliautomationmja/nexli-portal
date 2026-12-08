@@ -7,7 +7,7 @@ import { analysisText, sendAnalysisEmail, sendAnalysisText } from "@/lib/sales-c
 type Ctx = { params: Promise<{ callId: string }> };
 
 /**
- * Send the prospect their Bottleneck Analysis: { via: "email", to? } or
+ * Send the prospect their call notes (and their Bottleneck Analysis when written): { via: "email", to? } or
  * { via: "sms", message? } (a text to their GHL contact). Only on Marcel's
  * tap. Gives the analysis its link the first time; { via: "link" } only
  * makes the link (to preview their page), sending nothing.
@@ -17,7 +17,6 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   if (!access.ok) return access.response;
   const row = await loadCall(access.ownerId, (await params).callId);
   if (!row) return NextResponse.json({ error: "Call notes not found" }, { status: 404 });
-  if (!row.analysis) return NextResponse.json({ error: "Write the analysis first." }, { status: 400 });
   const body = (await req.json().catch(() => null)) as { via?: unknown; to?: unknown; message?: unknown } | null;
   const token = row.shareToken ?? newShareToken();
   const url = shareUrlOf(token);
@@ -32,10 +31,10 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       to = (typeof body.to === "string" ? body.to : row.email ?? "").trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return NextResponse.json({ error: "Add their email address first." }, { status: 400 });
       if (!row.shareToken) await db.update(salesCalls).set({ shareToken: token }).where(eq(salesCalls.id, row.id));
-      await sendAnalysisEmail(to, row.analysis, row.name, url);
+      await sendAnalysisEmail(to, row.analysis ?? null, row.name, row.firm, url);
     } else if (body?.via === "sms") {
       if (!row.ghlContactId) return NextResponse.json({ error: "Texts go through GHL: this prospect needs a GHL contact (pick them from the Pipeline)." }, { status: 400 });
-      const message = (typeof body.message === "string" && body.message.trim() ? body.message.trim() : analysisText(row.name, url)).slice(0, 1200);
+      const message = (typeof body.message === "string" && body.message.trim() ? body.message.trim() : analysisText(row.name, url, Boolean(row.analysis))).slice(0, 1200);
       if (!message.includes(url)) return NextResponse.json({ error: "Keep the link to their analysis in the text." }, { status: 400 });
       if (!row.shareToken) await db.update(salesCalls).set({ shareToken: token }).where(eq(salesCalls.id, row.id));
       await sendAnalysisText(row.ghlContactId, message);

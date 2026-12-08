@@ -60,6 +60,11 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       .returning();
     return NextResponse.json({ call: callView(updated) });
   }
+  // { analysis: null } takes it off (they get the notes document only).
+  if (body?.analysis === null) {
+    const [updated] = await db.update(salesCalls).set({ analysis: null, updatedAt: new Date() }).where(eq(salesCalls.id, row.id)).returning();
+    return NextResponse.json({ call: callView(updated) });
+  }
   if (body?.analysis !== undefined) {
     if (!row.analysis) return NextResponse.json({ error: "Write the analysis first." }, { status: 400 });
     const [updated] = await db

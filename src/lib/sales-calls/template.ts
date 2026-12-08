@@ -18,6 +18,8 @@ export interface CallSection {
   script?: string;
   /** Show the revenue they put in their application here. */
   application?: boolean;
+  /** Marcel's only: left out of the copy the prospect gets (the tie-down). Coach notes and scripts are never in it either. */
+  internal?: boolean;
 }
 
 export const OPENING = "Part 1 · The opening of the call. No notes needed: build rapport, set the agenda, then into the questions.";
@@ -25,7 +27,7 @@ export const OPENING = "Part 1 · The opening of the call. No notes needed: buil
 export const SECTIONS: CallSection[] = [
   {
     id: "business",
-    part: "Part 2 · Section 1",
+    part: "Section 1",
     title: "How they get business",
     questions: [
       "How are you currently getting business?",
@@ -37,7 +39,7 @@ export const SECTIONS: CallSection[] = [
   },
   {
     id: "revenue",
-    part: "Part 2 · Section 2",
+    part: "Section 2",
     title: "Revenue and growth",
     application: true,
     questions: [
@@ -50,7 +52,7 @@ export const SECTIONS: CallSection[] = [
   },
   {
     id: "capacity",
-    part: "Part 2 · Section 3",
+    part: "Section 3",
     title: "Capacity",
     questions: [
       "How much more can your team handle?",
@@ -62,7 +64,7 @@ export const SECTIONS: CallSection[] = [
   },
   {
     id: "services",
-    part: "Part 2 · Section 4",
+    part: "Section 4",
     title: "Services and focus",
     questions: [
       "Are you leveraging high-ticket services and focusing on one client avatar, or focusing on too many things at once?",
@@ -74,7 +76,7 @@ export const SECTIONS: CallSection[] = [
   },
   {
     id: "picture",
-    part: "Part 2 · Section 5",
+    part: "Section 5",
     title: "The 6-month picture",
     questions: ["Where do you truly want to be in 6 months to a year?"],
     coach:
@@ -82,8 +84,9 @@ export const SECTIONS: CallSection[] = [
   },
   {
     id: "tiedown",
-    part: "Part 2 · Section 6",
+    part: "Section 6",
     title: "Tie-down",
+    internal: true,
     questions: [],
     script:
       "I'm sure you saw the investment on the library page, but investment aside: you told me that in 6 months you want to be here. Based on what we've shown you leading all the way up to this analysis, do you feel like we can get you there with all of the systems we've incorporated, from the website, the funnel and the automations to the education phases? Do you feel like we can help your firm acquire more tax planning clients?",
@@ -93,3 +96,6 @@ export const SECTIONS: CallSection[] = [
 export const CLOSE = "Then make the offer.";
 
 export const sectionById = (id: string) => SECTIONS.find((s) => s.id === id);
+
+/** The sections the prospect's copy shows (no tie-down). */
+export const SHARED_SECTIONS = SECTIONS.filter((s) => !s.internal);

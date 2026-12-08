@@ -1,9 +1,10 @@
 import sharp from "sharp";
 import { PAD_WIDTH, type Stroke } from "@/lib/sales-calls/types";
+import { DOC, inkOnDark } from "@/lib/sales-calls/doc-style";
 
 /**
- * A section's handwriting as PNG pages for Claude to read: dark ink on white,
- * the pad's own coordinates. Only the stretches with writing are kept (a blank
+ * A section's handwriting as PNG pages for Claude to read, as it looks in the
+ * document: white (or coloured) ink on the dark page, the pad's own coordinates. Only the stretches with writing are kept (a blank
  * gap taller than GAP is cut out, the next stretch stacked under the last), and
  * a page is at most PAGE_H tall. Empty → none.
  */
@@ -21,7 +22,7 @@ function strokeSvg(s: Stroke): string {
   const n = Math.max(1, pts.length);
   const width = s.hl ? s.w : s.w * (0.55 + (pressure / n / 100) * 0.6);
   if (pts.length === 1) pts.push(pts[0]);
-  return `<polyline points="${pts.join(" ")}" fill="none" stroke="${s.c}" stroke-width="${width.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${s.hl ? ' opacity="0.35"' : ""}/>`;
+  return `<polyline points="${pts.join(" ")}" fill="none" stroke="${s.hl ? s.c : inkOnDark(s.c)}" stroke-width="${width.toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"${s.hl ? ' opacity="0.35"' : ""}/>`;
 }
 
 const rangeOf = (s: Stroke) => {
@@ -72,7 +73,7 @@ export async function inkPages(ink: Stroke[]): Promise<Buffer[]> {
           return `<clipPath id="c${i}"><rect x="0" y="${part.dy}" width="${PAD_WIDTH}" height="${ph}"/></clipPath><g clip-path="url(#c${i})"><g transform="translate(0 ${part.dy - part.top})">${body}</g></g>`;
         })
         .join("");
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PAD_WIDTH}" height="${h}" viewBox="0 0 ${PAD_WIDTH} ${h}"><rect width="100%" height="100%" fill="#ffffff"/>${groups}</svg>`;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PAD_WIDTH}" height="${h}" viewBox="0 0 ${PAD_WIDTH} ${h}"><rect width="100%" height="100%" fill="${DOC.page}"/>${groups}</svg>`;
       return sharp(Buffer.from(svg)).png({ compressionLevel: 9 }).toBuffer();
     })
   );
