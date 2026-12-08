@@ -3,17 +3,11 @@ import { PAD_WIDTH, type Stroke } from "@/lib/sales-calls/types";
 import { strokePath } from "@/lib/sales-calls/ink-path";
 
 /**
- * The pieces of the Nexli call-notes document, shared by Marcel's page (where
- * he writes) and the prospect's copy (/analysis/[token]): the blue → cyan
- * cover, section headings, the handwriting drawn as it was written, and the
- * footer.
+ * The pieces of the Nexli call-notes document Marcel writes on (the blue →
+ * cyan cover, section headings, the footer), and the handwriting drawn as it
+ * was written (his page and the prospect's copy). The prospect's pages are
+ * built from doc-page.tsx.
  */
-
-/** The page around a prospect's document (none inside the portal). */
-export function Page({ embedded, children }: { embedded: boolean; children: React.ReactNode }) {
-  if (embedded) return <>{children}</>;
-  return <main className="min-h-screen bg-[#060b18] sm:px-4 sm:py-10">{children}</main>;
-}
 
 export function DocCover({ label, title, sub }: { label: string; title: string; sub: string }) {
   return (

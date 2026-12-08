@@ -59,11 +59,16 @@ export function analysisEmail(a: Analysis, name: string, url: string): { subject
       )
     : "";
   const goal = a.goal.trim() ? box(label("Where you want to be") + p(lines(a.goal), "margin:0;")) : "";
+  // What it leads with: their real growth numbers (methodology.ts PRINCIPLES).
+  const lead = a.lead?.title.trim()
+    ? box(label("The real numbers") + `<p style="margin:0;color:${C.body};font-size:13px;line-height:1.6;"><strong style="color:${C.ink};font-size:15px;">${escapeHtml(a.lead.title)}</strong>${a.lead.body.trim() ? `<br/>${lines(a.lead.body)}` : ""}</p>`)
+    : "";
   const html = emailWrapper(
     `
     <h1 style="margin:0 0 10px;color:${C.ink};font-size:22px;font-weight:800;">${escapeHtml(a.headline)}</h1>
     ${p(`Hi ${escapeHtml(firstName(name))},`)}
     ${a.intro.trim() ? p(lines(a.intro)) : ""}
+    ${lead}
     ${goal}
     ${scorecard}
     ${bottleneck}

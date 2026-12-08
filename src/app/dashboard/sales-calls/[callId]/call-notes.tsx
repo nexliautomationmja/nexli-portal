@@ -14,7 +14,7 @@ import { DocCover, DocFooter, DocQuestions, DocSectionHead } from "@/components/
 import { BODY_FONT, DOC } from "@/lib/sales-calls/doc-style";
 import { CLOSE, OPENING, SECTIONS, type CallSection } from "@/lib/sales-calls/template";
 import { emptyNotes, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke } from "@/lib/sales-calls/types";
-import { STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
+import { METHOD, methodArea, STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 
 /**
  * One sales call (Dec 8 2026), laid out like the engagement composer (Launch
@@ -242,9 +242,26 @@ export function CallNotes({ callId }: { callId: string }) {
                 <DocCover label="Call notes" title={view.firm || view.name} sub={`Prepared for ${view.name} · ${date}`} />
                 <div className="px-5 py-8 sm:px-10">
                   <ProspectFacts view={view} onChange={setView} />
+                  {SECTIONS.filter((s) => s.precall).map((s) => (
+                    <div key={s.id} className="mt-8 rounded-3xl border border-dashed border-cyan-400/30 bg-cyan-500/[0.04] p-4 sm:p-6">
+                      <SectionBlock
+                        section={s}
+                        notes={notes[s.id] ?? emptyNotes()}
+                        revenue={null}
+                        website={a?.website ?? null}
+                        pen={pen}
+                        spaceRef={(el) => {
+                          spaces.current[s.id] = el;
+                        }}
+                        onChange={(patch) => change(s.id, patch)}
+                        onUsed={() => setActive(s.id)}
+                        onHistory={(u, r) => setHist((x) => ({ ...x, [s.id]: { u, r } }))}
+                      />
+                    </div>
+                  ))}
                   <YoursOnly>{OPENING}</YoursOnly>
                   <div className="mt-10 space-y-12">
-                    {SECTIONS.map((s) => (
+                    {SECTIONS.filter((s) => !s.precall).map((s) => (
                       <SectionBlock
                         key={s.id}
                         section={s}
@@ -382,6 +399,7 @@ function SectionBlock({
   section,
   notes,
   revenue,
+  website,
   pen,
   spaceRef,
   onChange,
@@ -391,6 +409,8 @@ function SectionBlock({
   section: CallSection;
   notes: SectionNotes;
   revenue: string | null;
+  /** Their website (the pre-call look). */
+  website?: string | null;
   pen: PenSettings;
   spaceRef: (el: WritingSpaceHandle | null) => void;
   onChange: (patch: Partial<SectionNotes>) => void;
@@ -410,6 +430,21 @@ function SectionBlock({
             Revenue on their application: <span className="font-semibold text-white">{revenue ?? "not given"}</span>
           </p>
         )}
+        {section.precall &&
+          (website ? (
+            <a
+              href={website.startsWith("http") ? website : `https://${website}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/10 px-4 text-xs font-bold text-cyan-100 transition hover:bg-cyan-500/20"
+            >
+              Open their website <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          ) : (
+            <p className="text-xs" style={{ color: DOC.muted }}>
+              No website on their application
+            </p>
+          ))}
       </div>
       <DocQuestions questions={section.questions} />
       {section.coach && <YoursOnly tone="amber">{section.coach}</YoursOnly>}
@@ -545,12 +580,27 @@ function AnalysisStep({
             Their Bottleneck Analysis
           </p>
           <p className="mx-auto mt-2 max-w-xl text-sm text-neutral-400">
-            Claude reads your handwritten notes and breaks them down the Nexli way: client acquisition, revenue and growth, capacity, offer and focus, and the sales process, each
-            scored with what we heard, what it&apos;s costing them and what good looks like. Then their #1 bottleneck and a plan of action, as its own Nexli document.
+            Claude reads your handwritten notes, your pre-call look included, and breaks them down the Nexli way. It leads with their real growth numbers, then scores{" "}
+            {METHOD.map((m) => m.name.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " and $1")}, each with what we heard, what it&apos;s costing them and what good looks
+            like. Then their #1 bottleneck and a plan of action, as its own Nexli document.
           </p>
           <button type="button" onClick={() => void write()} className={`${CTA_CLASSES} mx-auto mt-6`}>
             <Sparkles className="h-4 w-4" /> Write their analysis
           </button>
+          <div className="mx-auto mt-6 max-w-xl text-left">
+            <InfoDisclosure summary="How Claude scores it (Nexli's method)">
+              <ol className="mt-2 space-y-2.5 rounded-2xl border border-white/10 bg-black/30 p-4">
+                {METHOD.map((m, i) => (
+                  <li key={m.id} className="text-xs leading-relaxed text-neutral-300">
+                    <span className="font-bold text-white">
+                      {i + 1}. {m.name}.
+                    </span>{" "}
+                    {m.good}
+                  </li>
+                ))}
+              </ol>
+            </InfoDisclosure>
+          </div>
         </div>
         {footer}
       </div>
@@ -583,6 +633,17 @@ function AnalysisStep({
                 <span className="text-xs font-semibold text-neutral-400">Opening</span>
                 {area(draft.intro, (v) => set({ intro: v }), "Opening")}
               </label>
+              <div className="space-y-1.5 rounded-2xl border border-amber-400/25 bg-amber-500/[0.06] p-3">
+                <span className="block text-xs font-semibold text-amber-200">What it leads with · the real numbers</span>
+                <input
+                  value={draft.lead?.title ?? ""}
+                  onChange={(e) => set({ lead: { title: e.target.value, body: draft.lead?.body ?? "" } })}
+                  placeholder="e.g. You don't count net new clients"
+                  aria-label="The real numbers: headline"
+                  className={FIELD}
+                />
+                {area(draft.lead?.body ?? "", (v) => set({ lead: { title: draft.lead?.title ?? "", body: v } }), "The real numbers")}
+              </div>
               <label className="block space-y-1.5">
                 <span className="text-xs font-semibold text-neutral-400">Where they want to be</span>
                 {area(draft.goal, (v) => set({ goal: v }), "Where they want to be", 2)}
@@ -591,7 +652,7 @@ function AnalysisStep({
           </div>
 
           <div className={lpCard}>
-            <p className={lpLabel}>The five areas</p>
+            <p className={lpLabel}>The {METHOD.length} areas</p>
             <div className="mt-3 space-y-2">
               {(draft.areas ?? []).map((x) => (
                 <details key={x.id} className="group rounded-2xl border border-white/10 bg-white/[0.03]" open={x.status !== "not-discussed" && x.status !== "in-place"}>
@@ -615,7 +676,7 @@ function AnalysisStep({
                     <div className="space-y-2 px-3.5 pb-3.5">
                       {(
                         [
-                          ["heard", "What we heard"],
+                          ["heard", methodArea(x.id)?.heardLabel ?? "What we heard"],
                           ["impact", "What it's costing them"],
                           ["fix", "What good looks like"],
                         ] as const

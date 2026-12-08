@@ -60,6 +60,8 @@ export interface AnalysisArea {
 export interface Analysis {
   headline: string;
   intro: string;
+  /** What the analysis leads with: their real growth numbers (net new clients, client value, inflation). Absent in the first drafts. */
+  lead?: { title: string; body: string };
   /** Nexli's method, area by area (Dec 8 2026). Absent in the first drafts. */
   areas?: AnalysisArea[];
   /** What we heard, area by area (the first drafts, before the method areas). */

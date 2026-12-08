@@ -20,11 +20,34 @@ export interface CallSection {
   application?: boolean;
   /** Marcel's only: left out of the copy the prospect gets (the tie-down). Coach notes and scripts are never in it either. */
   internal?: boolean;
+  /** Filled in before the call starts (his look at their firm), above the opening. */
+  precall?: boolean;
 }
 
 export const OPENING = "Part 1 · The opening of the call. No notes needed: build rapport, set the agenda, then into the questions.";
 
 export const SECTIONS: CallSection[] = [
+  {
+    // Dec 8 2026, Marcel: "pre-call notes, pre-call analysis, before the actual sales call starts".
+    // His look at their firm; never in their copy, but Claude reads it for the First impression area.
+    id: "precall",
+    part: "Before the call",
+    title: "First impression",
+    internal: true,
+    precall: true,
+    questions: [
+      "How does their website look?",
+      "How would a prospect perceive this firm from a first impression?",
+      "Does it look like the firm can handle high-value clients?",
+      "Do they say they offer tax planning, or is it buried in a long list of services?",
+      "How is the experience of sending forms? Do they require paper forms?",
+      "How do they send off returns and documents? How professional is it?",
+      "Do they look current online, or like a cookie-cutter firm?",
+      "Can Google and AI search (ChatGPT) find them and read their site?",
+    ],
+    coach:
+      "Their clients will happily pay an online tax strategist $50,000 for planning their own CPA never offered. Nobody walks in asking \"do you offer tax planning?\" if the site never says it.",
+  },
   {
     id: "business",
     part: "Section 1",
@@ -35,6 +58,8 @@ export const SECTIONS: CallSection[] = [
       "How are you acquiring customers today?",
       "Are you running ads?",
       "What results are you getting from it?",
+      // Dec 8 2026 (the method: acquisition is the biggest part; random clients aren't a system).
+      "Do you know what a new client costs you, and where your last few clients came from?",
     ],
   },
   {
@@ -45,6 +70,9 @@ export const SECTIONS: CallSection[] = [
     questions: [
       "Based on the revenue you put in your application, how has that revenue grown over the last year?",
       "Was it a loss compared to last year, or was it growth?",
+      // Dec 8 2026 (the method leads with these numbers).
+      "Do you count your net new clients each year? How many this year compared to last year?",
+      "Are your clients worth more or less to you than last year?",
       "Are you happy with that pace, or do you want to speed that pace up?",
       "Where do you want this firm to be?",
       "Are you okay where you're at, or do you see this business being far more than where it is?",
@@ -72,12 +100,30 @@ export const SECTIONS: CallSection[] = [
       "Are you selling CFO services?",
       "What's the most you've saved a client?",
       "Do you currently charge for tax planning services?",
+      // Dec 8 2026 (the book of business).
+      "Have your existing clients been offered a tax plan?",
     ],
+  },
+  {
+    // Dec 8 2026, Marcel: "Do they have an education process? Are they educating their prospects?"
+    // Prospects check everything with ChatGPT: the firm has to be the one teaching them, before price.
+    id: "education",
+    part: "Section 5",
+    title: "How they educate prospects",
+    questions: [
+      "How are you educating your prospects on what they're buying?",
+      "How are you walking them through your process?",
+      "Do you have videos on YouTube?",
+      "Do you have some sort of educational process?",
+      "How do you handle the doubts before they come up: is it legal, could I get audited, is it a scam, I'm fine paying my fair share?",
+    ],
+    coach:
+      "Prospects show up having asked ChatGPT, and they'll trust it over the CPA: guilty until proven innocent. Planning has to land as an investment, not an expense (would you rather pay $30,000 for a plan or $300,000 to the IRS?), never a promised saving. No price without the why.",
   },
   {
     // Dec 8 2026, Marcel: "the sales process is going to be one of the most important parts".
     id: "sales",
-    part: "Section 5",
+    part: "Section 6",
     title: "Sales process",
     questions: [
       "How are you closing clients?",
@@ -86,11 +132,13 @@ export const SECTIONS: CallSection[] = [
       "How do they sign?",
       "Do you just send them a proposal by email, then email again 2 weeks later, hoping they sign?",
       "How are you getting prospects to close?",
+      // Dec 8 2026 (the method: go over every line item on a call).
+      "Does anyone go over the engagement letter with them, line by line, before they sign?",
     ],
   },
   {
     id: "picture",
-    part: "Section 6",
+    part: "Section 7",
     title: "The 6-month picture",
     questions: ["Where do you truly want to be in 6 months to a year?"],
     coach:
@@ -98,7 +146,7 @@ export const SECTIONS: CallSection[] = [
   },
   {
     id: "tiedown",
-    part: "Section 7",
+    part: "Section 8",
     title: "Tie-down",
     internal: true,
     questions: [],
