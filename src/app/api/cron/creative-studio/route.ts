@@ -110,7 +110,7 @@ export async function GET(req: NextRequest) {
     .where(and(sql`${youtubeVideos.stitch}->>'status' = 'done'`, sql`${youtubeVideos.updatedAt} > now() - interval '2 days'`));
   for (const j of joined) {
     const st = j.stitch as { bucket?: string; key?: string } | null;
-    if (st?.bucket && st.key) await checkJoinedFile(st.bucket, st.key, j.title).catch(() => null);
+    if (st?.bucket && st.key) await checkJoinedFile(st.bucket, st.key, j.title, { deep: true }).catch(() => null);
   }
 
   // Lambda renders: rendering (or waiting for a slot) in the last 2 days.
