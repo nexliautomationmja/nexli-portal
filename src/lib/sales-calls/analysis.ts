@@ -40,7 +40,7 @@ Rules:
 - The pre-call notes are Marcel's private first impressions: turn them into fair, professional observations about the firm's website and online presence. Never quote them, never insult the firm, and never say "cookie-cutter".
 - Never name real people, other firms or TV shows. No pricing for Nexli, investment, offers, packages, guarantees or pressure; no promises about results. It's their analysis, not a pitch.
 - Warm, direct and specific, like a sharp advisor's written follow-up. Plain English a busy owner reads in one pass. Write CPA, never C-P-A.
-- headline: "Bottleneck Analysis" plus the firm's name if known. intro: 2–3 sentences thanking them for the call and saying what this is. closing: 2–3 sentences on next steps, no pressure.`;
+- headline: "Bottleneck Analysis" plus the firm's name if known. intro: 2–3 sentences thanking them for the call and saying what this is. closing: 2–3 sentences on next steps, no pressure. Under the closing, the document shows (on its own, not written by you) what working with Nexli includes, its pricing and a link to book a follow-up call to go over the engagement; the closing may point to that in one plain sentence, but never sells, prices or describes it.`;
 
 const STR = { type: "string" } as const;
 const obj = (props: Record<string, unknown>) => ({ type: "object", additionalProperties: false, required: Object.keys(props), properties: props });
@@ -168,5 +168,6 @@ export function cleanAnalysis(raw: unknown, before: Analysis): Analysis {
     closing: clip(a.closing, 3000),
     read: before.read,
     draftedAt: before.draftedAt,
+    offer: typeof a.offer === "boolean" ? a.offer : before.offer,
   };
 }

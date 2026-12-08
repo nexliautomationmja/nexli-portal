@@ -648,6 +648,20 @@ function AnalysisStep({
                 <span className="text-xs font-semibold text-neutral-400">Where they want to be</span>
                 {area(draft.goal, (v) => set({ goal: v }), "Where they want to be", 2)}
               </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-cyan-400/25 bg-cyan-500/[0.06] p-3">
+                <input
+                  type="checkbox"
+                  checked={draft.offer !== false}
+                  onChange={(e) => set({ offer: e.target.checked })}
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-cyan-500 sm:h-4 sm:w-4"
+                />
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-white">Show what&apos;s included and the price at the bottom</span>
+                  <span className="mt-0.5 block text-[11px] leading-snug text-neutral-400">
+                    What working with Nexli includes, the pricing laid out like the booking page, your number and the follow-up call link.
+                  </span>
+                </span>
+              </label>
             </div>
           </div>
 

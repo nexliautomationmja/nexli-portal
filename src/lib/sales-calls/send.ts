@@ -2,6 +2,7 @@ import { EMAIL_COLORS as C, emailButton, emailWrapper, escapeHtml, sendEmail } f
 import { sendSmsToContact } from "@/lib/ghl-client";
 import type { Analysis } from "@/lib/sales-calls/types";
 import { STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
+import { FOLLOW_UP_CALL_URL, OFFER_PHONE } from "@/lib/sales-calls/offer";
 
 /**
  * Sending a prospect their call notes (Dec 8 2026): an email in the portal's
@@ -76,6 +77,13 @@ export function analysisEmail(a: Analysis, name: string, url: string): { subject
     <div style="text-align:center;margin:26px 0 12px;">${emailButton(url, "Open your Bottleneck Analysis")}</div>
     <p style="margin:0 0 22px;text-align:center;font-size:13px;"><a href="${url}/notes" class="nxl-link" style="color:${C.link};text-decoration:underline;">Your call notes, as I wrote them</a></p>
     ${a.closing.trim() ? p(lines(a.closing)) : ""}
+    ${
+      a.offer !== false
+        ? p(
+            `Want to go over what working together looks like? <a href="${FOLLOW_UP_CALL_URL}" class="nxl-link" style="color:${C.link};text-decoration:underline;">Book a follow-up call</a> or call me at <a href="tel:${OFFER_PHONE.tel}" class="nxl-link" style="color:${C.link};text-decoration:underline;">${OFFER_PHONE.display}</a>.`
+          )
+        : ""
+    }
     ${p(`Marcel<br/><span style="color:${C.fine};font-size:12px;">Nexli</span>`, "margin-top:18px;")}
   `,
     undefined,

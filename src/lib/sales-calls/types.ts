@@ -77,6 +77,8 @@ export interface Analysis {
   read: { section: string; text: string }[];
   /** When Claude wrote it. */
   draftedAt: string;
+  /** What working with Nexli includes, the price and the follow-up call at the bottom (offer.ts). Absent = shown. */
+  offer?: boolean;
 }
 
 export interface SentRecord {

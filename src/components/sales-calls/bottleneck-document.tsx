@@ -2,6 +2,7 @@ import { ArrowRight, BookUser, CircleAlert, Flag, Gauge, Globe, GraduationCap, H
 import { SYNE } from "@/components/launch-pad/primitives";
 import { DocCard, DocHero, DocShell, Paras, ScoreRing, ShimmerBox, Signature, STATUS_TONE, StatusChip, TONE, docDate } from "@/components/sales-calls/doc-page";
 import type { DocNavItem } from "@/components/sales-calls/doc-nav";
+import { OfferSection } from "@/components/sales-calls/offer-section";
 import { methodArea, type AreaStatus } from "@/lib/sales-calls/methodology";
 import type { Analysis } from "@/lib/sales-calls/types";
 
@@ -52,6 +53,8 @@ export function BottleneckDocument({
   const [top, ...more] = a.bottlenecks.filter((b) => b.title.trim());
   const lead = a.lead?.title.trim() ? a.lead : null;
   const plan = a.plan.filter((s) => s.step.trim());
+  // What working with Nexli includes, the price and the follow-up call (Marcel's per-analysis switch; on unless he turns it off).
+  const offer = a.offer !== false;
   const icon = (id: string, cls: string) => {
     const I = AREA_ICON[id] ?? ListChecks;
     return <I className={cls} />;
@@ -66,6 +69,7 @@ export function BottleneckDocument({
     ...discussed.map((x, i) => ({ id: `area-${x.id}`, label: x.name, num: i + 1 })),
     ...(plan.length ? [{ id: "plan", label: "Plan of action" }] : []),
     { id: "next", label: "Next steps" },
+    ...(offer ? [{ id: "included", label: "What's included" }, { id: "pricing", label: "What it costs" }, { id: "book", label: "Book a call" }] : []),
   ];
 
   const hero = (
@@ -274,6 +278,8 @@ export function BottleneckDocument({
           </a>
         )}
       </section>
+
+      {offer && <OfferSection areas={areas} />}
     </DocShell>
   );
 }
