@@ -119,6 +119,10 @@ export const AGENCY = {
   PERFORMANCE_DUE_DAYS: 7, // a Performance Pay invoice is due this many days after its date
   DISPUTE_DAYS: 10, // a statement line can be disputed for this long
   RECORD_DAYS: 5, // business days to record an outside payment in the portal
+  // Dec 9 2026 (Marcel): a client who owns its system and leaves can keep it
+  // running — updates + compute — for $3,000/month plus metered usage.
+  MAINTENANCE_MONTHLY_CENTS: 300_000, // $3,000.00 / month, after the agreement ends
+  MAINTENANCE_NOTICE_DAYS: 30, // either side ends the Maintenance Plan with this much notice
 } as const;
 
 /** What six monthly fees cost less the prepayment: $10,000. */

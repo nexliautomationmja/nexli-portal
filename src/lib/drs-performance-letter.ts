@@ -23,6 +23,13 @@
  *   - The client owns the website and the portal; Nexli owns the ad creative
  *     it makes.
  *
+ * Dec 9 2026 (Marcel): no early cancellation, said plainly (4(d)); the
+ * website and portal become the client's once the Initial Term is paid in
+ * full — at once with the prepayment, else with the sixth monthly fee (6(a));
+ * a client who owns its system and leaves can keep it running on the
+ * $3,000/month Maintenance Plan plus metered usage, or take its data and
+ * website with it (6(d)).
+ *
  * Judgment calls of mine in the wording (confirm with Marcel if they come
  * up): all revenue from an Attributed Client counts, not only tax planning;
  * ten days to dispute a statement line; a general no-chargeback clause
@@ -63,6 +70,9 @@ const WORDS: Record<number, string> = {
 function n(value: number): string {
   return `${WORDS[value] ?? String(value)} (${value})`;
 }
+
+/** "sixth" for 6 (6(a): the monthly fee that completes the Initial Term). */
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth"];
 
 // ── Names and anchors ───────────────────────────────────
 
@@ -168,6 +178,9 @@ const PERFORMANCE_REVISION_MARKERS = [
   "months from the date of last signature below", // term counted from signing
   "at least thirty (30) days before the end of the then-current term", // 4(d): renewal notice
   "remain Provider's property", // 6(b): ad creative
+  "There is no early cancellation", // 4(d), Dec 9 2026
+  "Until then, Provider owns them", // 6(a): ownership once the Initial Term is paid, Dec 9 2026
+  '(the "Maintenance Plan")', // 6(d): keep it running after the agreement ends, Dec 9 2026
 ];
 
 // ── The letter ──────────────────────────────────────────
@@ -251,6 +264,13 @@ ${letters.term}) Initial Term: ${term} months from the date of last signature be
     ? `the Six-Month Prepayment (${prepay})`
     : `the first Agency Fee (${fee})`;
 
+  // 6(a): when what Provider builds becomes Client's — the Initial Term paid in full.
+  const ownedWhen = prepaid
+    ? "on Provider's receipt of the Six-Month Prepayment"
+    : `once Client has paid the Agency Fees for the full Initial Term, that is, on Provider's receipt of the ${ORDINALS[AGENCY.TERM_MONTHS - 1] ?? "last"} monthly Agency Fee of the Initial Term`;
+  const maintenance = fmt(AGENCY.MAINTENANCE_MONTHLY_CENTS);
+  const maintenanceNotice = n(AGENCY.MAINTENANCE_NOTICE_DAYS);
+
   const renewalBilling = prepaid
     ? ` Each renewal term is billed at the monthly Agency Fee, on autopay, unless Client prepays that term before it begins (Section 2(b)).`
     : "";
@@ -312,7 +332,7 @@ b) All fees are non-refundable once charged, in whole and in part, and no partia
 
 c) This Agreement becomes effective on the date Provider receives ${effective} (the "effective date"), and Provider has no obligation to begin work until then. The Initial Term and the first Month are nonetheless counted from the date of last signature below.
 
-d) Initial Term and Renewal: This Agreement has an Initial Term of ${term} months from the date of last signature below. Advertising systems typically need ${n(90)} days or more to mature, and the Initial Term exists so the acquisition system has the time it needs to produce results for Client. At the end of the Initial Term, and of each renewal term, this Agreement renews automatically for a further term of ${term} months, unless either party gives the other written notice of non-renewal at least ${notice} days before the end of the then-current term. Notice may be given at any time, but it takes effect only at the end of a term: notice given at least ${notice} days before the end of the current term ends this Agreement at the end of that term, and notice given later ends it at the end of the following term. The Agency Fees falling due within a term, and the Performance Pay for each of its Months, remain payable through the end of that term.${renewalBilling}
+d) Initial Term and Renewal: This Agreement has an Initial Term of ${term} months from the date of last signature below. Advertising systems typically need ${n(90)} days or more to mature, and the Initial Term exists so the acquisition system has the time it needs to produce results for Client. At the end of the Initial Term, and of each renewal term, this Agreement renews automatically for a further term of ${term} months, unless either party gives the other written notice of non-renewal at least ${notice} days before the end of the then-current term. Notice may be given at any time, but it takes effect only at the end of a term: notice given at least ${notice} days before the end of the current term ends this Agreement at the end of that term, and notice given later ends it at the end of the following term. The Agency Fees falling due within a term, and the Performance Pay for each of its Months, remain payable through the end of that term. There is no early cancellation: Client cannot end this Agreement before the end of a term, and the Agency Fees for the rest of that term are owed in full even if Client stops using the services.${renewalBilling}
 
 5. PROJECT TIMELINE & CLIENT COOPERATION
 
@@ -324,13 +344,13 @@ c) If Client fails to provide required access, materials, or cooperation within 
 
 6. INTELLECTUAL PROPERTY
 
-a) Client Ownership: Client owns what Provider builds for it under Section 1 — its website (its design, copy, images and files), its client portal and dashboard, its sales funnel and its automations — together with its domain name, its content and brand assets, its advertising accounts (including their history, audiences and data), and all Client Data (Section 10(b)). Provider's fees pay for building them and for Provider's upkeep and management of them.
+a) Client Ownership: Client always owns its domain name, its content and brand assets, its advertising accounts (including their history, audiences and data), and all Client Data (Section 10(b)). What Provider builds for Client under Section 1 — its website (its design, copy, images and files), its client portal and dashboard, its sales funnel and its automations — becomes Client's ${ownedWhen}. Until then, Provider owns them and Client may use them while this Agreement is in effect. Provider's fees pay for building them and for Provider's upkeep and management of them.
 
 b) Ad Creative: The ad creative Provider produces for Client's campaigns (the videos and images), and the tools Provider uses to make it, remain Provider's property. While this Agreement is in effect Client may use that creative in the campaigns Provider manages for Client.
 
-c) Provider's Platform: Client's client portal, dashboard and automations are configured for Client and run on Provider's platform. The software, platform, automation workflows, templates, methods and know-how Provider uses to build and run Client's system remain the property of ${NEXLI_LEGAL.name}. Provider grants Client a non-exclusive, non-transferable right to use them while this Agreement is in effect. Client shall not reverse engineer, copy, modify, sublicense, or redistribute any of them. Provider may reuse its general know-how, methods and templates that are not specific to Client.
+c) Provider's Platform: Client's client portal, dashboard and automations are configured for Client and run on Provider's platform. The software, platform, automation workflows, templates, methods and know-how Provider uses to build and run Client's system remain the property of ${NEXLI_LEGAL.name}. Provider grants Client a non-exclusive, non-transferable right to use them while this Agreement, or the Maintenance Plan in Section 6(d), is in effect. Client shall not reverse engineer, copy, modify, sublicense, or redistribute any of them. Provider may reuse its general know-how, methods and templates that are not specific to Client.
 
-d) When This Agreement Ends: Provider's upkeep and management end when this Agreement ends, and Client's portal, dashboard and automations, which run on Provider's platform, stop at the same time. Within ${n(30)} days after this Agreement ends, at Client's request, Provider will deliver an export of Client Data and a complete copy of Client's website (its pages, copy and images) so Client can host it with any provider, and will hand over any access Provider holds to Client's domain, DNS and advertising accounts; Provider then removes its own access. Client keeps what it owns under Section 6(a); the ad creative remains Provider's.
+d) When This Agreement Ends: Provider's upkeep and management end when this Agreement ends, and Client then has two options. (i) Maintenance Plan: if Client owns its system under Section 6(a), Client may, by written request before this Agreement ends, keep its client portal, dashboard and automations running on Provider's platform, and its website maintained, for ${maintenance} USD/month (the "Maintenance Plan"), starting the day after this Agreement ends. The Maintenance Plan covers the hosting and computing on Provider's platform that keep Client's system running, and Provider's software updates, security updates and technical support for it. Usage is billed in addition: the text messages, phone calls, emails and AI usage Client's system generates, billed monthly at Provider's then-current rates and itemized on each invoice. It does not include advertising management, creative production, weekly updates or new work, and no Performance Pay accrues under it. It is billed monthly on autopay in the same way as the Agency Fee, runs month to month, and either party may end it with ${maintenanceNotice} days' written notice. (ii) Otherwise, Client's portal, dashboard and automations, which run on Provider's platform, stop when this Agreement ends, or when the Maintenance Plan ends. Within ${n(30)} days after that, at Client's request, Provider will deliver an export of Client Data and, if Client owns its website under Section 6(a), a complete copy of it (its pages, copy and images) so Client can host it with any provider, and will hand over any access Provider holds to Client's domain, DNS and advertising accounts; Provider then removes its own access. Client keeps what it owns under Section 6(a); the ad creative remains Provider's.
 
 e) Portfolio: Provider may reference Client's website in its portfolio unless Client opts out in writing.
 

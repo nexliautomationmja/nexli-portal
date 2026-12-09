@@ -248,7 +248,7 @@ export const DRS_PERFORMANCE_SECTION_META: Record<string, SectionMeta> = {
       const how = f.prepay
         ? `The ${f.prepay} prepayment is paid by bank transfer (ACH or wire) straight to Nexli's bank account, using the details on the invoice; cards aren't accepted for it. Every other charge can be paid by card, ACH or wire at the same price, and the monthly fee runs on autopay after the first payment.`
         : "Every charge can be paid by card, ACH or wire at the same price; the monthly fee runs on autopay after the first payment.";
-      return `${how} Fees are non-refundable, except that a duplicate or mistaken charge is refunded in full, and by signing you agree not to dispute a properly charged fee with your bank or card issuer. The agreement takes effect, work starts and your Launch Pad opens once ${f.prepay ? `the ${f.prepay} prepayment` : `the first ${f.fee}`} is paid. Your ${f.term}-month term counts from the day you sign and renews ${f.term} months at a time. To stop a renewal, give written notice at least ${f.notice} days before the term ends; later notice ends the agreement a term later. The fees and performance pay for a term stay payable through its end.`;
+      return `${how} Fees are non-refundable, except that a duplicate or mistaken charge is refunded in full, and by signing you agree not to dispute a properly charged fee with your bank or card issuer. The agreement takes effect, work starts and your Launch Pad opens once ${f.prepay ? `the ${f.prepay} prepayment` : `the first ${f.fee}`} is paid. Your ${f.term}-month term counts from the day you sign and renews ${f.term} months at a time. To stop a renewal, give written notice at least ${f.notice} days before the term ends; later notice ends the agreement a term later. The fees and performance pay for a term stay payable through its end. There's no early cancellation: stopping before a term ends doesn't reduce what's owed for the rest of it.`;
     },
   },
   "PROJECT TIMELINE & CLIENT COOPERATION": {
@@ -260,8 +260,12 @@ export const DRS_PERFORMANCE_SECTION_META: Record<string, SectionMeta> = {
   "INTELLECTUAL PROPERTY": {
     icon: X.shield,
     accent: "violet",
-    summary: () =>
-      "What Nexli builds for you is yours: your website, client portal and dashboard, funnel and automations, plus your domain, content, brand, ad accounts and all your data. The ad videos and images Nexli makes stay Nexli's; you can run them in your campaigns while you're a client. Your portal and automations run on Nexli's platform, and Nexli's underlying software and templates stay Nexli's. When the agreement ends, Nexli's upkeep stops and your portal, dashboard and automations stop with it. Within 30 days you can get an export of your data and a full copy of your website to host anywhere. Nexli may show your website in its portfolio unless you opt out.",
+    // Dec 9 2026: ownership once the Initial Term is paid; the Maintenance Plan after.
+    summary: (ctx) => {
+      const f = agencyFigures(agencyOf(ctx));
+      const when = f.prepay ? "right away, with your prepayment" : `with your ${f.term === 6 ? "sixth" : `${f.term}th`} monthly payment`;
+      return `Your domain, content, brand, ad accounts and all your data are always yours. What Nexli builds for you (your website, client portal and dashboard, funnel and automations) becomes yours once your ${f.term}-month term is paid in full: ${when}. The ad videos and images Nexli makes stay Nexli's; you can run them in your campaigns while you're a client. Your portal and automations run on Nexli's platform, and Nexli's underlying software and templates stay Nexli's. If you leave after that, you choose: keep everything running and updated on the Maintenance Plan, ${usd(AGENCY.MAINTENANCE_MONTHLY_CENTS)} a month plus usage (texts, calls, emails and AI, itemized on each invoice), month to month with ${AGENCY.MAINTENANCE_NOTICE_DAYS} days' notice; or let it stop and, within 30 days, get an export of your data and a full copy of your website to host anywhere. Nexli may show your website in its portfolio unless you opt out.`;
+    },
   },
   "ADDITIONAL SERVICES": DRS_SECTION_META["ADDITIONAL SERVICES"],
   "LIMITATION OF LIABILITY": {
@@ -282,7 +286,7 @@ export const DRS_PERFORMANCE_SECTION_META: Record<string, SectionMeta> = {
     accent: "amber",
     summary: (ctx) => {
       const f = agencyFigures(agencyOf(ctx));
-      return `Either side can end the agreement by written notice of non-renewal (email to mail@nexli.net works). It ends at the end of the current ${f.term}-month term if the notice comes at least ${f.notice} days before that, otherwise at the end of the next term. Nexli can suspend or end access for non-payment, breach or misuse. When it ends, the end-of-agreement terms in Section 6 apply (your data export and website copy within 30 days), and your last month's performance pay is still invoiced.`;
+      return `Either side can end the agreement by written notice of non-renewal (email to mail@nexli.net works). It ends at the end of the current ${f.term}-month term if the notice comes at least ${f.notice} days before that, otherwise at the end of the next term. Nexli can suspend or end access for non-payment, breach or misuse. When it ends, Section 6's end-of-agreement terms apply (the Maintenance Plan if you want it, otherwise your data export and website copy within 30 days), and your last month's performance pay is still invoiced.`;
     },
   },
   "DISPUTE RESOLUTION": {
