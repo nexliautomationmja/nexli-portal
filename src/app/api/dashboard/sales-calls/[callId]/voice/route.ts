@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { claudeError } from "@/lib/creative-studio/script";
 import { removePaths } from "@/lib/creative-studio/storage";
 import { callView, danielaVoice, loadCall, requireSalesAdmin, salesCalls, setDanielaVoice } from "@/lib/sales-calls/service";
-import { cloneDanielaVoice, recordVoiceNote, VoiceNoteError, voiceNoteUrl, writeVoiceScript } from "@/lib/sales-calls/voice-note";
+import { CLONE_VERSION, cloneDanielaVoice, deleteVoice, recordVoiceNote, VoiceNoteError, voiceNoteUrl, writeVoiceScript } from "@/lib/sales-calls/voice-note";
 
 export const maxDuration = 800;
 
@@ -38,10 +38,15 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const body = (await req.json().catch(() => null)) as { action?: unknown; script?: unknown } | null;
   try {
     // The first voice note learns her voice from her previous videos (kept for every one after).
+    // A clone made the older way is learned again once (its slot freed first: it's the portal's own).
     let voice = await danielaVoice(access.ownerId);
-    if (!voice) {
+    if (!voice || (voice.kind === "clone" && voice.version < CLONE_VERSION)) {
+      if (voice) {
+        await deleteVoice(voice.id).catch((err) => console.warn("[sales-calls] old Daniela voice not deleted:", err instanceof Error ? err.message : err));
+        await setDanielaVoice(access.ownerId, null);
+      }
       const made = await cloneDanielaVoice(access.ownerId);
-      voice = { id: made.id, name: made.name };
+      voice = { id: made.id, name: made.name, kind: "clone", version: CLONE_VERSION };
       await setDanielaVoice(access.ownerId, voice);
     }
     let script: string;

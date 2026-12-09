@@ -13,7 +13,7 @@ import { DEFAULT_PEN, PenBar, WritingSpace, type PenSettings, type WritingSpaceH
 import { DocCover, DocFooter, DocQuestions, DocSectionHead } from "@/components/sales-calls/doc";
 import { BODY_FONT, DOC } from "@/lib/sales-calls/doc-style";
 import { CLOSE, OPENING, SECTIONS, type CallSection } from "@/lib/sales-calls/template";
-import { analysisKey, emptyNotes, minutesLabel, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke, type VoicePlayback } from "@/lib/sales-calls/types";
+import { analysisKey, CLONE_VERSION, emptyNotes, minutesLabel, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke, type VoicePlayback } from "@/lib/sales-calls/types";
 import { METHOD, methodArea, STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 
 /**
@@ -1049,7 +1049,7 @@ function VoiceNoteCard({
   onMade: () => void;
 }) {
   // Her voice for voice notes (learned from her previous videos the first time one is made).
-  const [voice, setVoice] = useState<{ id: string; name: string } | null | undefined>(undefined);
+  const [voice, setVoice] = useState<{ id: string; name: string; kind?: "clone" | "pasted"; version?: number } | null | undefined>(undefined);
   const [setup, setSetup] = useState(false);
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState<"clone" | "paste" | "make" | "record" | "remove" | null>(null);
@@ -1109,7 +1109,8 @@ function VoiceNoteCard({
     onChange(r.data.call);
   }
 
-  const firstTime = !voice;
+  // No voice yet, or one learned the older way (learned again on this voice note).
+  const firstTime = !voice || (voice.kind === "clone" && (voice.version ?? 1) < CLONE_VERSION);
   const working =
     busy === "make" || busy === "record" || busy === "clone" ? (
       <AiWorking

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { danielaVoice, requireSalesAdmin, setDanielaVoice } from "@/lib/sales-calls/service";
-import { checkVoice, cloneDanielaVoice, VoiceNoteError } from "@/lib/sales-calls/voice-note";
+import { checkVoice, CLONE_VERSION, cloneDanielaVoice, deleteVoice, VoiceNoteError } from "@/lib/sales-calls/voice-note";
 
 export const maxDuration = 300;
 
@@ -26,14 +26,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ voice: null });
     }
     if (body?.clone === true) {
+      // Learning it again replaces the portal's own clone (frees its slot first).
+      const before = await danielaVoice(access.ownerId);
+      if (before?.kind === "clone") {
+        await deleteVoice(before.id).catch((err) => console.warn("[sales-calls] old Daniela voice not deleted:", err instanceof Error ? err.message : err));
+        await setDanielaVoice(access.ownerId, null);
+      }
       const made = await cloneDanielaVoice(access.ownerId);
-      const voice = { id: made.id, name: made.name };
+      const voice = { id: made.id, name: made.name, kind: "clone" as const, version: CLONE_VERSION };
       await setDanielaVoice(access.ownerId, voice);
       return NextResponse.json({ voice, clips: made.clips });
     }
     if (typeof body?.voiceId === "string") {
       const id = body.voiceId.trim();
-      const voice = { id, name: await checkVoice(id) };
+      const voice = { id, name: await checkVoice(id), kind: "pasted" as const, version: CLONE_VERSION };
       await setDanielaVoice(access.ownerId, voice);
       return NextResponse.json({ voice });
     }

@@ -104,10 +104,15 @@ export interface VoiceNote {
   seconds: number;
   cues: VoiceCue[];
   voiceId: string;
+  /** The ElevenLabs model that spoke it (eleven_v4 since Dec 8 2026; absent on the first ones = multilingual v2). */
+  model?: string;
   madeAt: string;
   /** analysisKey() of the analysis it was made from: a different key = the analysis changed since. */
   analysisKey: string;
 }
+
+/** Which way Daniela's voice is learned from her videos (voice-note.ts): an older clone is learned again on the next voice note. */
+export const CLONE_VERSION = 2;
 
 /** What the portal page gets. */
 export interface VoiceNoteView {

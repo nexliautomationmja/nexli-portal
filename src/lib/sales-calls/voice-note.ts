@@ -28,7 +28,19 @@ import { analysisKey, type Analysis, type VoiceCue, type VoiceNote } from "@/lib
  */
 
 const API = "https://api.elevenlabs.io/v1";
-const TTS_MODEL = "eleven_multilingual_v2";
+/**
+ * Her voice notes are spoken by Eleven v4 (Dec 8 2026, Marcel: "I need her to
+ * not sound robotic … talking at an actual, real talking pace"): ElevenLabs'
+ * most expressive model, built to keep a cloned voice steady across long text.
+ * Multilingual v2 (the first voice notes) is the fallback when the account
+ * can't use v4. Stability a little under the middle (lower = more natural
+ * range, higher = monotone), and a real talking pace (1.0 is slow for a voice
+ * note; her edited videos even run at 1.2×; ElevenLabs allows up to 1.2).
+ */
+const TTS_MODELS = [
+  { id: "eleven_v4", settings: { stability: 0.4, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1.1 } },
+  { id: "eleven_multilingual_v2", settings: { stability: 0.4, similarity_boost: 0.8, style: 0.2, use_speaker_boost: true, speed: 1.1 } },
+] as const;
 /** eleven_multilingual_v2 takes up to 10,000 characters a request. */
 export const VOICE_SCRIPT_MAX = 6000;
 
@@ -42,8 +54,18 @@ function key(): string {
 
 /** A plain-English reason for an ElevenLabs refusal. */
 async function refusal(r: Response, what: string): Promise<VoiceNoteError> {
-  const body = (await r.json().catch(() => null)) as { detail?: unknown } | null;
-  const detail = body?.detail;
+  return explain(r.status, await r.json().catch(() => null), what);
+}
+
+function detailText(body: unknown): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  const d = (Array.isArray(detail) ? detail[0] : detail) as { status?: string; message?: string; msg?: string } | string | undefined;
+  return typeof d === "string" ? d : typeof d === "object" && d ? `${d.status ?? ""} ${d.message ?? d.msg ?? ""}` : "";
+}
+
+function explain(statusCode: number, body: unknown, what: string): VoiceNoteError {
+  const r = { status: statusCode };
+  const detail = (body as { detail?: unknown } | null)?.detail;
   const d = (Array.isArray(detail) ? detail[0] : detail) as { status?: string; message?: string; msg?: string } | string | undefined;
   const status = typeof d === "object" && d ? (d.status ?? "") : "";
   const message = typeof d === "string" ? d : typeof d === "object" && d ? (d.message ?? d.msg ?? "") : "";
@@ -79,8 +101,12 @@ What she covers, in this order:
 6. The plan of action, step by step ("first", "then", "after that").
 7. Close: the full written version is on the same page if they'd rather read it, and Marcel will gladly go over any of it with them.${"{offer}"}
 
-How she sounds:
-- A sharp, warm advisor leaving a voice note for someone she respects. Conversational, direct, specific to them. Contractions. Short sentences. "You" and "your firm".
+How she sounds (the way people actually talk in a voice note, never like she's reading a report):
+- A sharp, warm advisor leaving a voice note for someone she respects. Conversational, direct, specific to them. "You" and "your firm".
+- Contractions everywhere (you're, it's, that's, don't). A natural mix of short and medium sentences; now and then a very short one for weight ("That's the gap.").
+- Spoken connectors where a person would use them: "So,", "Now,", "Here's the thing,", "Honestly,", "And look,", "The good news is". Vary them; never the same one twice in a row.
+- The odd rhetorical question ("So what does that mean for you?"). A comma or an ellipsis (…) where she'd naturally pause for a beat, used sparingly.
+- Never stiff or written-sounding: no "Firstly", "Additionally", "In conclusion", "It is important to note", no reading out headings or labels, no lists read aloud. Never ALL CAPS (it gets shouted), except CPA.
 - Written for the ear: every number, amount and percentage in words ("one point four million dollars", "twenty clients", "ten percent"), no symbols ($, %, &, /, #), no abbreviations other than CPA (write "CPA"). No lists, headings, markdown, emojis, stage directions or audio tags.
 - One paragraph per topic.
 - 450 to 650 words in all (three to four and a half minutes).
@@ -167,24 +193,31 @@ interface Alignment {
   character_end_times_seconds: number[];
 }
 
-/** ElevenLabs speaks the script in her voice, with each character's timing. */
-async function speak(voiceId: string, text: string): Promise<{ audio: Buffer; alignment: Alignment | null }> {
-  const r = await fetch(`${API}/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
-    method: "POST",
-    headers: { "xi-api-key": key(), "Content-Type": "application/json" },
-    body: JSON.stringify({
-      text,
-      model_id: TTS_MODEL,
-      voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.1, use_speaker_boost: true },
-    }),
-    signal: AbortSignal.timeout(240_000),
-  });
-  if (!r.ok) throw await refusal(r, "record the voice note");
-  const body = (await r.json().catch(() => null)) as { audio_base64?: unknown; alignment?: Alignment | null } | null;
-  if (typeof body?.audio_base64 !== "string" || !body.audio_base64) throw new VoiceNoteError("ElevenLabs didn't send the recording back. Try again.");
-  const al = body.alignment;
-  const ok = al && Array.isArray(al.characters) && Array.isArray(al.character_start_times_seconds) && al.characters.length === al.character_start_times_seconds.length;
-  return { audio: Buffer.from(body.audio_base64, "base64"), alignment: ok ? al : null };
+/** ElevenLabs speaks the script in her voice, with each character's timing (Eleven v4, else Multilingual v2). */
+async function speak(voiceId: string, text: string): Promise<{ audio: Buffer; alignment: Alignment | null; model: string }> {
+  for (const [i, m] of TTS_MODELS.entries()) {
+    const r = await fetch(`${API}/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
+      method: "POST",
+      headers: { "xi-api-key": key(), "Content-Type": "application/json" },
+      body: JSON.stringify({ text, model_id: m.id, voice_settings: m.settings }),
+      signal: AbortSignal.timeout(300_000),
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => null);
+      // The account can't use this model (or the model refuses a setting): try the next one.
+      if (i < TTS_MODELS.length - 1 && [400, 403, 404, 422].includes(r.status) && /model|speed|setting/i.test(detailText(err) || JSON.stringify(err ?? ""))) {
+        console.warn(`[sales-calls] ${m.id} refused (${r.status}): ${(detailText(err) || JSON.stringify(err ?? "")).slice(0, 200)}; trying ${TTS_MODELS[i + 1].id}`);
+        continue;
+      }
+      throw explain(r.status, err, "record the voice note");
+    }
+    const body = (await r.json().catch(() => null)) as { audio_base64?: unknown; alignment?: Alignment | null } | null;
+    if (typeof body?.audio_base64 !== "string" || !body.audio_base64) throw new VoiceNoteError("ElevenLabs didn't send the recording back. Try again.");
+    const al = body.alignment;
+    const ok = al && Array.isArray(al.characters) && Array.isArray(al.character_start_times_seconds) && al.characters.length === al.character_start_times_seconds.length;
+    return { audio: Buffer.from(body.audio_base64, "base64"), alignment: ok ? al : null, model: m.id };
+  }
+  throw new VoiceNoteError("ElevenLabs couldn't record the voice note. Try again.");
 }
 
 /**
@@ -223,7 +256,7 @@ export function cuesFrom(script: string, alignment: Alignment | null, seconds: n
 export async function recordVoiceNote(callId: string, script: string, voiceId: string, a: Analysis): Promise<VoiceNote> {
   const text = cleanScript(script);
   if (text.length < 40) throw new VoiceNoteError("The script is too short to record.");
-  const { audio, alignment } = await speak(voiceId, text);
+  const { audio, alignment, model } = await speak(voiceId, text);
   const ends = alignment?.character_end_times_seconds ?? [];
   // 128 kbps mp3: bytes × 8 / 128,000 when ElevenLabs didn't time it.
   const seconds = Math.round((ends.length ? Math.max(...ends) : (audio.length * 8) / 128_000) * 10) / 10;
@@ -237,6 +270,7 @@ export async function recordVoiceNote(callId: string, script: string, voiceId: s
     seconds,
     cues: cuesFrom(text, alignment, seconds),
     voiceId,
+    model,
     madeAt: new Date().toISOString(),
     analysisKey: analysisKey(a),
   };
@@ -299,6 +333,10 @@ async function danielaClips(ownerId: string): Promise<{ path: string; seconds: n
   return picked;
 }
 
+/** Trims the silence before and after a line (ffmpeg: trim the start, reverse, trim again, reverse back). */
+const TRIM =
+  "silenceremove=start_periods=1:start_duration=0:start_threshold=-50dB,areverse,silenceremove=start_periods=1:start_duration=0:start_threshold=-50dB,areverse";
+
 function run(bin: string, args: string[], timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
@@ -318,9 +356,19 @@ function run(bin: string, args: string[], timeoutMs: number): Promise<void> {
 }
 
 /**
+ * Which way her voice is learned. 1 = the first clones (Dec 8 2026): each clip
+ * a separate short sample, which ElevenLabs says causes pacing problems.
+ * 2 = one continuous sample (its advice: "use longer, continuous samples to
+ * avoid pacing issues"): the clips' speech, silences trimmed, joined with
+ * short natural gaps and evened out in loudness. A clone older than this is
+ * learned again on the next voice note.
+ */
+export { CLONE_VERSION } from "@/lib/sales-calls/types";
+
+/**
  * Clone Daniela's voice-note voice from her own clips (Instant Voice Cloning):
- * the sound of up to 20 recent clips (about two and a half minutes), each
- * sent as its own sample.
+ * the speech of up to 20 recent clips (about two and a half minutes) as one
+ * continuous sample.
  */
 export async function cloneDanielaVoice(ownerId: string): Promise<{ id: string; name: string; clips: number }> {
   const apiKey = key();
@@ -330,7 +378,8 @@ export async function cloneDanielaVoice(ownerId: string): Promise<{ id: string; 
   const bin = await ffmpegPath();
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "daniela-voice-"));
   try {
-    const files: { name: string; bytes: Buffer }[] = [];
+    // Each clip's speech as a .wav in dir.
+    const pieces: string[] = [];
     let next = 0;
     // Four at a time; a clip that fails is skipped.
     await Promise.all(
@@ -339,30 +388,40 @@ export async function cloneDanielaVoice(ownerId: string): Promise<{ id: string; 
           const i = next++;
           const url = signed.get(clips[i].path);
           if (!url) continue;
-          const out = path.join(dir, `daniela-${i + 1}.mp3`);
+          const out = path.join(dir, `piece-${String(i + 1).padStart(2, "0")}.wav`);
           try {
-            await run(bin, ["-hide_banner", "-loglevel", "error", "-y", "-i", url, "-vn", "-ac", "1", "-ar", "44100", "-b:a", "128k", out], 90_000);
-            const bytes = await fs.readFile(out);
-            if (bytes.length > 8000) files.push({ name: `daniela-${i + 1}.mp3`, bytes });
+            // Her speech only: the silence before and after each line trimmed.
+            await run(bin, ["-hide_banner", "-loglevel", "error", "-y", "-i", url, "-vn", "-af", TRIM, "-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", out], 90_000);
+            // Half a second of speech at least.
+            if ((await fs.stat(out)).size > 44_100) pieces.push(out);
           } catch (err) {
             console.warn("[sales-calls] clip audio skipped:", err instanceof Error ? err.message : err);
           }
         }
       })
     );
-    if (files.length < 4) throw new VoiceNoteError("Couldn't get enough of Daniela's audio from her clips. Try again, or paste a voice ID.");
+    if (pieces.length < 4) throw new VoiceNoteError("Couldn't get enough of Daniela's audio from her clips. Try again, or paste a voice ID.");
+    // One continuous sample: the pieces in order with a short breath between, evened out in loudness.
+    pieces.sort();
+    const gap = path.join(dir, "gap.wav");
+    await run(bin, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", "0.35", "-c:a", "pcm_s16le", gap], 30_000);
+    const list = path.join(dir, "list.txt");
+    await fs.writeFile(list, pieces.map((f) => `file '${f}'\nfile '${gap}'`).join("\n"));
+    const sample = path.join(dir, "daniela-sample.mp3");
+    await run(bin, ["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-af", "loudnorm=I=-18:TP=-2:LRA=11", "-ac", "1", "-ar", "44100", "-b:a", "192k", sample], 120_000);
+    const bytes = await fs.readFile(sample);
     const form = new FormData();
     const name = "Daniela (Nexli voice notes)";
     form.append("name", name);
-    form.append("description", "Daniela, Nexli's AI avatar, learned from her Creative Studio clips. Used for prospect voice notes on Bottleneck Analyses.");
+    form.append("description", "Daniela, Nexli's AI avatar, learned from her Creative Studio clips (one continuous sample). Used for prospect voice notes on Bottleneck Analyses.");
     form.append("remove_background_noise", "false");
     form.append("labels", JSON.stringify({ source: "nexli-sales-calls" }));
-    for (const f of files) form.append("files", new Blob([new Uint8Array(f.bytes)], { type: "audio/mpeg" }), f.name);
+    form.append("files", new Blob([new Uint8Array(bytes)], { type: "audio/mpeg" }), "daniela-sample.mp3");
     const r = await fetch(`${API}/voices/add`, { method: "POST", headers: { "xi-api-key": apiKey }, body: form, signal: AbortSignal.timeout(120_000) });
     if (!r.ok) throw await refusal(r, "make Daniela's voice");
     const body = (await r.json().catch(() => null)) as { voice_id?: unknown } | null;
     if (typeof body?.voice_id !== "string" || !body.voice_id) throw new VoiceNoteError("ElevenLabs didn't return Daniela's voice.");
-    return { id: body.voice_id, name, clips: files.length };
+    return { id: body.voice_id, name, clips: pieces.length };
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }

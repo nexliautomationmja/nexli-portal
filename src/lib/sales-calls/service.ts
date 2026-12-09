@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { NextResponse } from "next/server";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
-import { boolean, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { auth } from "@/auth";
 import { db } from "@/db";
 import { pipelineLeads } from "@/db/schema";
@@ -89,6 +89,9 @@ export function ensureSalesCallTables(): Promise<void> {
           "updated_at" timestamp NOT NULL DEFAULT now()
         )
       `);
+      // How her voice was made (clone = learned from her videos, pasted = a voice ID) and which way of learning it.
+      await db.execute(sql`ALTER TABLE "sales_call_settings" ADD COLUMN IF NOT EXISTS "daniela_voice_kind" text`);
+      await db.execute(sql`ALTER TABLE "sales_call_settings" ADD COLUMN IF NOT EXISTS "daniela_voice_version" integer`);
     })().catch((err) => {
       ensured = null;
       throw err;
@@ -278,17 +281,42 @@ export const salesCallSettings = pgTable("sales_call_settings", {
   ownerId: uuid("owner_id").primaryKey(),
   danielaVoiceId: text("daniela_voice_id"),
   danielaVoiceName: text("daniela_voice_name"),
+  danielaVoiceKind: text("daniela_voice_kind").$type<"clone" | "pasted">(),
+  danielaVoiceVersion: integer("daniela_voice_version"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-/** Daniela's ElevenLabs voice for voice notes (learned from her previous videos; null until the first voice note). */
-export async function danielaVoice(ownerId: string): Promise<{ id: string; name: string } | null> {
-  const [row] = await db.select().from(salesCallSettings).where(eq(salesCallSettings.ownerId, ownerId)).limit(1);
-  return row?.danielaVoiceId ? { id: row.danielaVoiceId, name: row.danielaVoiceName || "Daniela" } : null;
+export interface DanielaVoice {
+  id: string;
+  name: string;
+  /** clone = learned from her previous videos (the portal's own voice); pasted = a voice ID Marcel gave. */
+  kind: "clone" | "pasted";
+  /** Which way of learning it (voice-note.ts CLONE_VERSION); 1 = the first clones (20 short separate samples). */
+  version: number;
 }
 
-export async function setDanielaVoice(ownerId: string, voice: { id: string; name: string } | null): Promise<void> {
-  const values = { danielaVoiceId: voice?.id ?? null, danielaVoiceName: voice?.name ?? null, updatedAt: new Date() };
+/** Daniela's ElevenLabs voice for voice notes (learned from her previous videos; null until the first voice note). */
+export async function danielaVoice(ownerId: string): Promise<DanielaVoice | null> {
+  const [row] = await db.select().from(salesCallSettings).where(eq(salesCallSettings.ownerId, ownerId)).limit(1);
+  if (!row?.danielaVoiceId) return null;
+  const name = row.danielaVoiceName || "Daniela";
+  return {
+    id: row.danielaVoiceId,
+    name,
+    // Rows from before these columns: the portal's clone is the one it named.
+    kind: row.danielaVoiceKind ?? (name === "Daniela (Nexli voice notes)" ? "clone" : "pasted"),
+    version: row.danielaVoiceVersion ?? 1,
+  };
+}
+
+export async function setDanielaVoice(ownerId: string, voice: DanielaVoice | null): Promise<void> {
+  const values = {
+    danielaVoiceId: voice?.id ?? null,
+    danielaVoiceName: voice?.name ?? null,
+    danielaVoiceKind: voice?.kind ?? null,
+    danielaVoiceVersion: voice?.version ?? null,
+    updatedAt: new Date(),
+  };
   await db
     .insert(salesCallSettings)
     .values({ ownerId, ...values })
