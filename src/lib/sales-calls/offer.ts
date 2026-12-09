@@ -1,5 +1,4 @@
 import { AGENCY } from "@/lib/drs-pricing";
-import { NEXLI_LEGAL } from "@/lib/nexli-legal";
 
 /**
  * What working with Nexli includes and costs, at the bottom of a prospect's
@@ -14,7 +13,8 @@ import { NEXLI_LEGAL } from "@/lib/nexli-legal";
 
 /** The follow-up call: they book it to go over their engagement with Marcel. */
 export const FOLLOW_UP_CALL_URL = "https://cal.com/nexli-automation-6fgn8j/follow-up-call";
-export const OFFER_PHONE = { display: NEXLI_LEGAL.phoneDisplay, tel: NEXLI_LEGAL.phoneE164 };
+/** Marcel's own number for prospects (Dec 8 2026: "it is 321-456-6287"), not Nexli's main line in nexli-legal.ts. */
+export const OFFER_PHONE = { display: "(321) 456-6287", tel: "+13214566287" };
 
 const dollars = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 const k = (cents: number) => `$${Math.round(cents / 100_000)}K`;
