@@ -22,8 +22,9 @@ import { analysisKey, type Analysis, type VoiceCue, type VoiceNote } from "@/lib
  * ElevenLabs speaks it in Daniela's voice (with the timing of every
  * character, for the read-along), and the mp3 is kept in the creative-studio
  * bucket. Daniela had no ElevenLabs voice (Kling speaks her from a written
- * description), so her voice-note voice is cloned once from her own Creative
- * Studio clips, or Marcel pastes a voice ID.
+ * description), so her voice-note voice is cloned from her previous Creative
+ * Studio videos the first time a voice note is made (Marcel: "just pull her
+ * voice from the previous videos"), or Marcel pastes a voice ID.
  */
 
 const API = "https://api.elevenlabs.io/v1";
@@ -251,31 +252,6 @@ export async function checkVoice(voiceId: string): Promise<string> {
   if (!r.ok) throw await refusal(r, "find that voice");
   const body = (await r.json().catch(() => null)) as { name?: unknown } | null;
   return typeof body?.name === "string" && body.name ? body.name : "Daniela";
-}
-
-/**
- * Her Creative Studio presenter's voice when ElevenLabs didn't keep it as a
- * voice (only its sample mp3 was saved at lock-in): learned from that sample.
- */
-export async function cloneFromSample(samplePath: string, presenterName: string): Promise<{ id: string; name: string }> {
-  const apiKey = key();
-  const url = (await signPaths([samplePath], 600)).get(samplePath);
-  if (!url) throw new VoiceNoteError("Daniela's voice sample in Creative Studio couldn't be read.");
-  const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-  if (!res.ok) throw new VoiceNoteError("Daniela's voice sample in Creative Studio couldn't be read.");
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  const form = new FormData();
-  const name = `${presenterName} (Nexli voice notes)`;
-  form.append("name", name);
-  form.append("description", "Daniela, Nexli's AI avatar: her Creative Studio presenter's voice, for prospect voice notes on Bottleneck Analyses.");
-  form.append("remove_background_noise", "false");
-  form.append("labels", JSON.stringify({ source: "nexli-sales-calls" }));
-  form.append("files", new Blob([bytes], { type: res.headers.get("content-type") || "audio/mpeg" }), samplePath.split("/").pop() || "daniela.mp3");
-  const r = await fetch(`${API}/voices/add`, { method: "POST", headers: { "xi-api-key": apiKey }, body: form, signal: AbortSignal.timeout(120_000) });
-  if (!r.ok) throw await refusal(r, "make Daniela's voice");
-  const body = (await r.json().catch(() => null)) as { voice_id?: unknown } | null;
-  if (typeof body?.voice_id !== "string" || !body.voice_id) throw new VoiceNoteError("ElevenLabs didn't return Daniela's voice.");
-  return { id: body.voice_id, name };
 }
 
 const CLONE_TARGET_S = 150;

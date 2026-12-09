@@ -3,10 +3,10 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { claudeError } from "@/lib/creative-studio/script";
 import { removePaths } from "@/lib/creative-studio/storage";
-import { callView, danielaVoice, loadCall, requireSalesAdmin, salesCalls } from "@/lib/sales-calls/service";
-import { recordVoiceNote, VoiceNoteError, voiceNoteUrl, writeVoiceScript } from "@/lib/sales-calls/voice-note";
+import { callView, danielaVoice, loadCall, requireSalesAdmin, salesCalls, setDanielaVoice } from "@/lib/sales-calls/service";
+import { cloneDanielaVoice, recordVoiceNote, VoiceNoteError, voiceNoteUrl, writeVoiceScript } from "@/lib/sales-calls/voice-note";
 
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 type Ctx = { params: Promise<{ callId: string }> };
 
@@ -26,7 +26,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 /**
  * Daniela's voice note: { action: "make" } has Claude write it from the
  * analysis and records it; { action: "record", script } records Marcel's
- * edited script. Either replaces the one before.
+ * edited script. Either replaces the one before. The first one learns her
+ * voice from her previous Creative Studio videos.
  */
 export async function POST(req: NextRequest, { params }: Ctx) {
   const access = await requireSalesAdmin();
@@ -34,10 +35,15 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const row = await loadCall(access.ownerId, (await params).callId);
   if (!row) return notFound();
   if (!row.analysis) return NextResponse.json({ error: "Write the analysis first." }, { status: 400 });
-  const voice = await danielaVoice(access.ownerId);
-  if (!voice) return NextResponse.json({ error: "Set up Daniela's voice first." }, { status: 400 });
   const body = (await req.json().catch(() => null)) as { action?: unknown; script?: unknown } | null;
   try {
+    // The first voice note learns her voice from her previous videos (kept for every one after).
+    let voice = await danielaVoice(access.ownerId);
+    if (!voice) {
+      const made = await cloneDanielaVoice(access.ownerId);
+      voice = { id: made.id, name: made.name };
+      await setDanielaVoice(access.ownerId, voice);
+    }
     let script: string;
     if (body?.action === "make") script = await writeVoiceScript(row.analysis, row.name, row.firm);
     else if (body?.action === "record" && typeof body.script === "string") script = body.script;
@@ -45,7 +51,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     const note = await recordVoiceNote(row.id, script, voice.id, row.analysis);
     const [updated] = await db.update(salesCalls).set({ voiceNote: note, updatedAt: new Date() }).where(eq(salesCalls.id, row.id)).returning();
     if (row.voiceNote?.path && row.voiceNote.path !== note.path) await removePaths([row.voiceNote.path]).catch(() => {});
-    return NextResponse.json({ call: callView(updated) });
+    return NextResponse.json({ call: callView(updated), voice });
   } catch (err) {
     console.error("[sales-calls] voice note failed:", err instanceof Error ? err.message : err);
     const message = err instanceof VoiceNoteError ? err.message : claudeError(err, "Making Daniela's voice note failed. Try again.");

@@ -29,6 +29,7 @@ const nextConfig: NextConfig = {
     "/api/cron/cut-worker": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     // Sales calls: Daniela's voice-note voice is learned from the sound of her clips.
     "/api/dashboard/sales-calls/voice": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
+    "/api/dashboard/sales-calls/[callId]/voice": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
   },
 };
 
