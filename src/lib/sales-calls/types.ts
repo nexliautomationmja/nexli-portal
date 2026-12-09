@@ -54,6 +54,8 @@ export interface AnalysisArea {
   impact: string;
   /** What good looks like for them: the fix. */
   fix: string;
+  /** The area in one line, for the short written version (Dec 8 2026). Absent on older analyses (the page uses the first sentence of impact). */
+  brief?: string;
 }
 
 /** The prospect's Bottleneck Analysis: Claude's draft from the notes, scored against Nexli's method, edited by Marcel, then sent. */

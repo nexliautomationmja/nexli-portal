@@ -32,7 +32,7 @@ ${methodText}
 
 Rules:
 - lead: what the analysis leads with, the truth about their growth in their own numbers. title: one short line (under 12 words), e.g. that they don't count net new clients, or that flat revenue means they're losing ground. body: 2–4 sentences: net new clients year over year and the value of those clients, and what flat or down really means once rising costs are counted. If the notes have no growth numbers at all, say plainly that without counting net new clients they can't know whether they're growing. Never invent a figure.
-- areas: exactly these ${METHOD.length}, in this order, with these ids. status: "in-place" when the notes show they do it well, "needs-work" when they do part of it or do it badly, "missing" when they don't do it at all, "not-discussed" when the notes don't cover it (then heard, impact and fix are ""). heard: what we heard (for First impression: what we saw), in 1–3 sentences, specific to them. impact: what it's costing them, in 1–2 sentences, in their terms (time, revenue, the clients they attract, the goal). fix: what good looks like for their firm, in 1–3 sentences, concrete.
+- areas: exactly these ${METHOD.length}, in this order, with these ids. status: "in-place" when the notes show they do it well, "needs-work" when they do part of it or do it badly, "missing" when they don't do it at all, "not-discussed" when the notes don't cover it (then heard, impact, fix and brief are ""). brief: the area in ONE line the owner gets at a glance (at most 16 words): what's off and what it costs them, plain words, no jargon (it's what the short version of the page shows; the rest opens on a tap). heard: what we heard (for First impression: what we saw), in 1–3 sentences, specific to them. impact: what it's costing them, in 1–2 sentences, in their terms (time, revenue, the clients they attract, the goal). fix: what good looks like for their firm, in 1–3 sentences, concrete.
 - bottlenecks: the 1–3 biggest constraints across the areas, biggest first, each a short title and why it's the one holding them back. The first is THE bottleneck.
 - goal: their 6-month to 1-year picture in their own terms (one or two sentences); "" if the notes don't say.
 - plan: 3–6 concrete steps in order, each a short imperative step and one or two sentences of detail, starting with the biggest bottleneck. Describe the fix, not Nexli. When their existing clients haven't been offered planning, one step activates the book of business.
@@ -53,6 +53,7 @@ const SCHEMA = obj({
     items: obj({
       id: { type: "string", enum: METHOD.map((m) => m.id) },
       status: { type: "string", enum: ["in-place", "needs-work", "missing", "not-discussed"] },
+      brief: STR,
       heard: STR,
       impact: STR,
       fix: STR,
@@ -121,13 +122,13 @@ export async function draftAnalysis(input: {
     refusal: "Claude couldn't write this analysis. Try again, or adjust the notes.",
     tooLong: "The analysis came back cut off. Try again.",
     unreadable: "Claude's answer couldn't be read. Try again.",
-  })) as Omit<Analysis, "draftedAt" | "areas"> & { areas?: { id: string; status: string; heard: string; impact: string; fix: string }[] };
+  })) as Omit<Analysis, "draftedAt" | "areas"> & { areas?: { id: string; status: string; brief?: string; heard: string; impact: string; fix: string }[] };
   const clip = (s: unknown, n: number) => (typeof s === "string" ? s.trim().slice(0, n) : "");
   const areas: AnalysisArea[] = METHOD.map((m) => {
     const got = (raw.areas ?? []).find((x) => x.id === m.id);
     const status = got && isStatus(got.status) ? got.status : "not-discussed";
     const empty = status === "not-discussed";
-    return { id: m.id, name: m.name, status, heard: empty ? "" : clip(got?.heard, 1200), impact: empty ? "" : clip(got?.impact, 1000), fix: empty ? "" : clip(got?.fix, 1200) };
+    return { id: m.id, name: m.name, status, brief: empty ? "" : clip(got?.brief, 200), heard: empty ? "" : clip(got?.heard, 1200), impact: empty ? "" : clip(got?.impact, 1000), fix: empty ? "" : clip(got?.fix, 1200) };
   });
   return {
     headline: clip(raw.headline, 120) || `Bottleneck Analysis${input.firm ? ` · ${input.firm}` : ""}`,
@@ -160,6 +161,7 @@ export function cleanAnalysis(raw: unknown, before: Analysis): Analysis {
         heard: clip(got?.heard, 3000),
         impact: clip(got?.impact, 3000),
         fix: clip(got?.fix, 3000),
+        ...(typeof got?.brief === "string" ? { brief: clip(got.brief, 300) } : {}),
       };
     }),
     bottlenecks: (Array.isArray(a.bottlenecks) ? a.bottlenecks : []).slice(0, 10).map((b) => ({ title: clip(b?.title, 160), why: clip(b?.why, 3000) })),

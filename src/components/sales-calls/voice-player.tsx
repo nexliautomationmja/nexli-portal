@@ -3,13 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, Pause, Play, RotateCcw, RotateCw } from "lucide-react";
 import { pauseOthers } from "@/components/sales-calls/demos/one-at-a-time";
-import type { VoiceCue } from "@/lib/sales-calls/types";
 
 /**
  * Daniela's voice note on the prospect's analysis (Dec 8 2026): her portrait,
- * a voice-note waveform to play and scrub, 15-second skips, speed, and the
- * read-along under it, each sentence lit as she says it (tap one to jump
- * there).
+ * a voice-note waveform to play and scrub, 15-second skips and speed. (The
+ * read-along under it came off the same day, Marcel: "get rid of the read
+ * along part"; the timed lines are still saved with each voice note.)
  */
 
 /** Her profile photo (Dec 8 2026, Marcel's picture of her at the desk), cropped square to her face and shown as a circle. */
@@ -32,9 +31,8 @@ function bars(n: number): number[] {
   });
 }
 
-export function VoicePlayer({ src, seconds, cues, firstName }: { src: string; seconds: number; cues: VoiceCue[]; firstName?: string }) {
+export function VoicePlayer({ src, seconds, firstName }: { src: string; seconds: number; firstName?: string }) {
   const audio = useRef<HTMLAudioElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(seconds);
   const [playing, setPlaying] = useState(false);
@@ -42,11 +40,6 @@ export function VoicePlayer({ src, seconds, cues, firstName }: { src: string; se
   const [failed, setFailed] = useState(false);
   const shape = useMemo(() => bars(BARS), []);
   const progress = dur > 0 ? Math.min(1, t / dur) : 0;
-
-  // The sentence she's saying.
-  let active = -1;
-  for (let i = 0; i < cues.length; i++) if (cues[i].t <= t + 0.05) active = i;
-  if (!playing && t === 0) active = -1;
 
   // Smooth progress while playing (timeupdate alone ticks ~4 times a second).
   useEffect(() => {
@@ -59,16 +52,6 @@ export function VoicePlayer({ src, seconds, cues, firstName }: { src: string; se
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing]);
-
-  // Keep the lit sentence in view inside the read-along (never scrolls the page).
-  useEffect(() => {
-    if (!playing || active < 0 || !list.current) return;
-    const el = list.current.querySelector<HTMLElement>(`[data-cue="${active}"]`);
-    if (!el) return;
-    const box = list.current;
-    const top = el.offsetTop - box.offsetTop;
-    if (top < box.scrollTop + 24 || top > box.scrollTop + box.clientHeight - 64) box.scrollTo({ top: Math.max(0, top - box.clientHeight / 3), behavior: "smooth" });
-  }, [active, playing]);
 
   const toggle = useCallback(() => {
     const a = audio.current;
@@ -86,22 +69,11 @@ export function VoicePlayer({ src, seconds, cues, firstName }: { src: string; se
     const r = el.getBoundingClientRect();
     seek(((clientX - r.left) / r.width) * dur);
   };
-  const jump = (i: number) => {
-    seek(cues[i].t);
-    if (audio.current?.paused) void audio.current.play().catch(() => setFailed(true));
-  };
   const nextSpeed = () => {
     const s = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
     setSpeed(s);
     if (audio.current) audio.current.playbackRate = s;
   };
-
-  // Paragraphs of sentences, for the read-along.
-  const paras: { i: number; text: string }[][] = [];
-  cues.forEach((c, i) => {
-    if (c.p || !paras.length) paras.push([]);
-    paras[paras.length - 1].push({ i, text: c.text });
-  });
 
   return (
     <div>
@@ -203,35 +175,6 @@ export function VoicePlayer({ src, seconds, cues, firstName }: { src: string; se
         {failed && <p className="mt-2 text-xs text-rose-300">The voice note didn&apos;t load. Refresh the page and try again.</p>}
       </div>
 
-      {paras.length > 0 && (
-        <div className="mt-5">
-          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">Read along · tap a line to hear it</p>
-          <div ref={list} className="relative mt-2 max-h-[420px] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 sm:px-5 sm:py-4" style={{ scrollbarWidth: "thin" }}>
-            {paras.map((p, k) => (
-              <p key={k} className="mt-3 text-[15px] leading-relaxed first:mt-0">
-                {p.map(({ i, text }) => (
-                  <span
-                    key={i}
-                    data-cue={i}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => jump(i)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        jump(i);
-                      }
-                    }}
-                    className={`cursor-pointer rounded px-0.5 transition-colors duration-200 hover:text-white ${i === active ? "bg-cyan-400/15 text-white" : active >= 0 && i < active ? "text-neutral-300" : "text-neutral-400"}`}
-                  >
-                    {text}{" "}
-                  </span>
-                ))}
-              </p>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

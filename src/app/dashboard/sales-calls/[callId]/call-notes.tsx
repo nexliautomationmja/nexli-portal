@@ -690,6 +690,10 @@ function AnalysisStep({
                   </summary>
                   {x.status !== "not-discussed" && (
                     <div className="space-y-2 px-3.5 pb-3.5">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-neutral-500">In one line (the short version shows this)</span>
+                        <input value={x.brief ?? ""} onChange={(e) => setArea(x.id, { brief: e.target.value })} placeholder="What's off and what it costs them" className={FIELD} />
+                      </label>
                       {(
                         [
                           ["heard", methodArea(x.id)?.heardLabel ?? "What we heard"],
