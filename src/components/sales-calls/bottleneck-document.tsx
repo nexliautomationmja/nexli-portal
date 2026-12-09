@@ -1,10 +1,11 @@
-import { ArrowRight, BookUser, CircleAlert, Flag, Gauge, Globe, GraduationCap, Handshake, ListChecks, Magnet, NotebookPen, Target, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowRight, BookUser, CircleAlert, FileText, Flag, Gauge, Globe, GraduationCap, Handshake, Headphones, ListChecks, Magnet, NotebookPen, Target, TrendingDown, TrendingUp } from "lucide-react";
 import { DOC_HEADING, DOC_TITLE } from "@/lib/sales-calls/doc-style";
 import { DocCard, DocHero, DocShell, Paras, ScoreRing, ShimmerBox, Signature, STATUS_TONE, StatusChip, TONE, docDate } from "@/components/sales-calls/doc-page";
 import type { DocNavItem } from "@/components/sales-calls/doc-nav";
 import { OfferSection } from "@/components/sales-calls/offer-section";
 import { methodArea, type AreaStatus } from "@/lib/sales-calls/methodology";
-import type { Analysis } from "@/lib/sales-calls/types";
+import { VoicePlayer } from "@/components/sales-calls/voice-player";
+import { minutesLabel, type Analysis, type VoicePlayback } from "@/lib/sales-calls/types";
 
 /**
  * The prospect's Bottleneck Analysis (Dec 8 2026, Marcel: "a Nexli-branded
@@ -16,7 +17,15 @@ import type { Analysis } from "@/lib/sales-calls/types";
  * (what it leads with), where they want to be, the scorecard, THE bottleneck,
  * each area (what we heard, what it's costing them, what good looks like),
  * the plan of action and his sign-off. Their call notes are a link away.
+ *
+ * With Daniela's voice note (Dec 8 2026, Marcel: "two ways: the text-based
+ * version … [or] the simple down version with Daniela's voice notes"), the
+ * page opens on the Listen view: the score, their #1 bottleneck, Daniela's
+ * voice note (with the read-along) and what working with Nexli includes;
+ * the full written analysis is one tap away.
  */
+
+export type DocView = "listen" | "read";
 
 const AREA_ICON: Record<string, typeof Globe> = {
   presence: Globe,
@@ -36,6 +45,10 @@ export function BottleneckDocument({
   analysis: a,
   notesHref,
   embedded = false,
+  voice = null,
+  view = "read",
+  viewHref = null,
+  onView,
 }: {
   name: string;
   firm: string | null;
@@ -45,6 +58,14 @@ export function BottleneckDocument({
   notesHref: string | null;
   /** Inside the portal (a live preview): the document alone, no page around it. */
   embedded?: boolean;
+  /** Daniela's voice note (null = the written analysis only). */
+  voice?: VoicePlayback | null;
+  /** Which version: Daniela's (listen) or the full written one (read). Listen only shows with a voice note. */
+  view?: DocView;
+  /** The prospect's page: links to each version. */
+  viewHref?: { listen: string; read: string } | null;
+  /** The portal's preview: switches versions in place. */
+  onView?: (v: DocView) => void;
 }) {
   const first = name.trim().split(/\s+/)[0] || name;
   const date = docDate(iso);
@@ -60,7 +81,17 @@ export function BottleneckDocument({
     return <I className={cls} />;
   };
 
-  const nav: DocNavItem[] = [
+  const listening = Boolean(voice) && view === "listen";
+
+  const nav: DocNavItem[] = listening
+    ? [
+        { id: "overview", label: "Overview" },
+        ...(areas.length ? [{ id: "scorecard", label: "Your score" }] : []),
+        ...(top ? [{ id: "bottleneck", label: "#1 bottleneck" }] : []),
+        { id: "listen", label: "Daniela's breakdown" },
+        ...(offer ? [{ id: "included", label: "What's included" }, { id: "pricing", label: "What it costs" }, { id: "book", label: "Book a call" }] : []),
+      ]
+    : [
     { id: "overview", label: "Overview" },
     ...(lead ? [{ id: "numbers", label: "The real numbers" }] : []),
     ...(a.goal.trim() ? [{ id: "goal", label: "Where you want to be" }] : []),
@@ -82,7 +113,9 @@ export function BottleneckDocument({
       sub={
         <>
           From our call on <span className="font-semibold text-white">{date}</span>.{" "}
-          {areas.length
+          {listening && voice
+            ? `Daniela, Nexli's AI avatar, walks you through all of it in ${minutesLabel(voice.seconds)}: your score, your #1 bottleneck and the plan.`
+            : areas.length
             ? `${areas.length} areas of your firm, scored the way Nexli analyzes a firm, your #1 bottleneck and a plan of action.`
             : "What we found and a plan of action."}
         </>
@@ -103,11 +136,141 @@ export function BottleneckDocument({
     />
   );
 
+  const scorecard = (index: number) => (
+      <DocCard id="scorecard" eyebrow="The scorecard" title="Where your firm stands" icon={<ListChecks className="h-[22px] w-[22px] text-blue-300" />} tone="blue" index={index}>
+        <div className="grid gap-2 min-[480px]:grid-cols-2">
+          {areas.map((x) => {
+            const tile = (
+              <>
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ background: STATUS_TONE[x.status].bg }}>
+                  {icon(x.id, "h-4 w-4")}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold leading-tight text-white">{x.name}</span>
+                  <span className="mt-1 block">
+                    <StatusChip status={x.status} />
+                  </span>
+                </span>
+              </>
+            );
+            const cls = "flex min-h-16 items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5";
+            return x.status === "not-discussed" ? (
+              <div key={x.id} className={`${cls} opacity-70`} style={{ color: STATUS_TONE[x.status].fg }}>
+                {tile}
+              </div>
+            ) : (
+              <a key={x.id} href={`#area-${x.id}`} className={`${cls} transition hover:border-white/20 hover:bg-white/[0.06]`} style={{ color: STATUS_TONE[x.status].fg }}>
+                {tile}
+              </a>
+            );
+          })}
+        </div>
+      </DocCard>
+  );
+
+  const bottleneck = top ? (
+      <ShimmerBox id="bottleneck">
+        <div className="flex items-start gap-3">
+          <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${TONE.rose.chip}`} style={{ filter: TONE.rose.glow, animation: "lp-float 3.5s ease-in-out infinite" }}>
+            <CircleAlert className="h-[22px] w-[22px] text-rose-300" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200/90">Your #1 bottleneck</p>
+            <h2 className="mt-1 text-2xl font-bold leading-tight text-white sm:text-[1.7rem]" style={DOC_HEADING}>
+              {top.title}
+            </h2>
+          </div>
+        </div>
+        {top.why.trim() && <Paras text={top.why} className="mt-4 text-[15px] leading-relaxed text-white/90" />}
+        {more.length > 0 && (
+          <div className="mt-5 space-y-2.5 border-t border-white/10 pt-4">
+            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">Also holding you back</p>
+            {more.map((b, i) => (
+              <div key={i} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
+                <p className="text-sm font-bold text-white">{b.title}</p>
+                {b.why.trim() && <p className="mt-1 text-sm leading-relaxed text-neutral-300">{b.why}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+      </ShimmerBox>
+  ) : null;
+
   let n = 0;
   const next = () => ++n;
 
+  // The two versions, side by side at the top (only with a voice note).
+  const switcher = voice ? (
+    <div className="lp-card grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-white/[0.04] p-1.5" role="tablist" aria-label="How you'd like it">
+      {(
+        [
+          ["listen", <Headphones key="i" className="h-4 w-4" />, "Listen", `Daniela · ${minutesLabel(voice.seconds)}`],
+          ["read", <FileText key="i" className="h-4 w-4" />, "Read", "The full analysis"],
+        ] as const
+      ).map(([v, icon, title, sub]) => {
+        const on = view === v || (v === "read" && !listening);
+        const cls = `flex min-h-14 items-center justify-center gap-2.5 rounded-xl px-3 py-2 text-left transition ${
+          on ? "bg-gradient-to-r from-blue-600 to-cyan-600 text-white shadow-lg shadow-cyan-500/20" : "text-neutral-300 hover:bg-white/[0.06] hover:text-white"
+        }`;
+        const inner = (
+          <>
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${on ? "bg-white/20" : "bg-white/[0.06]"}`}>{icon}</span>
+            <span className="min-w-0">
+              <span className="block text-sm font-bold leading-tight">{title}</span>
+              <span className={`block truncate text-[11px] ${on ? "text-white/80" : "text-neutral-500"}`}>{sub}</span>
+            </span>
+          </>
+        );
+        return viewHref ? (
+          <a key={v} href={viewHref[v]} role="tab" aria-selected={on} className={cls}>
+            {inner}
+          </a>
+        ) : (
+          <button key={v} type="button" role="tab" aria-selected={on} onClick={() => onView?.(v)} className={cls}>
+            {inner}
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
+  if (listening && voice) {
+    return (
+      <DocShell badge="Bottleneck Analysis" icon={<ListChecks className="h-3.5 w-3.5 text-cyan-300" />} embedded={embedded} nav={nav} navLabel="Your analysis" hero={hero}>
+        {switcher}
+        {areas.length > 0 && scorecard(1)}
+        {bottleneck}
+        <section id="listen" className="lp-card rounded-2xl border border-cyan-400/25 bg-gradient-to-br from-blue-600/[0.12] via-white/[0.03] to-cyan-500/[0.08] p-5 sm:p-7" style={{ scrollMarginTop: 72 }}>
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-cyan-300">Your analysis, broken down</p>
+          <h2 className="mt-1 text-2xl font-bold leading-tight text-white sm:text-[1.7rem]" style={DOC_HEADING}>
+            Daniela walks you through every point
+          </h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-neutral-300">
+            The real numbers, your score, each area of your firm and the plan, in plain English. Follow along below as she talks.
+          </p>
+          <div className="mt-5">
+            <VoicePlayer src={voice.src} seconds={voice.seconds} cues={voice.cues} firstName={first} />
+          </div>
+          {viewHref ? (
+            <a
+              href={viewHref.read}
+              className="mt-5 flex min-h-14 items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm font-bold text-white transition hover:bg-white/[0.08]"
+            >
+              <span className="flex items-center gap-2.5">
+                <FileText className="h-4 w-4 text-cyan-300" /> Prefer to read it? The full written analysis
+              </span>
+              <ArrowRight className="h-4 w-4 text-cyan-300" />
+            </a>
+          ) : null}
+        </section>
+        {offer && <OfferSection areas={areas} />}
+      </DocShell>
+    );
+  }
+
   return (
     <DocShell badge="Bottleneck Analysis" icon={<ListChecks className="h-3.5 w-3.5 text-cyan-300" />} embedded={embedded} nav={nav} navLabel="Your analysis" hero={hero}>
+      {switcher}
       {/* A note from Marcel */}
       <section className="lp-card rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-6" style={{ animationDelay: "0.1s" }}>
         <p className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">A note before you read</p>
@@ -142,65 +305,9 @@ export function BottleneckDocument({
         <DocCard id="goal" eyebrow="Where you want to be" title={a.goal.trim()} icon={<Flag className="h-[22px] w-[22px] text-cyan-300" />} tone="cyan" index={next()} />
       )}
 
-      {areas.length > 0 && (
-        <DocCard id="scorecard" eyebrow="The scorecard" title="Where your firm stands" icon={<ListChecks className="h-[22px] w-[22px] text-blue-300" />} tone="blue" index={next()}>
-          <div className="grid gap-2 min-[480px]:grid-cols-2">
-            {areas.map((x) => {
-              const tile = (
-                <>
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl" style={{ background: STATUS_TONE[x.status].bg }}>
-                    {icon(x.id, "h-4 w-4")}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-bold leading-tight text-white">{x.name}</span>
-                    <span className="mt-1 block">
-                      <StatusChip status={x.status} />
-                    </span>
-                  </span>
-                </>
-              );
-              const cls = "flex min-h-16 items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5";
-              return x.status === "not-discussed" ? (
-                <div key={x.id} className={`${cls} opacity-70`} style={{ color: STATUS_TONE[x.status].fg }}>
-                  {tile}
-                </div>
-              ) : (
-                <a key={x.id} href={`#area-${x.id}`} className={`${cls} transition hover:border-white/20 hover:bg-white/[0.06]`} style={{ color: STATUS_TONE[x.status].fg }}>
-                  {tile}
-                </a>
-              );
-            })}
-          </div>
-        </DocCard>
-      )}
+      {areas.length > 0 && scorecard(next())}
 
-      {top && (
-        <ShimmerBox id="bottleneck">
-          <div className="flex items-start gap-3">
-            <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${TONE.rose.chip}`} style={{ filter: TONE.rose.glow, animation: "lp-float 3.5s ease-in-out infinite" }}>
-              <CircleAlert className="h-[22px] w-[22px] text-rose-300" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200/90">Your #1 bottleneck</p>
-              <h2 className="mt-1 text-2xl font-bold leading-tight text-white sm:text-[1.7rem]" style={DOC_HEADING}>
-                {top.title}
-              </h2>
-            </div>
-          </div>
-          {top.why.trim() && <Paras text={top.why} className="mt-4 text-[15px] leading-relaxed text-white/90" />}
-          {more.length > 0 && (
-            <div className="mt-5 space-y-2.5 border-t border-white/10 pt-4">
-              <p className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">Also holding you back</p>
-              {more.map((b, i) => (
-                <div key={i} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
-                  <p className="text-sm font-bold text-white">{b.title}</p>
-                  {b.why.trim() && <p className="mt-1 text-sm leading-relaxed text-neutral-300">{b.why}</p>}
-                </div>
-              ))}
-            </div>
-          )}
-        </ShimmerBox>
-      )}
+      {bottleneck}
 
       {discussed.map((x, i) => {
         const tone = STATUS_TONE[x.status].tone;

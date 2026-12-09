@@ -20,6 +20,7 @@ import {
   type SectionNotes,
   type SentRecord,
   type Stroke,
+  type VoiceNote,
 } from "@/lib/sales-calls/types";
 
 /**
@@ -43,6 +44,8 @@ export const salesCalls = pgTable("sales_calls", {
   analysis: jsonb("analysis").$type<Analysis | null>(),
   shareToken: text("share_token"),
   sent: jsonb("sent").$type<SentRecord[]>().notNull().default([]),
+  /** Daniela's voice note (voice-note.ts); null until Marcel makes one. */
+  voiceNote: jsonb("voice_note").$type<VoiceNote | null>(),
   archived: boolean("archived").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -76,6 +79,16 @@ export function ensureSalesCallTables(): Promise<void> {
       await db.execute(sql`CREATE INDEX IF NOT EXISTS "sales_calls_owner_idx" ON "sales_calls" ("owner_id", "updated_at")`);
       await db.execute(sql`CREATE INDEX IF NOT EXISTS "sales_calls_lead_idx" ON "sales_calls" ("lead_id")`);
       await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS "sales_calls_token_idx" ON "sales_calls" ("share_token") WHERE "share_token" IS NOT NULL`);
+      // Dec 8 2026: Daniela's voice note, and which ElevenLabs voice is hers.
+      await db.execute(sql`ALTER TABLE "sales_calls" ADD COLUMN IF NOT EXISTS "voice_note" jsonb`);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "sales_call_settings" (
+          "owner_id" uuid PRIMARY KEY REFERENCES "users"("id") ON DELETE CASCADE,
+          "daniela_voice_id" text,
+          "daniela_voice_name" text,
+          "updated_at" timestamp NOT NULL DEFAULT now()
+        )
+      `);
     })().catch((err) => {
       ensured = null;
       throw err;
@@ -119,6 +132,16 @@ export function callView(row: SalesCall): SalesCallView {
     application: row.application ?? null,
     notes: row.notes ?? {},
     analysis: row.analysis ?? null,
+    voice: row.voiceNote
+      ? {
+          script: row.voiceNote.script,
+          seconds: row.voiceNote.seconds,
+          cues: row.voiceNote.cues,
+          madeAt: row.voiceNote.madeAt,
+          analysisKey: row.voiceNote.analysisKey,
+          src: `/api/dashboard/sales-calls/${row.id}/voice?v=${encodeURIComponent(row.voiceNote.madeAt)}`,
+        }
+      : null,
     shareUrl: row.shareToken ? shareUrlOf(row.shareToken) : null,
     sent: row.sent ?? [],
     createdAt: row.createdAt.toISOString(),
@@ -250,3 +273,24 @@ export function cleanSection(sectionId: string, raw: unknown): SectionNotes | nu
 }
 
 export { emptyNotes };
+
+export const salesCallSettings = pgTable("sales_call_settings", {
+  ownerId: uuid("owner_id").primaryKey(),
+  danielaVoiceId: text("daniela_voice_id"),
+  danielaVoiceName: text("daniela_voice_name"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+/** Daniela's ElevenLabs voice for voice notes (null until it's set up). */
+export async function danielaVoice(ownerId: string): Promise<{ id: string; name: string } | null> {
+  const [row] = await db.select().from(salesCallSettings).where(eq(salesCallSettings.ownerId, ownerId)).limit(1);
+  return row?.danielaVoiceId ? { id: row.danielaVoiceId, name: row.danielaVoiceName || "Daniela" } : null;
+}
+
+export async function setDanielaVoice(ownerId: string, voice: { id: string; name: string } | null): Promise<void> {
+  const values = { danielaVoiceId: voice?.id ?? null, danielaVoiceName: voice?.name ?? null, updatedAt: new Date() };
+  await db
+    .insert(salesCallSettings)
+    .values({ ownerId, ...values })
+    .onConflictDoUpdate({ target: salesCallSettings.ownerId, set: values });
+}

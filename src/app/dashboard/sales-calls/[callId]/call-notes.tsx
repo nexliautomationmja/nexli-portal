@@ -2,18 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronLeft, Copy, ExternalLink, Keyboard, Mail, MessageSquareText, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AudioLines, Check, ChevronLeft, Copy, ExternalLink, Headphones, Keyboard, Mail, MessageSquareText, Mic, Pencil, Plus, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { AiWorking, Button, FIELD, InfoDisclosure } from "@/components/rainmaker";
 import { CTA_CLASSES, ConfettiBurst, SECONDARY_BTN, SHIMMER_CONIC, SYNE, ShimmerPill } from "@/components/launch-pad";
 import { ErrorStrip, LaunchPadCanvas } from "@/components/creative-studio/canvas";
 import { NexliMark } from "@/components/sales-calls/nexli-mark";
-import { BottleneckDocument } from "@/components/sales-calls/bottleneck-document";
+import { BottleneckDocument, type DocView } from "@/components/sales-calls/bottleneck-document";
 import { NotesDocument } from "@/components/sales-calls/notes-document";
 import { DEFAULT_PEN, PenBar, WritingSpace, type PenSettings, type WritingSpaceHandle } from "@/components/sales-calls/ink-pad";
 import { DocCover, DocFooter, DocQuestions, DocSectionHead } from "@/components/sales-calls/doc";
 import { BODY_FONT, DOC } from "@/lib/sales-calls/doc-style";
 import { CLOSE, OPENING, SECTIONS, type CallSection } from "@/lib/sales-calls/template";
-import { emptyNotes, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke } from "@/lib/sales-calls/types";
+import { analysisKey, emptyNotes, minutesLabel, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke, type VoicePlayback } from "@/lib/sales-calls/types";
 import { METHOD, methodArea, STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 
 /**
@@ -494,6 +494,7 @@ function AnalysisStep({
   const [draft, setDraft] = useState<Analysis | null>(view.analysis);
   const [saved, setSaved] = useState(JSON.stringify(view.analysis));
   const [busy, setBusy] = useState<string | null>(null);
+  const [docView, setDocView] = useState<DocView>("listen");
   const dirty = draft !== null && JSON.stringify(draft) !== saved;
 
   async function write() {
@@ -612,6 +613,7 @@ function AnalysisStep({
       {error && <ErrorStrip onClose={() => setError(null)}>{error}</ErrorStrip>}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,420px)_1fr]">
         <div className="space-y-4">
+          <VoiceNoteCard view={view} draftKey={analysisKey(draft)} beforeMake={saveEdits} onChange={onChange} onMade={() => setDocView("listen")} />
           <div className={lpCard}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className={lpLabel}>Bottleneck Analysis</p>
@@ -751,7 +753,17 @@ function AnalysisStep({
           <div className="lg:sticky lg:top-4">
             <p className={`${lpLabel} mb-2`}>What they&apos;ll see{dirty ? " · as you edit" : ""}</p>
             <div className="cs-scroll lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
-              <BottleneckDocument embedded name={view.name} firm={view.firm} date={view.createdAt || date} analysis={draft} notesHref={null} />
+              <BottleneckDocument
+                embedded
+                name={view.name}
+                firm={view.firm}
+                date={view.createdAt || date}
+                analysis={draft}
+                notesHref={null}
+                voice={playback(view)}
+                view={docView}
+                onView={setDocView}
+              />
             </div>
           </div>
         </div>
@@ -783,6 +795,9 @@ function SendStep({
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState(view.email ?? "");
   const [tab, setTab] = useState<"analysis" | "notes">(view.analysis ? "analysis" : "notes");
+  const [docView, setDocView] = useState<DocView>("listen");
+  // Daniela's voice note was made before the analysis last changed.
+  const staleVoice = Boolean(view.voice && view.analysis && view.voice.analysisKey !== analysisKey(view.analysis));
   const [sent, setSent] = useState<{ via: "email" | "sms"; to: string } | null>(null);
   const [burst, setBurst] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -884,6 +899,23 @@ function SendStep({
                 </>
               )}
             </p>
+            {view.analysis && view.voice && (
+              <p className="mt-2 flex items-start gap-1.5 text-xs text-cyan-200">
+                <Headphones className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Their page opens on Daniela&apos;s {minutesLabel(view.voice.seconds)} voice note, with the written analysis a tap away.
+              </p>
+            )}
+            {staleVoice && (
+              <p className="mt-2 flex items-start gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/[0.08] p-2.5 text-xs text-amber-100">
+                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span>
+                  Daniela&apos;s voice note was made before your last changes to the analysis.{" "}
+                  <button type="button" onClick={onBack} className="font-bold text-white underline underline-offset-2">
+                    Make it again
+                  </button>{" "}
+                  in step 2 so they match.
+                </span>
+              </p>
+            )}
             <p className="mt-2 text-[11px] text-neutral-500">Your coaching notes, the tie-down and the offer line are never in them.</p>
           </div>
 
@@ -961,7 +993,17 @@ function SendStep({
             </div>
             <div className="cs-scroll lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
               {tab === "analysis" && view.analysis ? (
-                <BottleneckDocument embedded name={view.name} firm={view.firm} date={view.createdAt || date} analysis={view.analysis} notesHref={null} />
+                <BottleneckDocument
+                  embedded
+                  name={view.name}
+                  firm={view.firm}
+                  date={view.createdAt || date}
+                  analysis={view.analysis}
+                  notesHref={null}
+                  voice={playback(view)}
+                  view={docView}
+                  onView={setDocView}
+                />
               ) : (
                 <NotesDocument embedded name={view.name} firm={view.firm} date={view.createdAt || date} notes={notes} application={view.application} />
               )}
@@ -977,6 +1019,197 @@ function SendStep({
           Back to the notes
         </button>
       </div>
+    </div>
+  );
+}
+
+/** The voice note as the document plays it. */
+const playback = (v: SalesCallView): VoicePlayback | null => (v.voice ? { src: v.voice.src, seconds: v.voice.seconds, cues: v.voice.cues } : null);
+
+/**
+ * Daniela's voice note (Dec 8 2026): the simple version of their analysis,
+ * one voice note of Daniela walking them through every point. Set up her
+ * voice once (learned from her clips, or a voice ID), then make it; edit what
+ * she says and record again; a warning when the analysis changed since.
+ */
+function VoiceNoteCard({
+  view,
+  draftKey,
+  beforeMake,
+  onChange,
+  onMade,
+}: {
+  view: SalesCallView;
+  /** analysisKey() of the analysis as it stands on the page (edits included). */
+  draftKey: string;
+  /** Saves Marcel's edits first (she reads the saved analysis). */
+  beforeMake: () => Promise<boolean>;
+  onChange: (v: SalesCallView) => void;
+  onMade: () => void;
+}) {
+  const [voice, setVoice] = useState<{ id: string; name: string } | null | undefined>(undefined);
+  const [setup, setSetup] = useState(false);
+  const [pasted, setPasted] = useState("");
+  const [busy, setBusy] = useState<"clone" | "paste" | "make" | "record" | "remove" | null>(null);
+  const [started, setStarted] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [script, setScript] = useState(view.voice?.script ?? "");
+  const note = view.voice;
+  const stale = Boolean(note && note.analysisKey !== draftKey);
+  const edited = Boolean(note && script.trim() && script.trim() !== note.script.trim());
+
+  useEffect(() => {
+    let live = true;
+    void call<{ voice: { id: string; name: string } | null }>("/api/dashboard/sales-calls/voice", "GET").then((r) => {
+      if (live) setVoice(r.ok ? r.data.voice : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  // A new recording brings its script (React's "adjust state when a prop changes").
+  const [scriptOf, setScriptOf] = useState(view.voice?.madeAt ?? "");
+  if ((view.voice?.madeAt ?? "") !== scriptOf) {
+    setScriptOf(view.voice?.madeAt ?? "");
+    setScript(view.voice?.script ?? "");
+  }
+
+  async function setUpVoice(body: { clone: true } | { voiceId: string }) {
+    if ("clone" in body && !window.confirm("ElevenLabs learns Daniela's voice from the sound of up to 20 of her recent clips in Creative Studio. It uses one voice slot in your ElevenLabs. Go ahead?")) return;
+    setError(null);
+    setBusy("clone" in body ? "clone" : "paste");
+    setStarted(performance.timeOrigin + performance.now());
+    const r = await call<{ voice: { id: string; name: string } }>("/api/dashboard/sales-calls/voice", "POST", body);
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    setVoice(r.data.voice);
+    setSetup(false);
+    setPasted("");
+  }
+  async function make(action: "make" | "record") {
+    if (action === "make" && note && !window.confirm("Have Claude write Daniela's voice note again from the analysis and record it? It replaces this one.")) return;
+    setError(null);
+    if (!(await beforeMake())) return;
+    setBusy(action);
+    setStarted(performance.timeOrigin + performance.now());
+    const r = await call<{ call: SalesCallView }>(api(view.id, "/voice"), "POST", action === "make" ? { action } : { action, script });
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    onChange(r.data.call);
+    onMade();
+  }
+  async function remove() {
+    if (!window.confirm("Take Daniela's voice note off? Their page goes back to the written analysis only.")) return;
+    setBusy("remove");
+    const r = await call<{ call: SalesCallView }>(api(view.id, "/voice"), "DELETE");
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    onChange(r.data.call);
+  }
+
+  const working =
+    busy === "make" || busy === "record" || busy === "clone" ? (
+      <AiWorking
+        title={busy === "clone" ? "ElevenLabs is learning Daniela's voice from her clips…" : busy === "make" ? "Claude is writing what Daniela says, then she records it…" : "Daniela is recording your edits…"}
+        startedAt={started}
+        note={busy === "clone" ? "About a minute." : "Usually about a minute for a four-minute voice note."}
+      />
+    ) : null;
+
+  const setupPanel = (
+    <div className="mt-3 space-y-3">
+      <p className="text-xs leading-relaxed text-neutral-400">
+        Daniela&apos;s videos are voiced by Kling, so ElevenLabs needs her voice once for voice notes. It learns it from the sound of her own clips, or you can use a voice you already have in ElevenLabs.
+      </p>
+      <Button onClick={() => void setUpVoice({ clone: true })} disabled={Boolean(busy)} busy={busy === "clone"}>
+        <AudioLines className="h-4 w-4" /> Learn her voice from her clips
+      </Button>
+      <div className="flex gap-2">
+        <input value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="Or paste an ElevenLabs voice ID" aria-label="ElevenLabs voice ID" className={`${FIELD} min-w-0 flex-1`} />
+        <Button variant="secondary" onClick={() => void setUpVoice({ voiceId: pasted.trim() })} disabled={!pasted.trim() || Boolean(busy)} busy={busy === "paste"}>
+          Use it
+        </Button>
+      </div>
+      {voice && (
+        <button type="button" onClick={() => setSetup(false)} className="text-[11px] font-semibold text-neutral-400 hover:text-white">
+          Keep {voice.name}
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="rounded-3xl border border-cyan-400/25 bg-gradient-to-br from-blue-600/[0.12] via-white/[0.03] to-cyan-500/[0.08] p-5">
+      <div className="flex items-start gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-cyan-500/15 ring-1 ring-cyan-400/30">
+          <Headphones className="h-5 w-5 text-cyan-200" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-white">Daniela&apos;s voice note</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-neutral-400">
+            The simple version: Daniela walks them through every point of the analysis in one voice note, with a read-along. Their page opens on it, with the written analysis a tap away.
+          </p>
+        </div>
+      </div>
+      {error && (
+        <div className="mt-3">
+          <ErrorStrip onClose={() => setError(null)}>{error}</ErrorStrip>
+        </div>
+      )}
+      {working ? (
+        <div className="mt-4">{working}</div>
+      ) : voice === undefined ? (
+        <p className="mt-4 text-xs text-neutral-500">Checking Daniela&apos;s voice…</p>
+      ) : !voice || setup ? (
+        setupPanel
+      ) : !note ? (
+        <div className="mt-4 space-y-2">
+          <button type="button" onClick={() => void make("make")} className={`${CTA_CLASSES} w-full`}>
+            <Mic className="h-4 w-4" /> Make Daniela&apos;s voice note
+          </button>
+          <p className="text-[11px] text-neutral-500">
+            Claude writes what she says from the analysis as it is now, then ElevenLabs records it in her voice ({voice.name}).{" "}
+            <button type="button" onClick={() => setSetup(true)} className="font-semibold text-neutral-400 underline-offset-2 hover:text-white hover:underline">
+              Change voice
+            </button>
+          </p>
+        </div>
+      ) : (
+        <div className="mt-4 space-y-3">
+          {stale && (
+            <div className="flex items-start gap-2 rounded-2xl border border-amber-400/30 bg-amber-500/[0.08] p-3 text-xs text-amber-100">
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+              <span className="min-w-0">
+                The analysis changed since she recorded this.{" "}
+                <button type="button" onClick={() => void make("make")} className="font-bold text-white underline underline-offset-2">
+                  Make it again
+                </button>{" "}
+                so what she says matches.
+              </span>
+            </div>
+          )}
+          <audio key={note.madeAt} controls preload="metadata" src={note.src} className="w-full" />
+          <p className="text-[11px] text-neutral-500">
+            {minutesLabel(note.seconds)} · made {new Date(note.madeAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+          </p>
+          <label className="block space-y-1.5">
+            <span className="text-xs font-semibold text-neutral-400">What she says (edit it, then record your edits)</span>
+            <textarea value={script} onChange={(e) => setScript(e.target.value)} rows={8} className={`${FIELD} resize-y text-[13px] leading-relaxed`} />
+            <span className="block text-right text-[10px] tabular-nums text-neutral-500">{script.length.toLocaleString()} characters</span>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void make("record")} disabled={!edited || Boolean(busy)}>
+              <Mic className="h-4 w-4" /> Record my edits
+            </Button>
+            <Button variant="secondary" onClick={() => void make("make")} disabled={Boolean(busy)}>
+              <Sparkles className="h-4 w-4" /> Write it again
+            </Button>
+            <button type="button" onClick={() => void remove()} disabled={Boolean(busy)} className="inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-neutral-400 hover:text-rose-300">
+              <Trash2 className="h-3.5 w-3.5" /> Take it off
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

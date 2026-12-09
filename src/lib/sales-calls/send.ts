@@ -1,6 +1,6 @@
 import { EMAIL_COLORS as C, emailButton, emailWrapper, escapeHtml, sendEmail } from "@/lib/email";
 import { sendSmsToContact } from "@/lib/ghl-client";
-import type { Analysis } from "@/lib/sales-calls/types";
+import { minutesLabel, type Analysis } from "@/lib/sales-calls/types";
 import { STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 import { FOLLOW_UP_CALL_URL, OFFER_PHONE } from "@/lib/sales-calls/offer";
 
@@ -35,8 +35,12 @@ export function notesEmail(name: string, firm: string | null, url: string): { su
 
 const STATUS_COLOR: Record<AreaStatus, string> = { "in-place": "#34D399", "needs-work": "#F59E0B", missing: "#F43F5E", "not-discussed": "#94A3B8" };
 
-/** With their Bottleneck Analysis: the scorecard, THE bottleneck and the plan in the email, the full document a tap away. */
-export function analysisEmail(a: Analysis, name: string, url: string): { subject: string; html: string } {
+/**
+ * With their Bottleneck Analysis: the scorecard, THE bottleneck and the plan
+ * in the email, the full document a tap away. With Daniela's voice note
+ * (voiceSeconds), a box near the top offers her version too.
+ */
+export function analysisEmail(a: Analysis, name: string, url: string, voiceSeconds: number | null = null): { subject: string; html: string } {
   const areas = a.areas ?? [];
   const scorecard = areas.length
     ? box(
@@ -64,17 +68,26 @@ export function analysisEmail(a: Analysis, name: string, url: string): { subject
   const lead = a.lead?.title.trim()
     ? box(label("The real numbers") + `<p style="margin:0;color:${C.body};font-size:13px;line-height:1.6;"><strong style="color:${C.ink};font-size:15px;">${escapeHtml(a.lead.title)}</strong>${a.lead.body.trim() ? `<br/>${lines(a.lead.body)}` : ""}</p>`)
     : "";
+  const listen = voiceSeconds
+    ? box(
+        label("Prefer to listen?") +
+          p(`Daniela, Nexli&rsquo;s AI avatar, walks you through your whole analysis in a ${minutesLabel(voiceSeconds)} voice note: your score, your #1 bottleneck and the plan.`) +
+          `<div style="margin-top:4px;">${emailButton(`${url}?view=listen`, "Listen to Daniela&rsquo;s breakdown", undefined, "sm")}</div>`
+      )
+    : "";
+  const readUrl = voiceSeconds ? `${url}?view=read` : url;
   const html = emailWrapper(
     `
     <h1 style="margin:0 0 10px;color:${C.ink};font-size:22px;font-weight:800;">${escapeHtml(a.headline)}</h1>
     ${p(`Hi ${escapeHtml(firstName(name))},`)}
     ${a.intro.trim() ? p(lines(a.intro)) : ""}
+    ${listen}
     ${lead}
     ${goal}
     ${scorecard}
     ${bottleneck}
     ${plan}
-    <div style="text-align:center;margin:26px 0 12px;">${emailButton(url, "Open your Bottleneck Analysis")}</div>
+    <div style="text-align:center;margin:26px 0 12px;">${emailButton(readUrl, voiceSeconds ? "Read your Bottleneck Analysis" : "Open your Bottleneck Analysis")}</div>
     <p style="margin:0 0 22px;text-align:center;font-size:13px;"><a href="${url}/notes" class="nxl-link" style="color:${C.link};text-decoration:underline;">Your call notes, as I wrote them</a></p>
     ${a.closing.trim() ? p(lines(a.closing)) : ""}
     ${
@@ -92,13 +105,16 @@ export function analysisEmail(a: Analysis, name: string, url: string): { subject
   return { subject: a.headline.trim() || "Your Bottleneck Analysis", html };
 }
 
-export function analysisText(name: string, url: string, withPlan: boolean): string {
+export function analysisText(name: string, url: string, withPlan: boolean, voiceSeconds: number | null = null): string {
+  if (withPlan && voiceSeconds) {
+    return `Hi ${firstName(name)}, it's Marcel from Nexli. Thanks for the call today. Here's your Bottleneck Analysis, with a ${minutesLabel(voiceSeconds)} voice note from Daniela, our AI avatar, walking you through it: ${url}`;
+  }
   return `Hi ${firstName(name)}, it's Marcel from Nexli. Thanks for the call today. Here are your notes${withPlan ? " and your plan of action" : ""} from our Bottleneck Analysis: ${url}`;
 }
 
 /** The notes email, or the analysis email when Marcel had Claude write one. */
-export async function sendAnalysisEmail(to: string, a: Analysis | null, name: string, firm: string | null, url: string) {
-  const { subject, html } = a ? analysisEmail(a, name, url) : notesEmail(name, firm, url);
+export async function sendAnalysisEmail(to: string, a: Analysis | null, name: string, firm: string | null, url: string, voiceSeconds: number | null = null) {
+  const { subject, html } = a ? analysisEmail(a, name, url, voiceSeconds) : notesEmail(name, firm, url);
   await sendEmail({ to, subject, html, fromName: "Marcel at Nexli", replyTo: "mail@nexli.net" });
 }
 

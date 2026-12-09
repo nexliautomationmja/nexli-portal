@@ -81,6 +81,75 @@ export interface Analysis {
   offer?: boolean;
 }
 
+/**
+ * Daniela's voice note (Dec 8 2026, Marcel: "they can view the simple down
+ * version with Daniela's voice notes breaking down all of the intricacies …
+ * one full voice note of her breaking it down"): Claude writes what she says
+ * from the analysis, ElevenLabs speaks it in her voice, and the prospect's page
+ * gets a Listen view. One line of the read-along: where it starts in the audio.
+ */
+export interface VoiceCue {
+  /** Seconds into the audio. */
+  t: number;
+  text: string;
+  /** Starts a new paragraph. */
+  p?: true;
+}
+
+/** Stored on the call (sales_calls.voice_note). */
+export interface VoiceNote {
+  script: string;
+  /** The mp3 in the creative-studio bucket. */
+  path: string;
+  seconds: number;
+  cues: VoiceCue[];
+  voiceId: string;
+  madeAt: string;
+  /** analysisKey() of the analysis it was made from: a different key = the analysis changed since. */
+  analysisKey: string;
+}
+
+/** What the portal page gets. */
+export interface VoiceNoteView {
+  script: string;
+  seconds: number;
+  cues: VoiceCue[];
+  madeAt: string;
+  analysisKey: string;
+  /** Plays it (admin only; a fresh signed link each time). */
+  src: string;
+}
+
+/** What the prospect's Listen view plays. */
+export interface VoicePlayback {
+  src: string;
+  seconds: number;
+  cues: VoiceCue[];
+}
+
+/**
+ * A fingerprint of what the prospect reads (not Claude's reading of the
+ * handwriting or when it was drafted), so the page can tell Marcel when the
+ * voice note was made from an older version. Client-safe (no crypto).
+ */
+export function analysisKey(a: Analysis | null): string {
+  if (!a) return "";
+  const text = JSON.stringify([a.headline, a.intro, a.lead ?? null, a.areas ?? null, a.bottlenecks, a.goal, a.plan, a.closing]);
+  let h1 = 0x811c9dc5;
+  let h2 = 5381;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = (Math.imul(h2, 33) + c) | 0;
+  }
+  return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
+}
+
+/** "4 min" / "45 sec". */
+export function minutesLabel(seconds: number): string {
+  return seconds < 90 ? `${Math.max(1, Math.round(seconds))} sec` : `${Math.round(seconds / 60)} min`;
+}
+
 export interface SentRecord {
   via: "email" | "sms";
   to: string;
@@ -98,6 +167,8 @@ export interface SalesCallView {
   application: ApplicationInfo | null;
   notes: Record<string, SectionNotes>;
   analysis: Analysis | null;
+  /** Daniela's voice note, when one was made. */
+  voice: VoiceNoteView | null;
   /** The prospect's page (once a link exists). */
   shareUrl: string | null;
   sent: SentRecord[];

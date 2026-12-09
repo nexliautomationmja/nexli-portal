@@ -27,6 +27,8 @@ const nextConfig: NextConfig = {
     "/api/cron/creative-studio": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
     // Auto-cuts on the server (cut-runner.ts): each worker cuts clips and joins them.
     "/api/cron/cut-worker": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
+    // Sales calls: Daniela's voice-note voice is learned from the sound of her clips.
+    "/api/dashboard/sales-calls/voice": ["./node_modules/@ffmpeg-installer/linux-x64/**"],
   },
 };
 

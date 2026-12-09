@@ -1,0 +1,363 @@
+import { spawn } from "child_process";
+import { promises as fs } from "fs";
+import os from "os";
+import path from "path";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { db } from "@/db";
+import { askClaude } from "@/lib/creative-studio/script";
+import { AUDIENCE } from "@/lib/creative-studio/offer-facts";
+import { ffmpegPath } from "@/lib/creative-studio/autocut";
+import { CREATIVE_BUCKET, ensureCreativeBucket, signPaths } from "@/lib/creative-studio/storage";
+import { creativeAssets, creativeClips, creativeProjects } from "@/lib/creative-studio/tables";
+import { getSupabase } from "@/lib/supabase";
+import { STATUS_LABEL } from "@/lib/sales-calls/methodology";
+import { analysisKey, type Analysis, type VoiceCue, type VoiceNote } from "@/lib/sales-calls/types";
+
+/**
+ * Daniela's voice note on a Bottleneck Analysis (Dec 8 2026, Marcel: "for
+ * everything written, we can have Daniela analyze it … They can get the
+ * text-based version [or] the simple down version with Daniela's voice notes
+ * breaking down all of the intricacies … one full voice note of her breaking
+ * it down"). Claude writes what she says from the analysis Marcel approved,
+ * ElevenLabs speaks it in Daniela's voice (with the timing of every
+ * character, for the read-along), and the mp3 is kept in the creative-studio
+ * bucket. Daniela had no ElevenLabs voice (Kling speaks her from a written
+ * description), so her voice-note voice is cloned once from her own Creative
+ * Studio clips, or Marcel pastes a voice ID.
+ */
+
+const API = "https://api.elevenlabs.io/v1";
+const TTS_MODEL = "eleven_multilingual_v2";
+/** eleven_multilingual_v2 takes up to 10,000 characters a request. */
+export const VOICE_SCRIPT_MAX = 6000;
+
+export class VoiceNoteError extends Error {}
+
+function key(): string {
+  const k = process.env.ELEVENLABS_API_KEY;
+  if (!k) throw new VoiceNoteError("ElevenLabs isn't set up (ELEVENLABS_API_KEY is missing in Vercel).");
+  return k;
+}
+
+/** A plain-English reason for an ElevenLabs refusal. */
+async function refusal(r: Response, what: string): Promise<VoiceNoteError> {
+  const body = (await r.json().catch(() => null)) as { detail?: unknown } | null;
+  const detail = body?.detail;
+  const d = (Array.isArray(detail) ? detail[0] : detail) as { status?: string; message?: string; msg?: string } | string | undefined;
+  const status = typeof d === "object" && d ? (d.status ?? "") : "";
+  const message = typeof d === "string" ? d : typeof d === "object" && d ? (d.message ?? d.msg ?? "") : "";
+  const all = `${status} ${message}`;
+  if (r.status === 401 && /permission/i.test(all)) {
+    return new VoiceNoteError(`The ElevenLabs API key isn't allowed to ${what}. In ElevenLabs → Developers → API Keys, edit the key and turn on Text to Speech and Voices (write).`);
+  }
+  if (r.status === 401) return new VoiceNoteError("ElevenLabs refused the API key. Check ELEVENLABS_API_KEY in Vercel.");
+  if (/quota|credit/i.test(all) || r.status === 402) return new VoiceNoteError("ElevenLabs is out of credits for this month. Top up the plan, then try again.");
+  if (/voice_not_found|not.found/i.test(all) || r.status === 404) return new VoiceNoteError("ElevenLabs doesn't have that voice anymore. Set up Daniela's voice again.");
+  if (/voice_limit|voices? limit|maximum number/i.test(all)) return new VoiceNoteError("Your ElevenLabs plan has no free voice slots left. Delete an old voice in ElevenLabs → Voices, then try again.");
+  if (/can_not_use_instant_voice_cloning|instant voice cloning|subscription/i.test(all)) {
+    return new VoiceNoteError("Your ElevenLabs plan doesn't include voice cloning (Starter or above does). Upgrade it, or paste the ID of a voice you already have.");
+  }
+  return new VoiceNoteError(`ElevenLabs couldn't ${what} (${r.status}${message ? `: ${message.slice(0, 160)}` : ""}).`);
+}
+
+// ── What she says ─────────────────────────────────────────────────────
+
+const SYSTEM = `You write a voice note for Daniela, Nexli's AI avatar. Nexli builds client-acquisition systems for CPA firms (${AUDIENCE.written}). Marcel, Nexli's founder, ran a discovery call with a firm owner and wrote them a Bottleneck Analysis. Daniela records the simple version of it: one voice note that walks the owner through ALL of it, so they get every point without reading the document. ElevenLabs reads your words out loud exactly as written.
+
+What she covers, in this order:
+1. Who she is, in the first two sentences: "Hi {first name}, it's Daniela, Nexli's AI avatar." Then that Marcel asked her to walk them through the Bottleneck Analysis from their call, and roughly how long it takes.
+2. The real numbers: what the analysis leads with (their growth in their own numbers).
+3. The score: how many of the areas they covered are in place, which need work and which are missing, named plainly.
+4. Their number one bottleneck and why it's the one holding them back, then anything else holding them back.
+5. Each area that was discussed, one short paragraph each: what was heard, what it's costing them, what good looks like for them. Skip areas that weren't discussed.
+6. The plan of action, step by step ("first", "then", "after that").
+7. Close: the full written version is on the same page if they'd rather read it, and Marcel will gladly go over any of it with them.${"{offer}"}
+
+How she sounds:
+- A sharp, warm advisor leaving a voice note for someone she respects. Conversational, direct, specific to them. Contractions. Short sentences. "You" and "your firm".
+- Written for the ear: every number, amount and percentage in words ("one point four million dollars", "twenty clients", "ten percent"), no symbols ($, %, &, /, #), no abbreviations other than CPA (write "CPA"). No lists, headings, markdown, emojis, stage directions or audio tags.
+- One paragraph per topic.
+- 450 to 650 words in all (three to four and a half minutes).
+
+Rules:
+- Only what's in the analysis. Never invent numbers, results, clients or facts, and never round a figure into a new one.
+- Never promise results, never sell, never mention prices, fees or what Nexli charges, and never pressure them. It's their analysis, not a pitch.
+- Never name real people other than the owner and Marcel, and never name other firms or TV shows.
+- First impression observations are about their website and how the firm comes across online; keep them fair and professional.`;
+
+const OFFER_LINE = `
+8. After the close, one sentence: right under her voice note they'll see what working with Nexli includes, and a link to book a follow-up call with Marcel to go over it. Never describe or price it.`;
+
+/** The analysis as Claude reads it (what the prospect sees, nothing of Marcel's private notes beyond it). */
+function analysisText(a: Analysis, name: string, firm: string | null): string {
+  const first = name.trim().split(/\s+/)[0] || name;
+  const areas = a.areas ?? [];
+  const scored = areas.filter((x) => x.status !== "not-discussed");
+  const count = (s: string) => areas.filter((x) => x.status === s).length;
+  const [top, ...more] = a.bottlenecks.filter((b) => b.title.trim());
+  const out: string[] = [];
+  out.push(`Owner: ${name} (first name ${first})${firm ? `, firm: ${firm}` : ""}.`);
+  if (a.intro.trim()) out.push(`Marcel's note at the top: ${a.intro.trim()}`);
+  if (a.lead?.title.trim()) out.push(`The real numbers: ${a.lead.title.trim()}. ${a.lead.body.trim()}`);
+  if (a.goal.trim()) out.push(`Where they want to be: ${a.goal.trim()}`);
+  if (areas.length) {
+    out.push(
+      `The score: ${count("in-place")} of the ${scored.length} areas discussed are in place, ${count("needs-work")} need work, ${count("missing")} are missing${count("not-discussed") ? `, ${count("not-discussed")} weren't discussed` : ""}.`
+    );
+    out.push(`Areas: ${areas.map((x) => `${x.name} (${STATUS_LABEL[x.status]})`).join("; ")}.`);
+  }
+  if (top) out.push(`Their number one bottleneck: ${top.title.trim()}. ${top.why.trim()}`);
+  for (const b of more) out.push(`Also holding them back: ${b.title.trim()}. ${b.why.trim()}`);
+  for (const x of scored) {
+    out.push(`Area "${x.name}" (${STATUS_LABEL[x.status]}). What was heard: ${x.heard.trim()} What it's costing them: ${x.impact.trim()} What good looks like: ${x.fix.trim()}`);
+  }
+  const plan = a.plan.filter((s) => s.step.trim());
+  if (plan.length) out.push(`The plan of action:\n${plan.map((s, i) => `${i + 1}. ${s.step.trim()}: ${s.detail.trim()}`).join("\n")}`);
+  if (a.closing.trim()) out.push(`Marcel's closing: ${a.closing.trim()}`);
+  return out.join("\n\n");
+}
+
+/** Claude writes what Daniela says, from the analysis as it stands. */
+export async function writeVoiceScript(a: Analysis, name: string, firm: string | null): Promise<string> {
+  const raw = (await askClaude({
+    system: SYSTEM.replace("{offer}", a.offer !== false ? OFFER_LINE : ""),
+    content: [{ type: "text", text: `${analysisText(a, name, firm)}\n\nWrite Daniela's voice note.` }],
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["paragraphs"],
+      properties: { paragraphs: { type: "array", items: { type: "string" } } },
+    },
+    maxTokens: 6000,
+    effort: "medium",
+    refusal: "Claude couldn't write Daniela's voice note. Try again.",
+    tooLong: "Daniela's voice note came back cut off. Try again.",
+    unreadable: "Claude's answer couldn't be read. Try again.",
+  })) as { paragraphs?: unknown };
+  const paras = (Array.isArray(raw.paragraphs) ? raw.paragraphs : []).filter((p): p is string => typeof p === "string" && Boolean(p.trim())).map((p) => p.trim());
+  const script = paras.join("\n\n");
+  if (!script) throw new VoiceNoteError("Claude didn't write anything for Daniela. Try again.");
+  return cleanScript(script);
+}
+
+/** A script as Marcel edited it: plain text, sane length, nothing ElevenLabs would read out oddly. */
+export function cleanScript(s: string): string {
+  return s
+    .replace(/\r\n?/g, "\n")
+    .replace(/[*_#`]+/g, "")
+    .replace(/&/g, " and ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, VOICE_SCRIPT_MAX);
+}
+
+// ── Her voice ─────────────────────────────────────────────────────────
+
+interface Alignment {
+  characters: string[];
+  character_start_times_seconds: number[];
+  character_end_times_seconds: number[];
+}
+
+/** ElevenLabs speaks the script in her voice, with each character's timing. */
+async function speak(voiceId: string, text: string): Promise<{ audio: Buffer; alignment: Alignment | null }> {
+  const r = await fetch(`${API}/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": key(), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text,
+      model_id: TTS_MODEL,
+      voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.1, use_speaker_boost: true },
+    }),
+    signal: AbortSignal.timeout(240_000),
+  });
+  if (!r.ok) throw await refusal(r, "record the voice note");
+  const body = (await r.json().catch(() => null)) as { audio_base64?: unknown; alignment?: Alignment | null } | null;
+  if (typeof body?.audio_base64 !== "string" || !body.audio_base64) throw new VoiceNoteError("ElevenLabs didn't send the recording back. Try again.");
+  const al = body.alignment;
+  const ok = al && Array.isArray(al.characters) && Array.isArray(al.character_start_times_seconds) && al.characters.length === al.character_start_times_seconds.length;
+  return { audio: Buffer.from(body.audio_base64, "base64"), alignment: ok ? al : null };
+}
+
+/**
+ * The read-along: the script in sentences, each with where it starts in the
+ * audio. ElevenLabs times every character of the text it was given; when its
+ * characters don't line up with the script, the time is shared out by length.
+ */
+export function cuesFrom(script: string, alignment: Alignment | null, seconds: number): VoiceCue[] {
+  const exact = alignment && alignment.characters.join("") === script;
+  const at = (i: number) => {
+    if (exact) return alignment.character_start_times_seconds[Math.min(i, alignment.character_start_times_seconds.length - 1)] ?? 0;
+    return script.length ? (i / script.length) * seconds : 0;
+  };
+  const cues: VoiceCue[] = [];
+  const paraRe = /[^\n]+/g;
+  let pm: RegExpExecArray | null;
+  while ((pm = paraRe.exec(script))) {
+    const para = pm[0];
+    const sentRe = /[^.!?]+(?:[.!?]+["'”’)\]]*|$)\s*/g;
+    let sm: RegExpExecArray | null;
+    let firstInPara = true;
+    while ((sm = sentRe.exec(para))) {
+      if (!sm[0]) break;
+      const text = sm[0].trim();
+      if (!text) continue;
+      const lead = sm[0].length - sm[0].trimStart().length;
+      const start = pm.index + sm.index + lead;
+      cues.push({ t: Math.round(at(start) * 100) / 100, text, ...(firstInPara ? { p: true as const } : {}) });
+      firstInPara = false;
+    }
+  }
+  return cues;
+}
+
+/** Record the script in her voice and keep it (the old recording, if any, is the caller's to remove). */
+export async function recordVoiceNote(callId: string, script: string, voiceId: string, a: Analysis): Promise<VoiceNote> {
+  const text = cleanScript(script);
+  if (text.length < 40) throw new VoiceNoteError("The script is too short to record.");
+  const { audio, alignment } = await speak(voiceId, text);
+  const ends = alignment?.character_end_times_seconds ?? [];
+  // 128 kbps mp3: bytes × 8 / 128,000 when ElevenLabs didn't time it.
+  const seconds = Math.round((ends.length ? Math.max(...ends) : (audio.length * 8) / 128_000) * 10) / 10;
+  await ensureCreativeBucket();
+  const storagePath = `sales-calls/${callId}/daniela-${Date.now()}.mp3`;
+  const { error } = await getSupabase().storage.from(CREATIVE_BUCKET).upload(storagePath, audio, { contentType: "audio/mpeg", upsert: true });
+  if (error) throw new VoiceNoteError(`Saving the recording failed: ${error.message}`);
+  return {
+    script: text,
+    path: storagePath,
+    seconds,
+    cues: cuesFrom(text, alignment, seconds),
+    voiceId,
+    madeAt: new Date().toISOString(),
+    analysisKey: analysisKey(a),
+  };
+}
+
+/** A fresh link to play a voice note (private bucket). */
+export async function voiceNoteUrl(note: VoiceNote, seconds = 6 * 3600): Promise<string | null> {
+  const signed = await signPaths([note.path], seconds);
+  return signed.get(note.path) ?? null;
+}
+
+// ── Setting up Daniela's voice ────────────────────────────────────────
+
+/** A voice ID Marcel pasted: is it in his ElevenLabs? Returns its name. */
+export async function checkVoice(voiceId: string): Promise<string> {
+  if (!/^[A-Za-z0-9]{10,40}$/.test(voiceId)) throw new VoiceNoteError("That doesn't look like an ElevenLabs voice ID (ElevenLabs → Voices → ⋯ → Copy voice ID).");
+  const r = await fetch(`${API}/voices/${encodeURIComponent(voiceId)}`, { headers: { "xi-api-key": key() }, signal: AbortSignal.timeout(20_000) });
+  if (!r.ok) throw await refusal(r, "find that voice");
+  const body = (await r.json().catch(() => null)) as { name?: unknown } | null;
+  return typeof body?.name === "string" && body.name ? body.name : "Daniela";
+}
+
+const CLONE_TARGET_S = 150;
+const CLONE_MAX_CLIPS = 20;
+
+/** Her recent finished clips in Nexli's own studio: only her speaking to camera (no other presenter, no uploads, no reactions). */
+async function danielaClips(ownerId: string): Promise<{ path: string; seconds: number }[]> {
+  const rows = await db
+    .select({ projectId: creativeClips.projectId, path: creativeAssets.storagePath, durationS: creativeClips.durationS })
+    .from(creativeClips)
+    .innerJoin(creativeProjects, eq(creativeProjects.id, creativeClips.projectId))
+    .innerJoin(creativeAssets, eq(creativeAssets.id, creativeClips.videoAssetId))
+    .where(
+      and(
+        eq(creativeProjects.ownerId, ownerId),
+        isNull(creativeProjects.studioId),
+        isNull(creativeProjects.presenter),
+        eq(creativeClips.status, "done"),
+        eq(creativeClips.kind, "to_camera"),
+        isNull(creativeClips.speaker),
+        isNull(creativeClips.upload),
+        isNull(creativeClips.watch),
+        isNotNull(creativeAssets.storagePath)
+      )
+    )
+    .orderBy(desc(creativeClips.updatedAt))
+    .limit(120);
+  // A few from each video, for her voice across many takes.
+  const perProject = new Map<string, number>();
+  const picked: { path: string; seconds: number }[] = [];
+  let total = 0;
+  for (const r of rows) {
+    if (!r.path || total >= CLONE_TARGET_S || picked.length >= CLONE_MAX_CLIPS) continue;
+    const n = perProject.get(r.projectId) ?? 0;
+    if (n >= 3) continue;
+    perProject.set(r.projectId, n + 1);
+    picked.push({ path: r.path, seconds: r.durationS });
+    total += r.durationS;
+  }
+  return picked;
+}
+
+function run(bin: string, args: string[], timeoutMs: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const p = spawn(bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    p.stderr.on("data", (d) => (err = (err + String(d)).slice(-2000)));
+    const timer = setTimeout(() => p.kill("SIGKILL"), timeoutMs);
+    p.on("error", (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(err.split("\n").filter(Boolean).slice(-2).join(" ") || `ffmpeg exited ${code}`));
+    });
+  });
+}
+
+/**
+ * Clone Daniela's voice-note voice from her own clips (Instant Voice Cloning):
+ * the sound of up to 20 recent clips (about two and a half minutes), each
+ * sent as its own sample.
+ */
+export async function cloneDanielaVoice(ownerId: string): Promise<{ id: string; name: string; clips: number }> {
+  const apiKey = key();
+  const clips = await danielaClips(ownerId);
+  if (clips.length < 4) throw new VoiceNoteError("There aren't enough finished Daniela clips in Creative Studio to learn her voice from. Paste a voice ID instead.");
+  const signed = await signPaths(clips.map((c) => c.path), 1800);
+  const bin = await ffmpegPath();
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "daniela-voice-"));
+  try {
+    const files: { name: string; bytes: Buffer }[] = [];
+    let next = 0;
+    // Four at a time; a clip that fails is skipped.
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        while (next < clips.length) {
+          const i = next++;
+          const url = signed.get(clips[i].path);
+          if (!url) continue;
+          const out = path.join(dir, `daniela-${i + 1}.mp3`);
+          try {
+            await run(bin, ["-hide_banner", "-loglevel", "error", "-y", "-i", url, "-vn", "-ac", "1", "-ar", "44100", "-b:a", "128k", out], 90_000);
+            const bytes = await fs.readFile(out);
+            if (bytes.length > 8000) files.push({ name: `daniela-${i + 1}.mp3`, bytes });
+          } catch (err) {
+            console.warn("[sales-calls] clip audio skipped:", err instanceof Error ? err.message : err);
+          }
+        }
+      })
+    );
+    if (files.length < 4) throw new VoiceNoteError("Couldn't get enough of Daniela's audio from her clips. Try again, or paste a voice ID.");
+    const form = new FormData();
+    const name = "Daniela (Nexli voice notes)";
+    form.append("name", name);
+    form.append("description", "Daniela, Nexli's AI avatar, learned from her Creative Studio clips. Used for prospect voice notes on Bottleneck Analyses.");
+    form.append("remove_background_noise", "false");
+    form.append("labels", JSON.stringify({ source: "nexli-sales-calls" }));
+    for (const f of files) form.append("files", new Blob([new Uint8Array(f.bytes)], { type: "audio/mpeg" }), f.name);
+    const r = await fetch(`${API}/voices/add`, { method: "POST", headers: { "xi-api-key": apiKey }, body: form, signal: AbortSignal.timeout(120_000) });
+    if (!r.ok) throw await refusal(r, "make Daniela's voice");
+    const body = (await r.json().catch(() => null)) as { voice_id?: unknown } | null;
+    if (typeof body?.voice_id !== "string" || !body.voice_id) throw new VoiceNoteError("ElevenLabs didn't return Daniela's voice.");
+    return { id: body.voice_id, name, clips: files.length };
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
