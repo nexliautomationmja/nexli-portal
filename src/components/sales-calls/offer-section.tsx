@@ -5,7 +5,6 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronRight,
-  CircleDollarSign,
   Clapperboard,
   Filter,
   Library,
@@ -126,7 +125,7 @@ export function OfferSection({ areas }: { areas: AnalysisArea[] }) {
     {
       n: 1,
       tone: "emerald" as Tone,
-      icon: <CircleDollarSign className="h-5 w-5 text-emerald-300" />,
+      icon: <NexliMark className="h-5 w-auto" />,
       label: "Monthly minimum",
       value: OFFER.monthly,
       unit: "a month",
