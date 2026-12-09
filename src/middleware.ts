@@ -90,6 +90,11 @@ export function middleware(req: NextRequest) {
     pathname.startsWith("/invoice/") ||
     // A prospect's Bottleneck Analysis from a sales call (token link, Dec 8 2026).
     pathname.startsWith("/analysis/") ||
+    // The Partner Program (Dec 9 2026): partners' short links, their page and
+    // its API. The page and API check the partner's own session cookie.
+    pathname.startsWith("/p/") ||
+    pathname === "/partner" ||
+    pathname.startsWith("/api/partner/") ||
     pathname.startsWith("/tax-organizer/") ||
     pathname.startsWith("/onboarding/") ||
     pathname.startsWith("/survey/") ||
@@ -193,6 +198,9 @@ export const config = {
     "/engage/:path*",
     "/invoice/:path*",
     "/analysis/:path*",
+    "/p/:path*",
+    "/partner",
+    "/api/partner/:path*",
     "/tax-organizer/:path*",
     "/onboarding/:path*",
     "/survey/:path*",

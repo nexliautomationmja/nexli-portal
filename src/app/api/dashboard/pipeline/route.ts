@@ -14,6 +14,8 @@ import { PIPELINE } from "@/lib/drs-pricing";
 import { hasBookedTag } from "@/lib/ghl-attribution";
 import { callPrepFor } from "@/lib/library/read";
 import type { CallPrep } from "@/lib/library/shared";
+import { creditLeadToCode, partnerCodeOfContact } from "@/lib/partners/attribution";
+import { pipelinePartners } from "@/lib/partners/service";
 
 /**
  * Internal sales pipeline — owner-scoped. Manual leads plus an automatic
@@ -166,17 +168,23 @@ async function syncBookedCalls(ownerId: string): Promise<void> {
       contact.email ||
       "GHL lead";
     try {
-      await db.insert(pipelineLeads).values({
-        ownerId,
-        name: name.slice(0, 200),
-        email: contact.email || null,
-        phone: contact.phone || null,
-        source: "booked_call",
-        stage: "open",
-        valueCents: PIPELINE.DEFAULT_DEAL_VALUE_CENTS,
-        ghlContactId: contactId,
-        bookedAt,
-      });
+      const [row] = await db
+        .insert(pipelineLeads)
+        .values({
+          ownerId,
+          name: name.slice(0, 200),
+          email: contact.email || null,
+          phone: contact.phone || null,
+          source: "booked_call",
+          stage: "open",
+          valueCents: PIPELINE.DEFAULT_DEAL_VALUE_CENTS,
+          ghlContactId: contactId,
+          bookedAt,
+        })
+        .returning({ id: pipelineLeads.id });
+      // Came through a partner's link (partner UTMs / ?ref= on the contact's attribution): credit the partner (Dec 9 2026).
+      const partnerCode = partnerCodeOfContact(contact);
+      if (row && partnerCode) await creditLeadToCode(ownerId, row.id, partnerCode);
     } catch (err) {
       // Unique (owner_id, ghl_contact_id) race with a concurrent sync — fine.
       console.error("Pipeline booked-call insert skipped:", err);
@@ -253,6 +261,16 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // Partner Program (admin-only, Dec 9 2026): who referred each lead, and the partner picker.
+  let partners: Awaited<ReturnType<typeof pipelinePartners>> | undefined;
+  if (session.user.role === "admin") {
+    try {
+      partners = await pipelinePartners(ownerId, leads.map((l) => l.id));
+    } catch (err) {
+      console.error("Pipeline partner read failed (continuing):", err);
+    }
+  }
+
   return NextResponse.json({
     leads,
     kpis,
@@ -260,6 +278,7 @@ export async function GET(req: NextRequest) {
     ...(callPrep ? { callPrep } : {}),
     // Sales call notes (admin-only, Dec 8 2026): the cards show "Call notes".
     ...(session.user.role === "admin" ? { salesCalls: true } : {}),
+    ...(partners && partners.list.length > 0 ? { partners } : {}),
   });
 }
 

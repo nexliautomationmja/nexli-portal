@@ -1748,6 +1748,12 @@ export async function onDrsInvoicePaid(invoiceId: string): Promise<void> {
       console.error("Pipeline Won update failed:", err);
     }
 
+    // A referred client's Agency Fee or prepayment cleared → the partner's payout is owed (Dec 9 2026). Never throws.
+    {
+      const { syncPayoutsAfterPayment } = await import("@/lib/partners/payouts");
+      await syncPayoutsAfterPayment(invoiceId);
+    }
+
     const meta = (invoice.metadata ?? {}) as Partial<DrsMetadata>;
     const engagementId = typeof meta.engagementId === "string" ? meta.engagementId : null;
     const role = meta.drsRole;

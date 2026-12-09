@@ -11,6 +11,7 @@ import { Sidebar } from "@/components/dashboard/sidebar";
 import { activeDrsClients, latestUpdateStatus } from "@/lib/client-success";
 import { getNexliAdminId } from "@/lib/foundation-project";
 import { countUnread } from "@/lib/portal-messages";
+import { owedPayoutCount } from "@/lib/partners/service";
 import { adsBadgeCount } from "@/lib/ads/badge";
 import { NotificationProvider } from "@/components/dashboard/notification-provider";
 import { UpgradeBanner } from "@/components/dashboard/upgrade-banner";
@@ -102,12 +103,15 @@ export default async function DashboardLayout({
   // Admin only: the Ads tab's "to review" count (new analysis, Manus waiting,
   // check-backs due). One query; 0 on any error, including before its tables exist.
   let adsDue = 0;
+  let partnerPayoutsOwed = 0;
   if (isAdmin) {
     try {
       adsDue = await adsBadgeCount(session.user.id);
     } catch {
       adsDue = 0;
     }
+    // Partner payouts waiting to be sent (Dec 9 2026). Never throws.
+    partnerPayoutsOwed = await owedPayoutCount(session.user.id);
   }
 
   // Clients only: unread messages from Nexli in their thread (sidebar pill
@@ -166,6 +170,7 @@ export default async function DashboardLayout({
             "/dashboard/client-tracker": updatesDue,
             "/dashboard/nexli-messages": nexliUnread,
             "/dashboard/ads": adsDue,
+            "/dashboard/partners": partnerPayoutsOwed,
           }}
           showNexliMessages={isNexliClient}
         />

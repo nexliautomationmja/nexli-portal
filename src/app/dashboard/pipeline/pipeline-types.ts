@@ -38,6 +38,13 @@ export interface PipelineResponse {
   callPrep?: Record<string, CallPrep>;
   /** Admins: each card opens its sales call notes. */
   salesCalls?: boolean;
+  /** Admins, once there are partners (Dec 9 2026): who referred each lead, and the picker's list. */
+  partners?: PipelinePartners;
+}
+
+export interface PipelinePartners {
+  list: { id: string; name: string; status: string }[];
+  byLead: Record<string, { id: string; name: string; how: "link" | "manual" }>;
 }
 
 export interface ContactResult {

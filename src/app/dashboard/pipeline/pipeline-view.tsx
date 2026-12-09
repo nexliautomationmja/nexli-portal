@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ExternalLink, Kanban, MessageSquareText, NotebookPen, Pencil, PhoneCall, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, ExternalLink, Handshake, Kanban, MessageSquareText, NotebookPen, Pencil, PhoneCall, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import {
   Button,
   Chip,
@@ -22,7 +22,7 @@ import {
   Skeleton,
   Surface,
 } from "@/components/rainmaker";
-import { DEFAULT_VALUE_TEXT, STAGES, ghlContactUrl, money, parseDollars, shortDate, type Kpis, type Lead, type Stage } from "./pipeline-types";
+import { DEFAULT_VALUE_TEXT, STAGES, ghlContactUrl, money, parseDollars, shortDate, type Kpis, type Lead, type PipelinePartners, type Stage } from "./pipeline-types";
 import { CallPrepChip } from "./library-sheet";
 import type { CallPrep } from "@/lib/library/shared";
 
@@ -49,6 +49,37 @@ export interface PipelineViewProps {
   onLibraryTexts?: () => void;
   /** Admins: open (or start) this lead's sales call notes. */
   onCallNotes?: (lead: Lead) => void;
+  /** Admins with partners: who referred each lead, changeable by hand. */
+  partners?: PipelinePartners;
+  onPartner?: (lead: Lead, partnerId: string | null) => void;
+}
+
+/** "Referred by" on a card: the partner whose link brought the lead, or one picked by hand. */
+function PartnerPick({ lead, p, busy }: { lead: Lead; p: PipelineViewProps; busy: boolean }) {
+  if (!p.partners || !p.onPartner) return null;
+  const cur = p.partners.byLead[lead.id] ?? null;
+  const options = p.partners.list.filter((x) => x.status === "active" || x.id === cur?.id);
+  return (
+    <label className={`flex min-h-9 items-center gap-2 rounded-xl border px-3 text-xs ${cur ? "border-emerald-400/30 bg-emerald-500/[0.08] text-emerald-100" : "border-white/10 bg-white/[0.03] text-neutral-400"}`}>
+      <Handshake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="shrink-0 font-semibold">{cur ? "Referred by" : "Partner"}</span>
+      <select
+        value={cur?.id ?? ""}
+        disabled={busy}
+        onChange={(e) => p.onPartner?.(lead, e.target.value || null)}
+        className="min-w-0 flex-1 truncate bg-transparent py-1.5 text-[16px] font-semibold text-white outline-none sm:text-xs [&>option]:bg-[#0b1220]"
+        aria-label={`Partner who referred ${lead.name}`}
+      >
+        <option value="">{cur ? "No partner" : "None"}</option>
+        {options.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+      </select>
+      {cur?.how === "link" && <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-emerald-300/80">their link</span>}
+    </label>
+  );
 }
 
 const STAGE_BTN = {
@@ -151,6 +182,8 @@ function LeadCard({ lead, p }: { lead: Lead; p: PipelineViewProps }) {
       })()}
 
       {lead.notes && <p className="line-clamp-3 text-xs leading-relaxed text-neutral-400">{lead.notes}</p>}
+
+      <PartnerPick lead={lead} p={p} busy={busy} />
 
       {p.onCallNotes && (
         <button

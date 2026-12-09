@@ -40,6 +40,7 @@ const TYPE_ICONS: Record<string, string> = {
   annual_term_ending: "\u{1F4C5}",
   performance_statement: "\u{1F4C8}",
   accelerator_paid: "\u{1F4DA}",
+  partner_payout: "\u{1F91D}",
 };
 
 export function NotificationToasts({

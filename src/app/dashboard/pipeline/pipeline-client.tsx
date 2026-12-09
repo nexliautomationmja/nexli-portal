@@ -170,6 +170,29 @@ export function PipelineClient() {
     }
   }
 
+  /** Admins: who referred this lead (the Partner Program, Dec 9 2026). */
+  async function setPartner(lead: Lead, partnerId: string | null) {
+    setBusyId(lead.id);
+    try {
+      const res = await fetch(`/api/dashboard/pipeline/${lead.id}/partner`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partnerId }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || `Couldn't change ${lead.name}'s partner. Try again.`, "error");
+        return;
+      }
+      await load();
+      showToast(partnerId ? `${lead.name} credited to ${data?.partners?.list.find((p) => p.id === partnerId)?.name ?? "the partner"}` : `${lead.name} has no partner now`);
+    } catch {
+      showToast(`Couldn't change ${lead.name}'s partner. Try again.`, "error");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   /** Admins: open this lead's sales call notes (started the first time, with their application). */
   async function openCallNotes(lead: Lead) {
     setBusyId(lead.id);
@@ -194,6 +217,8 @@ export function PipelineClient() {
         onLibrary={setLibraryLead}
         onLibraryTexts={() => setTextsOpen(true)}
         onCallNotes={data?.salesCalls ? openCallNotes : undefined}
+        partners={data?.partners}
+        onPartner={data?.partners ? setPartner : undefined}
         busyId={busyId}
         tab={tab}
         onTab={setTab}
