@@ -48,13 +48,18 @@ async function refusal(r: Response, what: string): Promise<VoiceNoteError> {
   const status = typeof d === "object" && d ? (d.status ?? "") : "";
   const message = typeof d === "string" ? d : typeof d === "object" && d ? (d.message ?? d.msg ?? "") : "";
   const all = `${status} ${message}`;
+  console.warn(`[sales-calls] ElevenLabs refused (${what}): ${r.status} ${all.slice(0, 300)}`);
   if (r.status === 401 && /permission/i.test(all)) {
     return new VoiceNoteError(`The ElevenLabs API key isn't allowed to ${what}. In ElevenLabs → Developers → API Keys, edit the key and turn on Text to Speech and Voices (write).`);
   }
   if (r.status === 401) return new VoiceNoteError("ElevenLabs refused the API key. Check ELEVENLABS_API_KEY in Vercel.");
   if (/quota|credit/i.test(all) || r.status === 402) return new VoiceNoteError("ElevenLabs is out of credits for this month. Top up the plan, then try again.");
   if (/voice_not_found|not.found/i.test(all) || r.status === 404) return new VoiceNoteError("ElevenLabs doesn't have that voice anymore. Set up Daniela's voice again.");
-  if (/voice_limit|voices? limit|maximum number/i.test(all)) return new VoiceNoteError("Your ElevenLabs plan has no free voice slots left. Delete an old voice in ElevenLabs → Voices, then try again.");
+  if (/voice_limit|voices? limit|maximum (number|amount)/i.test(all)) {
+    return new VoiceNoteError(
+      `Your ElevenLabs plan has no free voice slots left${message ? ` (ElevenLabs: "${message.slice(0, 160)}")` : ""}. Delete a voice you don't use in ElevenLabs → Voices → My Voices, then tap Make again.`
+    );
+  }
   if (/can_not_use_instant_voice_cloning|instant voice cloning|subscription/i.test(all)) {
     return new VoiceNoteError("Your ElevenLabs plan doesn't include voice cloning (Starter or above does). Upgrade it, or paste the ID of a voice you already have.");
   }
