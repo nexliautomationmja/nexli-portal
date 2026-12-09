@@ -17,7 +17,7 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import { SYNE } from "@/components/launch-pad/primitives";
+import { DOC_HEADING } from "@/lib/sales-calls/doc-style";
 import { MetaLogo } from "@/components/creative-studio/meta";
 import { NexliMark } from "@/components/sales-calls/nexli-mark";
 import { ShimmerBox, STATUS_TONE, TONE, type Tone } from "@/components/sales-calls/doc-page";
@@ -214,7 +214,7 @@ export function OfferSection({ areas }: { areas: AnalysisArea[] }) {
             <NexliMark className="h-2.5 w-auto" />
             <span className="text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200">Working with Nexli</span>
           </span>
-          <h2 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl" style={SYNE}>
+          <h2 className="mt-3 text-2xl font-bold tracking-tight text-white sm:text-3xl" style={DOC_HEADING}>
             What&apos;s included when you{" "}
             <span className="bg-gradient-to-r from-blue-500 via-violet-500 to-cyan-500 bg-clip-text text-transparent">work with us</span>
           </h2>
@@ -233,7 +233,7 @@ export function OfferSection({ areas }: { areas: AnalysisArea[] }) {
       <section id="pricing" className="lp-card rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:p-7" style={{ scrollMarginTop: 72 }}>
         <div className="text-center">
           <Kicker>What it costs</Kicker>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl" style={SYNE}>
+          <h2 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl" style={DOC_HEADING}>
             One monthly fee. No setup fee.
           </h2>
         </div>
@@ -312,7 +312,7 @@ export function OfferSection({ areas }: { areas: AnalysisArea[] }) {
             <CalendarCheck className="h-6 w-6 text-cyan-200" />
           </span>
           <p className="mt-4 text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200/90">Your next step</p>
-          <h2 className="mt-1 text-2xl font-bold leading-tight text-white sm:text-3xl" style={SYNE}>
+          <h2 className="mt-1 text-2xl font-bold leading-tight text-white sm:text-3xl" style={DOC_HEADING}>
             Let&apos;s go over your engagement together
           </h2>
           <p className="mx-auto mt-2 max-w-lg text-[15px] leading-relaxed text-neutral-300">

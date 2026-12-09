@@ -1,9 +1,8 @@
 import { ArrowRight, BookOpenText, NotebookPen } from "lucide-react";
-import { SYNE } from "@/components/launch-pad/primitives";
 import { InkView } from "@/components/sales-calls/doc";
 import { DocCard, DocHero, DocShell, ShimmerBox, Signature, docDate, type Tone } from "@/components/sales-calls/doc-page";
 import type { DocNavItem } from "@/components/sales-calls/doc-nav";
-import { DOC } from "@/lib/sales-calls/doc-style";
+import { DOC, DOC_TITLE } from "@/lib/sales-calls/doc-style";
 import { SHARED_SECTIONS } from "@/lib/sales-calls/template";
 import type { ApplicationInfo, SectionNotes } from "@/lib/sales-calls/types";
 
@@ -86,7 +85,7 @@ export function NotesDocument({
           <a href={analysisHref} className="flex items-center justify-between gap-4">
             <span className="min-w-0">
               <span className="block text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200/90">Ready for you</span>
-              <span className="mt-1 block text-lg font-bold text-white sm:text-xl" style={SYNE}>
+              <span className="mt-1 block text-lg font-bold text-white sm:text-xl" style={DOC_TITLE}>
                 Read your Bottleneck Analysis
               </span>
               <span className="mt-1 block text-sm text-neutral-300">Your scorecard, your #1 bottleneck and a plan of action.</span>

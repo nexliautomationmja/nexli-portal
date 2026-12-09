@@ -1,7 +1,7 @@
 import { LaunchPadStyles } from "@/components/launch-pad/styles";
-import { SHIMMER_CONIC, ShimmerPill, SYNE } from "@/components/launch-pad/primitives";
+import { SHIMMER_CONIC, ShimmerPill } from "@/components/launch-pad/primitives";
 import { DocNav, type DocNavItem } from "@/components/sales-calls/doc-nav";
-import { BODY_FONT } from "@/lib/sales-calls/doc-style";
+import { BODY_FONT, DOC_BODY_TRACKING, DOC_HEADING, DOC_TITLE } from "@/lib/sales-calls/doc-style";
 import { STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 
 /**
@@ -34,14 +34,14 @@ export function DocShell({
 }) {
   if (embedded) {
     return (
-      <div className="space-y-4 rounded-3xl border border-white/10 bg-[#020617] p-3 text-white sm:p-5" style={{ fontFamily: BODY_FONT }}>
+      <div className="space-y-4 rounded-3xl border border-white/10 bg-[#020617] p-3 text-white sm:p-5" style={{ fontFamily: BODY_FONT, letterSpacing: DOC_BODY_TRACKING }}>
         {hero}
         {children}
       </div>
     );
   }
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-[#020617] text-white" style={{ fontFamily: BODY_FONT }}>
+    <div className="relative min-h-screen overflow-x-clip bg-[#020617] text-white" style={{ fontFamily: BODY_FONT, letterSpacing: DOC_BODY_TRACKING }}>
       <LaunchPadStyles />
       <style>{`
         @keyframes sc-ring { from { stroke-dasharray: 0 400; } }
@@ -106,7 +106,7 @@ export function DocHero({
       <div className="flex flex-col items-center gap-7 sm:flex-row sm:gap-8">
         <div className="min-w-0 flex-1 text-center sm:text-left">
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">{eyebrow}</p>
-          <h1 className={`mt-1 break-words font-bold tracking-tight text-white ${compact ? "text-2xl sm:text-3xl" : "text-3xl sm:text-[2.6rem] sm:leading-[1.1]"}`} style={SYNE}>
+          <h1 className={`mt-1 break-words font-bold tracking-tight text-white ${compact ? "text-2xl sm:text-3xl" : "text-3xl sm:text-[2.6rem] sm:leading-[1.1]"}`} style={DOC_HEADING}>
             {lead}{" "}
             <span className="bg-gradient-to-r from-blue-500 via-violet-500 to-cyan-500 bg-clip-text text-transparent">{accent}</span>
           </h1>
@@ -175,7 +175,7 @@ export function DocCard({
         <div className="min-w-0 flex-1">
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400">{eyebrow}</p>
           {title && (
-            <h2 className="text-lg font-bold tracking-tight text-white sm:text-xl" style={SYNE}>
+            <h2 className="text-lg font-bold text-white sm:text-xl" style={DOC_TITLE}>
               {title}
             </h2>
           )}

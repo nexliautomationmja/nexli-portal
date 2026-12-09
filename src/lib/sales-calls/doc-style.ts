@@ -21,6 +21,19 @@ export const DOC_COVER = `linear-gradient(135deg, ${DOC.blue} 0%, ${DOC.cyan} 10
 export const DISPLAY_FONT = "var(--font-syne), Syne, ui-sans-serif, system-ui, sans-serif";
 export const BODY_FONT = "var(--font-outfit), Outfit, ui-sans-serif, system-ui, sans-serif";
 
+/**
+ * The prospect documents' headings (Dec 8 2026, Marcel: "can we use the …
+ * font that is used on [nexli.net/ai-avatars]? I don't want the font to be
+ * hard to read … just for the bottleneck analysis right now"): nexli.net's
+ * HEADING (components/math/ui.tsx), Outfit at 800, tight, in place of Syne,
+ * whose lowercase reads oddly. The rest of the portal keeps Syne for now.
+ */
+export const DOC_HEADING = { fontFamily: BODY_FONT, fontWeight: 800, letterSpacing: "-0.03em" } as const;
+/** Card titles: Outfit bold at nexli.net's body tracking, like the site's card titles. */
+export const DOC_TITLE = { fontFamily: BODY_FONT, fontWeight: 700, letterSpacing: "-0.01em" } as const;
+/** nexli.net's body text tracking (app/globals.css). */
+export const DOC_BODY_TRACKING = "-0.01em";
+
 /** The inks on the dark page: white first (the default). */
 export const INKS = [
   { c: "#FFFFFF", label: "White" },

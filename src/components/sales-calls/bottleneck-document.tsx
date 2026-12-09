@@ -1,5 +1,5 @@
 import { ArrowRight, BookUser, CircleAlert, Flag, Gauge, Globe, GraduationCap, Handshake, ListChecks, Magnet, NotebookPen, Target, TrendingDown, TrendingUp } from "lucide-react";
-import { SYNE } from "@/components/launch-pad/primitives";
+import { DOC_HEADING, DOC_TITLE } from "@/lib/sales-calls/doc-style";
 import { DocCard, DocHero, DocShell, Paras, ScoreRing, ShimmerBox, Signature, STATUS_TONE, StatusChip, TONE, docDate } from "@/components/sales-calls/doc-page";
 import type { DocNavItem } from "@/components/sales-calls/doc-nav";
 import { OfferSection } from "@/components/sales-calls/offer-section";
@@ -129,7 +129,7 @@ export function BottleneckDocument({
             </div>
             <div className="min-w-0">
               <p className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-200/90">The real numbers</p>
-              <h2 className="mt-1 text-xl font-bold leading-snug text-white sm:text-2xl" style={SYNE}>
+              <h2 className="mt-1 text-xl font-bold leading-snug text-white sm:text-2xl" style={DOC_TITLE}>
                 {lead.title}
               </h2>
             </div>
@@ -182,7 +182,7 @@ export function BottleneckDocument({
             </div>
             <div className="min-w-0">
               <p className="text-[10px] font-black uppercase tracking-[0.2em] text-cyan-200/90">Your #1 bottleneck</p>
-              <h2 className="mt-1 text-2xl font-bold leading-tight text-white sm:text-[1.7rem]" style={SYNE}>
+              <h2 className="mt-1 text-2xl font-bold leading-tight text-white sm:text-[1.7rem]" style={DOC_HEADING}>
                 {top.title}
               </h2>
             </div>
