@@ -1165,6 +1165,14 @@ function VoiceNoteCard({
           <ErrorStrip onClose={() => setError(null)}>{error}</ErrorStrip>
         </div>
       )}
+      {error && /voice slots/i.test(error) && !working && (
+        <SlotsPanel
+          onRetry={() => {
+            setError(null);
+            void make("make");
+          }}
+        />
+      )}
       {working ? (
         <div className="mt-4">{working}</div>
       ) : voice === undefined ? (
@@ -1224,6 +1232,151 @@ function VoiceNoteCard({
             </button>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+type SlotKind = "daniela" | "avatar" | "portal" | "leftover" | "other" | "library";
+interface SlotRow {
+  id: string;
+  name: string;
+  category: string;
+  createdAt: string | null;
+  kind: SlotKind;
+  avatar: string | null;
+  slot: boolean;
+}
+interface SlotsData {
+  used: number | null;
+  limit: number | null;
+  voices: SlotRow[];
+}
+
+/**
+ * What fills the ElevenLabs voice slots (Dec 8 2026, Marcel: "I deleted a
+ * couple of voices but it still says I have 30 out of 30", then "Keep all of
+ * the voices for all of the AI avatars but if there are any that are extra
+ * … get rid of them. If there is a way to add a slot or two, let me know").
+ * AI avatar voices, Daniela's and the portal's are kept (the server refuses
+ * them); the leftovers the portal made go with one tap; voices made in
+ * ElevenLabs outside the portal go one at a time. Shown when ElevenLabs says
+ * it's full.
+ */
+function SlotsPanel({ onRetry }: { onRetry: () => void }) {
+  const [data, setData] = useState<SlotsData | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void call<SlotsData>("/api/dashboard/sales-calls/voice/slots", "GET").then((r) => {
+      if (!live) return;
+      if (r.ok) setData(r.data);
+      else setErr(r.error);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function remove(ids: string[], what: string) {
+    if (!window.confirm(`Delete ${what} from your ElevenLabs? It can't be undone.`)) return;
+    setErr(null);
+    setDeleting(ids.length > 1 ? "all" : ids[0]);
+    const r = await call<SlotsData>("/api/dashboard/sales-calls/voice/slots", "DELETE", { voiceIds: ids });
+    setDeleting(null);
+    if (r.ok) setData(r.data);
+    else setErr(r.error);
+  }
+
+  const of = (k: SlotKind) => data?.voices.filter((v) => v.kind === k) ?? [];
+  const leftovers = of("leftover");
+  const others = of("other");
+  const kept = data?.voices.filter((v) => v.slot && (v.kind === "avatar" || v.kind === "daniela" || v.kind === "portal")) ?? [];
+  const free = data && data.limit !== null && data.used !== null ? data.limit - data.used : null;
+  const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "");
+  const row = (v: SlotRow, action: React.ReactNode) => (
+    <li key={v.id} className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2">
+      <span className="min-w-0">
+        <span className="block truncate text-xs font-semibold text-white">{v.name}</span>
+        <span className="block truncate text-[10px] text-neutral-500">
+          {v.category === "generated" ? "Voice Design" : v.category === "cloned" ? "Cloned" : v.category}
+          {v.createdAt ? ` · ${date(v.createdAt)}` : ""}
+        </span>
+      </span>
+      {action}
+    </li>
+  );
+
+  return (
+    <div className="mt-3 space-y-3 rounded-2xl border border-white/10 bg-black/25 p-3">
+      <div>
+        <p className="text-xs font-bold text-white">
+          {data ? (data.limit !== null ? `ElevenLabs voice slots: ${data.used} of ${data.limit} used` : `ElevenLabs voices: ${data.voices.length}`) : "Checking your ElevenLabs voices…"}
+        </p>
+        <p className="mt-1 text-[11px] leading-relaxed text-neutral-400">
+          Only voices made in your account (cloned or Voice Design) take a slot. Voices from the Voice Library and ElevenLabs&apos; own voices don&apos;t.
+        </p>
+      </div>
+      {err && <p className="text-xs text-rose-300">{err}</p>}
+      {free !== null && free > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/[0.08] p-2.5 text-xs text-emerald-100">
+          <Check className="h-4 w-4 text-emerald-300" /> {free === 1 ? "A slot is free." : `${free} slots are free.`}
+          <Button onClick={onRetry}>
+            <Mic className="h-4 w-4" /> Make Daniela&apos;s voice note
+          </Button>
+        </div>
+      )}
+      {data && (
+        <>
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-200/90">Extra: made by the portal, used by nothing ({leftovers.length})</p>
+            {leftovers.length ? (
+              <>
+                <ul className="mt-1.5 space-y-1">{leftovers.map((v) => row(v, null))}</ul>
+                <Button className="mt-2" onClick={() => void remove(leftovers.map((v) => v.id), `these ${leftovers.length} extra voice${leftovers.length === 1 ? "" : "s"}`)} disabled={Boolean(deleting)} busy={deleting === "all"}>
+                  <Trash2 className="h-4 w-4" /> Delete the {leftovers.length} extra voice{leftovers.length === 1 ? "" : "s"}
+                </Button>
+              </>
+            ) : (
+              <p className="mt-1 text-[11px] text-neutral-500">None. Every voice the portal made belongs to an AI avatar.</p>
+            )}
+          </div>
+          {others.length > 0 && (
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[0.16em] text-neutral-400">Made in ElevenLabs, not by the portal ({others.length})</p>
+              <ul className="mt-1.5 space-y-1">
+                {others.map((v) =>
+                  row(
+                    v,
+                    <button
+                      type="button"
+                      onClick={() => void remove([v.id], `"${v.name}"`)}
+                      disabled={Boolean(deleting)}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-neutral-400 hover:text-rose-300 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> {deleting === v.id ? "Deleting…" : "Delete"}
+                    </button>
+                  )
+                )}
+              </ul>
+            </div>
+          )}
+          <details>
+            <summary className="cursor-pointer list-none text-[10px] font-black uppercase tracking-[0.16em] text-emerald-300/90 [&::-webkit-details-marker]:hidden">
+              Kept: AI avatar voices and the portal&apos;s own ({kept.length}) ▾
+            </summary>
+            <ul className="mt-1.5 max-h-60 space-y-1 overflow-y-auto pr-1" style={{ scrollbarWidth: "thin" }}>
+              {kept.map((v) => row(v, <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-emerald-300">{v.kind === "avatar" ? `Avatar · ${v.avatar}` : v.kind === "daniela" ? "Daniela" : "Portal"}</span>))}
+            </ul>
+          </details>
+          {free !== null && free <= 0 && leftovers.length === 0 && (
+            <p className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-[11px] leading-relaxed text-neutral-300">
+              Every slot holds a voice you&apos;re keeping. ElevenLabs doesn&apos;t sell single slots: the plan above yours (Pro) has 160. Or delete one of the voices made outside the portal.
+            </p>
+          )}
+        </>
       )}
     </div>
   );

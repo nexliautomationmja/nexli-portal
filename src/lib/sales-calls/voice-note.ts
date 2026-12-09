@@ -367,3 +367,58 @@ export async function cloneDanielaVoice(ownerId: string): Promise<{ id: string; 
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+// ── Voice slots ───────────────────────────────────────────────────────
+
+/** One voice that takes a slot in the ElevenLabs account (everything but its built-in voices). */
+export interface SlotVoice {
+  id: string;
+  name: string;
+  /** cloned | generated | professional | famous | high_quality … as ElevenLabs reports it. */
+  category: string;
+  createdAt: string | null;
+  /** Made by the portal (its labels, or an AI avatar / voice-note name). */
+  madeByPortal: boolean;
+}
+
+/** Only voices made in the account (cloned or Voice Design) take one of the plan's slots; Voice Library and built-in voices don't. */
+export const takesSlot = (v: Pick<SlotVoice, "category">) => v.category === "cloned" || v.category === "generated";
+
+/**
+ * What fills the ElevenLabs voice slots (Dec 8 2026, Marcel: "I deleted a
+ * couple of voices but it still says I have 30 out of 30"): the account the
+ * portal's API key belongs to, its count and limit, and every voice that
+ * isn't one of ElevenLabs' built-in ones.
+ */
+export async function voiceSlots(): Promise<{ used: number | null; limit: number | null; voices: SlotVoice[] }> {
+  const headers = { "xi-api-key": key() };
+  const [sub, list] = await Promise.all([
+    fetch(`${API}/user/subscription`, { headers, signal: AbortSignal.timeout(20_000) })
+      .then((r) => (r.ok ? (r.json() as Promise<{ voice_slots_used?: unknown; voice_limit?: unknown }>) : null))
+      .catch(() => null),
+    fetch(`${API}/voices`, { headers, signal: AbortSignal.timeout(20_000) }),
+  ]);
+  if (!list.ok) throw await refusal(list, "list your voices");
+  const body = (await list.json().catch(() => null)) as { voices?: { voice_id?: unknown; name?: unknown; category?: unknown; created_at_unix?: unknown; labels?: Record<string, unknown> | null }[] } | null;
+  const voices: SlotVoice[] = (body?.voices ?? [])
+    .filter((v) => typeof v.voice_id === "string" && v.category !== "premade")
+    .map((v) => ({
+      id: v.voice_id as string,
+      name: typeof v.name === "string" && v.name ? v.name : "Untitled voice",
+      category: typeof v.category === "string" ? v.category : "",
+      createdAt: typeof v.created_at_unix === "number" ? new Date(v.created_at_unix * 1000).toISOString() : null,
+      madeByPortal:
+        (typeof v.labels?.source === "string" && v.labels.source.startsWith("nexli-")) ||
+        (typeof v.name === "string" && /\((Nexli avatar|Nexli voice notes)\)\s*$/i.test(v.name)),
+    }))
+    .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  return { used: num(sub?.voice_slots_used) ?? voices.length, limit: num(sub?.voice_limit), voices };
+}
+
+/** Delete one voice from the ElevenLabs account (on Marcel's tap only). */
+export async function deleteVoice(voiceId: string): Promise<void> {
+  if (!/^[A-Za-z0-9]{10,40}$/.test(voiceId)) throw new VoiceNoteError("That isn't a voice ID.");
+  const r = await fetch(`${API}/voices/${encodeURIComponent(voiceId)}`, { method: "DELETE", headers: { "xi-api-key": key() }, signal: AbortSignal.timeout(20_000) });
+  if (!r.ok) throw await refusal(r, "delete that voice");
+}
