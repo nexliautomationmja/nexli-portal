@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { pipelineLeads } from "@/db/schema";
 import { leads as siteLeads } from "@/db/external-schema";
 import { ensurePipelineTable } from "@/lib/pipeline-table";
+import { creativePresenters } from "@/lib/creative-studio/tables";
 import { sectionById } from "@/lib/sales-calls/template";
 import {
   emptyNotes,
@@ -281,10 +282,47 @@ export const salesCallSettings = pgTable("sales_call_settings", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
-/** Daniela's ElevenLabs voice for voice notes (null until it's set up). */
-export async function danielaVoice(ownerId: string): Promise<{ id: string; name: string } | null> {
+/**
+ * Daniela's presenter in Creative Studio (Dec 8 2026, Marcel: "use the voice
+ * for Daniela from the Creative Studio that's saved to her presenter"): the
+ * newest one named Daniela, Nexli's studio first, one with a kept ElevenLabs
+ * voice before one with only its voice sample.
+ */
+export async function danielaPresenter(ownerId: string): Promise<{ id: string; name: string; voiceId: string | null; voicePath: string | null } | null> {
+  try {
+    const [p] = await db
+      .select({ id: creativePresenters.id, name: creativePresenters.name, voiceId: creativePresenters.voiceId, voicePath: creativePresenters.voicePath })
+      .from(creativePresenters)
+      .where(
+        and(
+          eq(creativePresenters.ownerId, ownerId),
+          isNull(creativePresenters.archivedAt),
+          sql`${creativePresenters.name} ILIKE 'daniela%'`,
+          sql`(${creativePresenters.voiceId} IS NOT NULL OR ${creativePresenters.voicePath} IS NOT NULL)`
+        )
+      )
+      .orderBy(sql`${creativePresenters.voiceId} IS NOT NULL DESC`, sql`${creativePresenters.studioId} IS NULL DESC`, desc(creativePresenters.updatedAt))
+      .limit(1);
+    return p ?? null;
+  } catch (err) {
+    console.warn("[sales-calls] Daniela's presenter lookup failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+export interface DanielaVoice {
+  id: string;
+  name: string;
+  /** presenter = her Creative Studio presenter's ElevenLabs voice; setting = one set up here. */
+  source: "presenter" | "setting";
+}
+
+/** Daniela's ElevenLabs voice for voice notes: her Creative Studio presenter's, else the one set up here (null when neither). */
+export async function danielaVoice(ownerId: string): Promise<DanielaVoice | null> {
+  const p = await danielaPresenter(ownerId);
+  if (p?.voiceId) return { id: p.voiceId, name: p.name, source: "presenter" };
   const [row] = await db.select().from(salesCallSettings).where(eq(salesCallSettings.ownerId, ownerId)).limit(1);
-  return row?.danielaVoiceId ? { id: row.danielaVoiceId, name: row.danielaVoiceName || "Daniela" } : null;
+  return row?.danielaVoiceId ? { id: row.danielaVoiceId, name: row.danielaVoiceName || "Daniela", source: "setting" } : null;
 }
 
 export async function setDanielaVoice(ownerId: string, voice: { id: string; name: string } | null): Promise<void> {

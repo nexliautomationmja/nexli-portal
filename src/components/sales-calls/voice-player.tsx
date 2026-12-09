@@ -12,7 +12,8 @@ import type { VoiceCue } from "@/lib/sales-calls/types";
  * there).
  */
 
-export const DANIELA_PORTRAIT = "https://www.nexli.net/ai-avatars/daniela/portrait.webp";
+/** Her profile photo (Dec 8 2026, Marcel's picture of her at the desk), cropped square to her face and shown as a circle. */
+export const DANIELA_PORTRAIT = "/sales-calls/daniela.webp";
 const SPEEDS = [1, 1.25, 1.5, 2];
 const BARS = 64;
 
@@ -123,9 +124,9 @@ export function VoicePlayer({ src, seconds, cues, firstName }: { src: string; se
       <div className="flex items-center gap-4 sm:gap-5">
         <div className="relative shrink-0">
           {playing && <span aria-hidden="true" className="absolute -inset-1.5 animate-pulse rounded-full ring-4 ring-cyan-400/30 motion-reduce:animate-none" />}
-          <span className={`relative block h-16 w-16 overflow-hidden rounded-full ring-2 sm:h-20 sm:w-20 ${playing ? "ring-cyan-300" : "ring-white/20"}`}>
+          <span className={`relative block aspect-square h-[72px] w-[72px] overflow-hidden rounded-full ring-2 ring-offset-2 ring-offset-[#0b1430] sm:h-24 sm:w-24 ${playing ? "ring-cyan-300" : "ring-white/25"}`}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={DANIELA_PORTRAIT} alt="Daniela, Nexli's AI avatar" className="h-full w-full scale-[1.35] object-cover object-[50%_18%]" />
+            <img src={DANIELA_PORTRAIT} alt="Daniela, Nexli's AI avatar" width={480} height={480} className="h-full w-full rounded-full object-cover" />
           </span>
         </div>
         <div className="min-w-0">

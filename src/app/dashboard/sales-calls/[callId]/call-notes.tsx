@@ -1047,10 +1047,12 @@ function VoiceNoteCard({
   onChange: (v: SalesCallView) => void;
   onMade: () => void;
 }) {
-  const [voice, setVoice] = useState<{ id: string; name: string } | null | undefined>(undefined);
+  const [voice, setVoice] = useState<{ id: string; name: string; source: "presenter" | "setting" } | null | undefined>(undefined);
+  // Her Creative Studio presenter when it only has a voice sample (one tap makes it her voice).
+  const [presenter, setPresenter] = useState<{ name: string } | null>(null);
   const [setup, setSetup] = useState(false);
   const [pasted, setPasted] = useState("");
-  const [busy, setBusy] = useState<"clone" | "paste" | "make" | "record" | "remove" | null>(null);
+  const [busy, setBusy] = useState<"presenter" | "clone" | "paste" | "make" | "record" | "remove" | null>(null);
   const [started, setStarted] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [script, setScript] = useState(view.voice?.script ?? "");
@@ -1060,8 +1062,10 @@ function VoiceNoteCard({
 
   useEffect(() => {
     let live = true;
-    void call<{ voice: { id: string; name: string } | null }>("/api/dashboard/sales-calls/voice", "GET").then((r) => {
-      if (live) setVoice(r.ok ? r.data.voice : null);
+    void call<{ voice: { id: string; name: string; source: "presenter" | "setting" } | null; presenter: { name: string } | null }>("/api/dashboard/sales-calls/voice", "GET").then((r) => {
+      if (!live) return;
+      setVoice(r.ok ? r.data.voice : null);
+      setPresenter(r.ok ? r.data.presenter : null);
     });
     return () => {
       live = false;
@@ -1074,12 +1078,12 @@ function VoiceNoteCard({
     setScript(view.voice?.script ?? "");
   }
 
-  async function setUpVoice(body: { clone: true } | { voiceId: string }) {
+  async function setUpVoice(body: { fromPresenter: true } | { clone: true } | { voiceId: string }) {
     if ("clone" in body && !window.confirm("ElevenLabs learns Daniela's voice from the sound of up to 20 of her recent clips in Creative Studio. It uses one voice slot in your ElevenLabs. Go ahead?")) return;
     setError(null);
-    setBusy("clone" in body ? "clone" : "paste");
+    setBusy("fromPresenter" in body ? "presenter" : "clone" in body ? "clone" : "paste");
     setStarted(performance.timeOrigin + performance.now());
-    const r = await call<{ voice: { id: string; name: string } }>("/api/dashboard/sales-calls/voice", "POST", body);
+    const r = await call<{ voice: { id: string; name: string; source: "presenter" | "setting" } }>("/api/dashboard/sales-calls/voice", "POST", body);
     setBusy(null);
     if (!r.ok) return setError(r.error);
     setVoice(r.data.voice);
@@ -1108,20 +1112,40 @@ function VoiceNoteCard({
   }
 
   const working =
-    busy === "make" || busy === "record" || busy === "clone" ? (
+    busy === "make" || busy === "record" || busy === "clone" || busy === "presenter" ? (
       <AiWorking
-        title={busy === "clone" ? "ElevenLabs is learning Daniela's voice from her clips…" : busy === "make" ? "Claude is writing what Daniela says, then she records it…" : "Daniela is recording your edits…"}
+        title={
+          busy === "clone"
+            ? "ElevenLabs is learning Daniela's voice from her clips…"
+            : busy === "presenter"
+              ? "ElevenLabs is setting up Daniela's Creative Studio voice…"
+              : busy === "make"
+                ? "Claude is writing what Daniela says, then she records it…"
+                : "Daniela is recording your edits…"
+        }
         startedAt={started}
-        note={busy === "clone" ? "About a minute." : "Usually about a minute for a four-minute voice note."}
+        note={busy === "clone" || busy === "presenter" ? "About a minute." : "Usually about a minute for a four-minute voice note."}
       />
     ) : null;
 
   const setupPanel = (
     <div className="mt-3 space-y-3">
-      <p className="text-xs leading-relaxed text-neutral-400">
-        Daniela&apos;s videos are voiced by Kling, so ElevenLabs needs her voice once for voice notes. It learns it from the sound of her own clips, or you can use a voice you already have in ElevenLabs.
-      </p>
-      <Button onClick={() => void setUpVoice({ clone: true })} disabled={Boolean(busy)} busy={busy === "clone"}>
+      {presenter ? (
+        <>
+          <p className="text-xs leading-relaxed text-neutral-400">
+            Her Creative Studio presenter ({presenter.name}) has a saved voice sample. One tap makes it her voice for voice notes in ElevenLabs.
+          </p>
+          <Button onClick={() => void setUpVoice({ fromPresenter: true })} disabled={Boolean(busy)} busy={busy === "presenter"}>
+            <AudioLines className="h-4 w-4" /> Use her Creative Studio voice
+          </Button>
+          <p className="text-[11px] text-neutral-500">Or:</p>
+        </>
+      ) : (
+        <p className="text-xs leading-relaxed text-neutral-400">
+          There&apos;s no Daniela presenter with a saved voice in Creative Studio, so ElevenLabs needs her voice once for voice notes. It can learn it from the sound of her own clips, or use a voice you already have in ElevenLabs.
+        </p>
+      )}
+      <Button variant={presenter ? "secondary" : undefined} onClick={() => void setUpVoice({ clone: true })} disabled={Boolean(busy)} busy={busy === "clone"}>
         <AudioLines className="h-4 w-4" /> Learn her voice from her clips
       </Button>
       <div className="flex gap-2">
@@ -1168,10 +1192,16 @@ function VoiceNoteCard({
             <Mic className="h-4 w-4" /> Make Daniela&apos;s voice note
           </button>
           <p className="text-[11px] text-neutral-500">
-            Claude writes what she says from the analysis as it is now, then ElevenLabs records it in her voice ({voice.name}).{" "}
-            <button type="button" onClick={() => setSetup(true)} className="font-semibold text-neutral-400 underline-offset-2 hover:text-white hover:underline">
-              Change voice
-            </button>
+            Claude writes what she says from the analysis as it is now, then ElevenLabs records it in{" "}
+            {voice.source === "presenter" ? `her Creative Studio voice (${voice.name}).` : `her voice (${voice.name}).`}
+            {voice.source === "setting" && (
+              <>
+                {" "}
+                <button type="button" onClick={() => setSetup(true)} className="font-semibold text-neutral-400 underline-offset-2 hover:text-white hover:underline">
+                  Change voice
+                </button>
+              </>
+            )}
           </p>
         </div>
       ) : (
