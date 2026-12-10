@@ -31,7 +31,9 @@ export function notesEmail(name: string, firm: string | null, url: string): { su
 /**
  * With their Bottleneck Analysis (Dec 10 2026, Marcel: "just be simple and
  * plain: Here is your bottleneck analysis breakdown. Click here to look at
- * it"): one line and the button. Their page opens on Daniela's voice note when
+ * it"), plus what's in it (Marcel: "exactly what you need to fix and what is
+ * working currently, and then we give you the plan of action to implement
+ * it"), and the button. Their page opens on Daniela's voice note when
  * there is one, with the written breakdown a tap away.
  */
 export function analysisEmail(name: string, url: string): { subject: string; html: string } {
@@ -39,6 +41,7 @@ export function analysisEmail(name: string, url: string): { subject: string; htm
     `
     ${p(`Hi ${escapeHtml(firstName(name))},`)}
     ${p("Here is your Bottleneck Analysis breakdown.")}
+    ${p("It&rsquo;s broken down into exactly what you need to fix and what&rsquo;s working right now, and then we give you the plan of action to implement it.")}
     <div style="text-align:center;margin:26px 0;">${emailButton(url, "Click here to look at it")}</div>
     ${p(`Marcel<br/><span style="color:${C.fine};font-size:12px;">Nexli</span>`, "margin-top:18px;")}
   `,

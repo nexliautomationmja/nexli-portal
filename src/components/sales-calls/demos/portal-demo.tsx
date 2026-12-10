@@ -4,10 +4,13 @@
 // Dec 8 2026) for the bottom of a prospect's Bottleneck Analysis (Marcel: "Show
 // the branded portal that's on the booking confirmed page"). The site repo is
 // never edited from the portal, so this is a copy: keep it in step by hand.
-// Two local changes: the screen-size rules are CONTAINER queries (it sits in a
-// document column, not the full page), and Outfit is the portal's next/font
-// variable.
+// Local changes: the screen-size rules are CONTAINER queries (it sits in a
+// document column, not the full page), Outfit is the portal's next/font
+// variable, and on touch screens (Dec 10 2026) a swipe on it always moves the
+// page, with its top bar pinned under the page's chip bar until it ends (the
+// same as the website window, site-frame.tsx).
 import React, { useState } from 'react';
+import { DOC_CHIP_BAR } from '@/lib/sales-calls/doc-style';
 import {
   AlertCircle,
   ArrowLeft,
@@ -1704,10 +1707,19 @@ const CSS = `
   .pd-doc-grid, .pd-choices, .pd-org-grid, .pd-sign, .pd-doc-fee { grid-template-columns: minmax(0, 1fr); }
   .pd-doc { padding: 1.25rem; max-height: none; }
 }
+/* Phones: each stat card is about 120px wide. minmax(0, 1fr) again (a bare 1fr
+   kept the label + icon row at its min-content width and the right-hand cards
+   ran off the frame: "Clients", "Collected", "Completed" lost their icons), and
+   the icon sits above its label so both fit. */
 @container (max-width: 480px) {
-  .pd-stats { grid-template-columns: 1fr 1fr; gap: 0.6rem; }
-  .pd-stat-value { font-size: 1.4rem; }
+  .pd-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .pd-stat { padding: 0.85rem 0.9rem; min-width: 0; }
+  .pd-stat-top { flex-direction: column-reverse; align-items: flex-start; gap: 0.5rem; }
+  .pd-stat-value { font-size: 1.3rem; }
   .pd-btn-primary { padding: 0.5rem 0.75rem; font-size: 0.8125rem; }
+  /* The list toolbars: the search box's 200px minimum pushed "All statuses" off the frame. */
+  .pd-toolbar { flex-wrap: wrap; gap: 0.5rem; }
+  .pd-toolbar .pd-search { min-width: 0; flex: 1 1 100%; }
 }
 /* PHONES (Marcel, 2026-12-01: "optimized for mobile so there are no issues").
    The tab bar wrapped nothing: it scrolled sideways, so "Tax organizer" and
@@ -1738,6 +1750,18 @@ const CSS = `
   .pd-nudge-row { flex-direction: column; align-items: flex-start; gap: 0.5rem; }
   .pd-nudge-arrow { transform: rotate(90deg); animation: none; }
 }
+/* TOUCH SCREENS (Dec 10 2026, Marcel: "same with the portal on mobile"): nothing
+   inside the portal scrolls up and down by itself, so a swipe anywhere on it
+   moves the page; the sideways scrollers stay sideways only. Its top bar pins
+   under the page's chip bar while the page scrolls through it. overflow: clip
+   (not hidden) keeps the corners clipped without stopping the pinning. */
+@media (pointer: coarse) {
+  .pd-frame { overflow: clip; }
+  .pd-topbar { position: sticky; top: ${DOC_CHIP_BAR}px; z-index: 5; }
+  .pd-doc { max-height: none; overflow: visible; }
+  .pd-tabs, .pd-table-wrap { overflow-y: hidden; }
+}
+@media (pointer: coarse) and (min-width: 1280px) { .pd-topbar { top: 3px; } }
 `;
 
 export default function PortalDemo({

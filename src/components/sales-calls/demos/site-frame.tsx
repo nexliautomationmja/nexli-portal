@@ -1,4 +1,5 @@
 import { ExternalLink, Lock, RotateCw } from "lucide-react";
+import { DOC_CHIP_BAR } from "@/lib/sales-calls/doc-style";
 
 /**
  * The demo firm's website in a browser window (Dec 8 2026), like the one on
@@ -18,16 +19,13 @@ import { ExternalLink, Lock, RotateCw } from "lucide-react";
 
 export const DEMO_SITE_URL = "https://www.nexli.net/sites/evergreen?theme=dark";
 
-/** The page's chip bar on screens under 1280px (doc-nav.tsx: py-2 around 30px chips), which the pinned browser bar sits under. */
-const CHIP_BAR = 46;
-
 const CSS = `
 .sf-frame { overflow: hidden; overflow: clip; }
 .sf-view { height: 420px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 @media (min-width: 640px) { .sf-view { height: 520px; } }
 @media (pointer: coarse) {
   .sf-view { height: auto; overflow: visible; }
-  .sf-bar { position: sticky; top: ${CHIP_BAR}px; z-index: 10; }
+  .sf-bar { position: sticky; top: ${DOC_CHIP_BAR}px; z-index: 10; }
 }
 @media (pointer: coarse) and (min-width: 1280px) { .sf-bar { top: 3px; } }
 `;

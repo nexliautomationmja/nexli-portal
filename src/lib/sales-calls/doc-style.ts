@@ -34,6 +34,9 @@ export const DOC_TITLE = { fontFamily: BODY_FONT, fontWeight: 700, letterSpacing
 /** nexli.net's body text tracking (app/globals.css). */
 export const DOC_BODY_TRACKING = "-0.01em";
 
+/** The prospect page's sticky chip bar under 1280px wide (doc-nav.tsx: py-2 around 30px chips). The demos' pinned bars sit under it on touch screens. */
+export const DOC_CHIP_BAR = 46;
+
 /** The inks on the dark page: white first (the default). */
 export const INKS = [
   { c: "#FFFFFF", label: "White" },
