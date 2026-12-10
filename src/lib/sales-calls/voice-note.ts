@@ -12,7 +12,7 @@ import { creativeAssets, creativeClips, creativeProjects } from "@/lib/creative-
 import { getSupabase } from "@/lib/supabase";
 import { STATUS_LABEL } from "@/lib/sales-calls/methodology";
 import { OFFER_PHONE, SYSTEM_PIECES } from "@/lib/sales-calls/offer";
-import { analysisKey, type Analysis, type VoiceCue, type VoiceNote } from "@/lib/sales-calls/types";
+import { analysisKey, VOICE_DEFAULT_SPEED, type Analysis, type VoiceCue, type VoiceNote } from "@/lib/sales-calls/types";
 
 /**
  * Daniela's voice note on a Bottleneck Analysis (Dec 8 2026, Marcel: "for
@@ -131,7 +131,7 @@ export function withSpokenPhone(script: string, offer: boolean): string {
 const SYSTEM = `You write a voice note for Daniela, Nexli's AI avatar. Nexli builds client-acquisition systems for CPA firms (${AUDIENCE.written}). Marcel, Nexli's founder, ran a discovery call with a firm owner and wrote them a Bottleneck Analysis. Daniela records the simple version of it: one voice note that walks the owner through ALL of it, so they get every point without reading the document.{offerIntro} ElevenLabs reads your words out loud exactly as written.
 
 What she covers, in this order:
-1. Who she is, in the first two sentences: "Hi {first name}, it's Daniela, Nexli's AI avatar." Then that Marcel asked her to walk them through the Bottleneck Analysis from their call, and roughly how long it takes.
+1. Who she is, in the first two sentences: "Hi {first name}, it's Daniela, Nexli's AI avatar." Then that Marcel asked her to walk them through the Bottleneck Analysis from their call, and how long it takes, written exactly as "about {minutes}" (the real listening time is filled in there; never write a number of minutes or seconds yourself).
 2. The real numbers: what the analysis leads with (their growth in their own numbers).
 3. The score: how many of the areas they covered are in place, which need work and which are missing, named plainly.
 4. Their number one bottleneck and why it's the one holding them back, then anything else holding them back.
@@ -160,7 +160,7 @@ Rules:
 const PLAIN = {
   offerIntro: "",
   close: `7. Close: the full written version is on the same page if they'd rather read it, and Marcel will gladly go over any of it with them. Give Marcel's personal number (not a business line) and say it twice: "${SPOKEN_PHONE}".`,
-  length: "450 to 650 words in all (three to four and a half minutes).",
+  length: "450 to 650 words in all.",
   offerFacts: "",
   salesRules: "- Never promise results, never sell, never mention prices, fees or what Nexli charges, and never pressure them. It's their analysis, not a pitch.",
 };
@@ -182,7 +182,7 @@ Marcel's talking points (the ideas, never his words verbatim; fit each to this f
 - Their video ads are polarizing, like Nexli's own: they speak straight to the pain six- and seven-figure taxpayers are dealing with, so those are the people who come in.
 - Nexli builds them a funnel, and an education library like the one Nexli has (the one they went through before the call), which educates their prospects leading up to the call.
 - "Everything is below. Take a look at it again."`,
-  length: "700 to 900 words in all (about five to six minutes): about two thirds walking through the analysis, one third on how working with Nexli solves it, the referrals, the numbers and Marcel's number.",
+  length: "700 to 900 words in all: about two thirds walking through the analysis, one third on how working with Nexli solves it, the referrals, the numbers and Marcel's number.",
   offerFacts: " and in \"What's included below\"",
   salesRules: `- Sell like a trusted advisor, not a pitchman: confident, warm, specific to them, never pushy. No hype ("game-changer", "revolutionary", "unlock", "skyrocket"), no scarcity, deadlines or limited spots, no pressure.
 - Never promise or guarantee results, never claim what the system will make them, never quote outcomes, testimonials or other clients' results. Say what each piece does and how it's built to work.
@@ -234,8 +234,51 @@ function analysisText(a: Analysis, name: string, firm: string | null): string {
   return out.join("\n\n");
 }
 
+/**
+ * How fast she talks in her recordings, in words a minute at 1× (Eleven v4
+ * at speed 1.1). The real pace comes from her previous voice notes
+ * (service.ts voicePace); this is the fallback before there are any.
+ */
+export const VOICE_WPM = 170;
+
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+
+/**
+ * How long a script takes to listen to at the player's 1.25× (Dec 10 2026,
+ * Marcel: "don't have her say the time based on 1x speed, have her say it
+ * based on 1.25x"), in words she can say, to the nearest half minute:
+ * "four minutes", "three and a half minutes", "a minute".
+ */
+export function spokenListenTime(script: string, wpm: number = VOICE_WPM): string {
+  const words = script.split(/\s+/).filter(Boolean).length;
+  const minutes = words / Math.max(60, wpm) / VOICE_DEFAULT_SPEED;
+  const half = Math.max(1, Math.round(minutes * 2) / 2);
+  const whole = Math.floor(half);
+  const n = NUMBER_WORDS[whole] ?? String(whole);
+  if (half === 1) return "a minute";
+  if (half === 1.5) return "a minute and a half";
+  return half > whole ? `${n} and a half minutes` : `${n} minutes`;
+}
+
+/** A length Claude wrote itself in her opening: "about five minutes", "roughly four and a half minutes", "six-minute". */
+const WRITTEN_LENGTH = /\b(?:about |around |roughly |just under |just over |under |over )?(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+)(?: and a half)?[ -]minutes?\b/i;
+
+/**
+ * Her opening says the listening time at 1.25×: the {minutes} Claude left is
+ * filled in from the script's length, or a length Claude wrote itself in the
+ * first paragraph is replaced with it.
+ */
+export function withListenTime(script: string, wpm: number = VOICE_WPM): string {
+  const body = script.replace(/\{minutes\}/g, "");
+  const time = spokenListenTime(body, wpm);
+  if (script.includes("{minutes}")) return script.replace(/(?:about |around |roughly )?\{minutes\}/g, `about ${time}`);
+  const [first, ...rest] = script.split("\n\n");
+  if (!WRITTEN_LENGTH.test(first)) return script;
+  return [first.replace(WRITTEN_LENGTH, `about ${time}`), ...rest].join("\n\n");
+}
+
 /** Claude writes what Daniela says, from the analysis as it stands. */
-export async function writeVoiceScript(a: Analysis, name: string, firm: string | null): Promise<string> {
+export async function writeVoiceScript(a: Analysis, name: string, firm: string | null, wpm: number = VOICE_WPM): Promise<string> {
   const offer = a.offer !== false;
   const raw = (await askClaude({
     system: systemPrompt(offer),
@@ -255,7 +298,7 @@ export async function writeVoiceScript(a: Analysis, name: string, firm: string |
   const paras = (Array.isArray(raw.paragraphs) ? raw.paragraphs : []).filter((p): p is string => typeof p === "string" && Boolean(p.trim())).map((p) => p.trim());
   const script = paras.join("\n\n");
   if (!script) throw new VoiceNoteError("Claude didn't write anything for Daniela. Try again.");
-  return cleanScript(withSpokenPhone(script, offer));
+  return cleanScript(withListenTime(withSpokenPhone(script, offer), wpm));
 }
 
 /** A script as Marcel edited it: plain text, sane length, nothing ElevenLabs would read out oddly. */

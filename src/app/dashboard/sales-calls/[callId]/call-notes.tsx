@@ -13,7 +13,7 @@ import { DEFAULT_PEN, PenBar, WritingSpace, type PenSettings, type WritingSpaceH
 import { DocCover, DocFooter, DocQuestions, DocSectionHead } from "@/components/sales-calls/doc";
 import { BODY_FONT, DOC } from "@/lib/sales-calls/doc-style";
 import { CLOSE, OPENING, SECTIONS, type CallSection } from "@/lib/sales-calls/template";
-import { analysisKey, CLONE_VERSION, emptyNotes, minutesLabel, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke, type VoicePlayback } from "@/lib/sales-calls/types";
+import { analysisKey, CLONE_VERSION, emptyNotes, minutesLabel, VOICE_DEFAULT_SPEED, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke, type VoicePlayback } from "@/lib/sales-calls/types";
 import { METHOD, methodArea, STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
 
 /**
@@ -1213,9 +1213,19 @@ function VoiceNoteCard({
               </span>
             </div>
           )}
-          <audio key={note.madeAt} controls preload="metadata" src={note.src} className="w-full" />
+          <audio
+            key={note.madeAt}
+            controls
+            preload="metadata"
+            src={note.src}
+            className="w-full"
+            // At 1.25×, the speed their page plays it at (Dec 10 2026).
+            ref={(el) => {
+              if (el) el.defaultPlaybackRate = el.playbackRate = VOICE_DEFAULT_SPEED;
+            }}
+          />
           <p className="text-[11px] text-neutral-500">
-            {minutesLabel(note.seconds)} · made {new Date(note.madeAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ·{" "}
+            {minutesLabel(note.seconds)} at {VOICE_DEFAULT_SPEED}× · made {new Date(note.madeAt).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ·{" "}
             <button type="button" onClick={() => setSetup(true)} className="font-semibold text-neutral-400 underline-offset-2 hover:text-white hover:underline">
               Change voice
             </button>

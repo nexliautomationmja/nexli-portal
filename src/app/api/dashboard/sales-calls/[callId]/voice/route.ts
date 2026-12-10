@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { claudeError } from "@/lib/creative-studio/script";
 import { removePaths } from "@/lib/creative-studio/storage";
-import { callView, danielaVoice, loadCall, requireSalesAdmin, salesCalls, setDanielaVoice } from "@/lib/sales-calls/service";
+import { callView, danielaVoice, loadCall, requireSalesAdmin, salesCalls, setDanielaVoice, voicePace } from "@/lib/sales-calls/service";
 import { CLONE_VERSION, cloneDanielaVoice, deleteVoice, recordVoiceNote, VoiceNoteError, voiceNoteUrl, writeVoiceScript } from "@/lib/sales-calls/voice-note";
 
 export const maxDuration = 800;
@@ -50,7 +50,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       await setDanielaVoice(access.ownerId, voice);
     }
     let script: string;
-    if (body?.action === "make") script = await writeVoiceScript(row.analysis, row.name, row.firm);
+    // Her real talking pace, so the listening time she says (at the player's 1.25×) is right.
+    if (body?.action === "make") script = await writeVoiceScript(row.analysis, row.name, row.firm, (await voicePace(access.ownerId).catch(() => null)) ?? undefined);
     else if (body?.action === "record" && typeof body.script === "string") script = body.script;
     else return NextResponse.json({ error: "Nothing to do" }, { status: 400 });
     const note = await recordVoiceNote(row.id, script, voice.id, row.analysis);

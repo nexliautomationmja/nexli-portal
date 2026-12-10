@@ -295,6 +295,29 @@ export interface DanielaVoice {
   version: number;
 }
 
+/**
+ * How fast Daniela talks in her recordings, in words a minute at 1× (Dec 10
+ * 2026): the middle of her last voice notes spoken by Eleven v4 (the model
+ * and speed that speak her now), so the listening time she says in a new one
+ * matches how long it really runs. Null until there's one to measure.
+ */
+export async function voicePace(ownerId: string): Promise<number | null> {
+  const rows = await db
+    .select({ note: salesCalls.voiceNote })
+    .from(salesCalls)
+    .where(and(eq(salesCalls.ownerId, ownerId), sql`${salesCalls.voiceNote} IS NOT NULL`))
+    .orderBy(desc(salesCalls.updatedAt))
+    .limit(20);
+  const paces = rows
+    .map((r) => r.note)
+    .filter((n): n is NonNullable<typeof n> => Boolean(n && n.model === "eleven_v4" && n.seconds >= 30 && n.script))
+    .map((n) => (n.script.split(/\s+/).filter(Boolean).length / n.seconds) * 60)
+    .filter((w) => w >= 100 && w <= 260)
+    .sort((x, y) => x - y);
+  if (!paces.length) return null;
+  return paces[Math.floor(paces.length / 2)];
+}
+
 /** Daniela's ElevenLabs voice for voice notes (learned from her previous videos; null until the first voice note). */
 export async function danielaVoice(ownerId: string): Promise<DanielaVoice | null> {
   const [row] = await db.select().from(salesCallSettings).where(eq(salesCallSettings.ownerId, ownerId)).limit(1);

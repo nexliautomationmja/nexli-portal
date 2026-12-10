@@ -153,9 +153,18 @@ export function analysisKey(a: Analysis | null): string {
   return `${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
 }
 
-/** "4 min" / "45 sec". */
-export function minutesLabel(seconds: number): string {
-  return seconds < 90 ? `${Math.max(1, Math.round(seconds))} sec` : `${Math.round(seconds / 60)} min`;
+/**
+ * The voice note's playback speeds (Dec 10 2026, Marcel: "1.25x is the
+ * default, make 1.5 be the next speed and 2x is the highest"). The player
+ * starts at the first, and every length shown or said is at that speed.
+ */
+export const VOICE_SPEEDS = [1.25, 1.5, 2] as const;
+export const VOICE_DEFAULT_SPEED = VOICE_SPEEDS[0];
+
+/** "4 min" / "45 sec": how long the recording takes to listen to at `speed` (1.25× unless said). */
+export function minutesLabel(seconds: number, speed: number = VOICE_DEFAULT_SPEED): string {
+  const s = seconds / speed;
+  return s < 90 ? `${Math.max(1, Math.round(s))} sec` : `${Math.round(s / 60)} min`;
 }
 
 export interface SentRecord {

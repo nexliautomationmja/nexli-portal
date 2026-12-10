@@ -3,17 +3,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AudioLines, Pause, Play, RotateCcw, RotateCw } from "lucide-react";
 import { pauseOthers } from "@/components/sales-calls/demos/one-at-a-time";
+import { VOICE_DEFAULT_SPEED, VOICE_SPEEDS } from "@/lib/sales-calls/types";
 
 /**
  * Daniela's voice note on the prospect's analysis (Dec 8 2026): her portrait,
  * a voice-note waveform to play and scrub, 15-second skips and speed. (The
  * read-along under it came off the same day, Marcel: "get rid of the read
  * along part"; the timed lines are still saved with each voice note.)
+ *
+ * It plays at 1.25× from the start, then 1.5× and 2× (Dec 10 2026), and
+ * every time it shows is listening time at the speed picked: a 5-minute
+ * recording reads 4:00 at 1.25×. The 15-second skips are 15 seconds of
+ * listening too.
  */
 
 /** Her profile photo (Dec 8 2026, Marcel's picture of her at the desk), cropped square to her face and shown as a circle. */
 export const DANIELA_PORTRAIT = "/sales-calls/daniela.webp";
-const SPEEDS = [1, 1.25, 1.5, 2];
 const BARS = 64;
 
 const clock = (s: number) => {
@@ -36,7 +41,7 @@ export function VoicePlayer({ src, seconds, firstName }: { src: string; seconds:
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(seconds);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState<number>(VOICE_DEFAULT_SPEED);
   const [failed, setFailed] = useState(false);
   const shape = useMemo(() => bars(BARS), []);
   const progress = dur > 0 ? Math.min(1, t / dur) : 0;
@@ -70,10 +75,19 @@ export function VoicePlayer({ src, seconds, firstName }: { src: string; seconds:
     seek(((clientX - r.left) / r.width) * dur);
   };
   const nextSpeed = () => {
-    const s = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    const s = VOICE_SPEEDS[(VOICE_SPEEDS.indexOf(speed as (typeof VOICE_SPEEDS)[number]) + 1) % VOICE_SPEEDS.length];
     setSpeed(s);
-    if (audio.current) audio.current.playbackRate = s;
+    applySpeed(s);
   };
+  /** Sets the speed, and keeps it when the browser reloads the audio (which resets playbackRate to the default rate). */
+  const applySpeed = (s: number) => {
+    const a = audio.current;
+    if (!a) return;
+    a.defaultPlaybackRate = s;
+    a.playbackRate = s;
+  };
+  /** Listening time at the speed picked. */
+  const at = (audioSeconds: number) => clock(audioSeconds / speed);
 
   return (
     <div>
@@ -82,8 +96,12 @@ export function VoicePlayer({ src, seconds, firstName }: { src: string; seconds:
         src={src}
         preload="metadata"
         data-solo=""
-        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0 && setDur(e.currentTarget.duration)}
+        onLoadedMetadata={(e) => {
+          applySpeed(speed);
+          if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) setDur(e.currentTarget.duration);
+        }}
         onPlay={(e) => {
+          if (e.currentTarget.playbackRate !== speed) applySpeed(speed);
           pauseOthers(e);
           setPlaying(true);
         }}
@@ -105,7 +123,7 @@ export function VoicePlayer({ src, seconds, firstName }: { src: string; seconds:
           <p className="text-lg font-bold leading-tight text-white sm:text-xl">Daniela</p>
           <p className="mt-0.5 text-[13px] text-neutral-400">Nexli&apos;s AI avatar</p>
           <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-cyan-300">
-            <AudioLines className="h-3.5 w-3.5" /> Voice note · {clock(dur)}
+            <AudioLines className="h-3.5 w-3.5" /> Voice note · {at(dur)}
           </p>
         </div>
       </div>
@@ -127,7 +145,7 @@ export function VoicePlayer({ src, seconds, firstName }: { src: string; seconds:
             aria-valuemin={0}
             aria-valuemax={Math.round(dur)}
             aria-valuenow={Math.round(t)}
-            aria-valuetext={`${clock(t)} of ${clock(dur)}`}
+            aria-valuetext={`${at(t)} of ${at(dur)}`}
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture(e.pointerId);
               seekAt(e.clientX, e.currentTarget);
@@ -136,8 +154,8 @@ export function VoicePlayer({ src, seconds, firstName }: { src: string; seconds:
               if (e.currentTarget.hasPointerCapture(e.pointerId)) seekAt(e.clientX, e.currentTarget);
             }}
             onKeyDown={(e) => {
-              if (e.key === "ArrowRight") seek(t + 5);
-              else if (e.key === "ArrowLeft") seek(t - 5);
+              if (e.key === "ArrowRight") seek(t + 5 * speed);
+              else if (e.key === "ArrowLeft") seek(t - 5 * speed);
               else if (e.key === " " || e.key === "Enter") {
                 e.preventDefault();
                 toggle();
@@ -158,13 +176,13 @@ export function VoicePlayer({ src, seconds, firstName }: { src: string; seconds:
         </div>
         <div className="mt-2 flex items-center justify-between gap-2 pl-[4.25rem] sm:pl-[4.5rem]">
           <span className="text-xs font-semibold tabular-nums text-neutral-400">
-            {clock(t)} / {clock(dur)}
+            {at(t)} / {at(dur)}
           </span>
           <span className="flex items-center gap-1">
-            <button type="button" onClick={() => seek(t - 15)} aria-label="Back 15 seconds" className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-300 transition hover:bg-white/10 hover:text-white">
+            <button type="button" onClick={() => seek(t - 15 * speed)} aria-label="Back 15 seconds" className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-300 transition hover:bg-white/10 hover:text-white">
               <RotateCcw className="h-4 w-4" />
             </button>
-            <button type="button" onClick={() => seek(t + 15)} aria-label="Forward 15 seconds" className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-300 transition hover:bg-white/10 hover:text-white">
+            <button type="button" onClick={() => seek(t + 15 * speed)} aria-label="Forward 15 seconds" className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-300 transition hover:bg-white/10 hover:text-white">
               <RotateCw className="h-4 w-4" />
             </button>
             <button type="button" onClick={nextSpeed} aria-label={`Speed ${speed}×`} className="min-h-9 min-w-12 rounded-full border border-white/15 px-2.5 text-xs font-bold tabular-nums text-white transition hover:bg-white/10">
