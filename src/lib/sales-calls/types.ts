@@ -141,7 +141,8 @@ export interface VoicePlayback {
  */
 export function analysisKey(a: Analysis | null): string {
   if (!a) return "";
-  const text = JSON.stringify([a.headline, a.intro, a.lead ?? null, a.areas ?? null, a.bottlenecks, a.goal, a.plan, a.closing]);
+  // The offer is in the key only when it's off (Dec 10 2026: her voice note sells only with the offer under it), so keys made with it on didn't change.
+  const text = JSON.stringify([a.headline, a.intro, a.lead ?? null, a.areas ?? null, a.bottlenecks, a.goal, a.plan, a.closing, ...(a.offer === false ? ["no-offer"] : [])]);
   let h1 = 0x811c9dc5;
   let h2 = 5381;
   for (let i = 0; i < text.length; i++) {

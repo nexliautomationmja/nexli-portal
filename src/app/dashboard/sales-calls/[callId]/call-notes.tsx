@@ -1161,7 +1161,7 @@ function VoiceNoteCard({
         <div className="min-w-0">
           <p className="text-sm font-bold text-white">Daniela&apos;s voice note</p>
           <p className="mt-0.5 text-xs leading-relaxed text-neutral-400">
-            The simple version: Daniela walks them through every point of the analysis in one voice note, with a read-along. Their page opens on it, with the written analysis a tap away.
+            The simple version: Daniela walks them through every point of the analysis, then how everything below it solves those problems, and says your personal number out loud. Their page opens on it, with the written analysis a tap away.
           </p>
         </div>
       </div>

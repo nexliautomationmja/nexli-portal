@@ -11,6 +11,7 @@ import { CREATIVE_BUCKET, ensureCreativeBucket, signPaths } from "@/lib/creative
 import { creativeAssets, creativeClips, creativeProjects } from "@/lib/creative-studio/tables";
 import { getSupabase } from "@/lib/supabase";
 import { STATUS_LABEL } from "@/lib/sales-calls/methodology";
+import { OFFER_PHONE, SYSTEM_PIECES } from "@/lib/sales-calls/offer";
 import { analysisKey, type Analysis, type VoiceCue, type VoiceNote } from "@/lib/sales-calls/types";
 
 /**
@@ -41,8 +42,8 @@ const TTS_MODELS = [
   { id: "eleven_v4", settings: { stability: 0.4, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1.1 } },
   { id: "eleven_multilingual_v2", settings: { stability: 0.4, similarity_boost: 0.8, style: 0.2, use_speaker_boost: true, speed: 1.1 } },
 ] as const;
-/** eleven_multilingual_v2 takes up to 10,000 characters a request. */
-export const VOICE_SCRIPT_MAX = 6000;
+/** eleven_multilingual_v2 (the fallback) takes up to 10,000 characters a request; the voice note with the offer runs about 5,500. */
+export const VOICE_SCRIPT_MAX = 8000;
 
 export class VoiceNoteError extends Error {}
 
@@ -90,7 +91,44 @@ function explain(statusCode: number, body: unknown, what: string): VoiceNoteErro
 
 // ── What she says ─────────────────────────────────────────────────────
 
-const SYSTEM = `You write a voice note for Daniela, Nexli's AI avatar. Nexli builds client-acquisition systems for CPA firms (${AUDIENCE.written}). Marcel, Nexli's founder, ran a discovery call with a firm owner and wrote them a Bottleneck Analysis. Daniela records the simple version of it: one voice note that walks the owner through ALL of it, so they get every point without reading the document. ElevenLabs reads your words out loud exactly as written.
+const DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+/** Marcel's number the way Daniela says it: "three two one, four five six, six two eight seven". */
+export const SPOKEN_PHONE = (() => {
+  const d = OFFER_PHONE.tel.replace(/\D/g, "").slice(-10).split("").map((x) => DIGIT_WORDS[Number(x)]);
+  return `${d.slice(0, 3).join(" ")}, ${d.slice(3, 6).join(" ")}, ${d.slice(6).join(" ")}`;
+})();
+const wordsOnly = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, " ").trim();
+/** The number written in digits ("321-456-6287", "(321) 456 6287"), which she'd read as amounts. */
+const PHONE_DIGITS = (() => {
+  const d = OFFER_PHONE.tel.replace(/\D/g, "").slice(-10);
+  return new RegExp(`(?:\\+?1[\\s.-]*)?\\(?${d.slice(0, 3)}\\)?[\\s.-]*${d.slice(3, 6)}[\\s.-]*${d.slice(6)}`, "g");
+})();
+
+/**
+ * Marcel's number is in what she says, spoken digit by digit: digits become
+ * words, and a script without it gets one closing line that says it (Dec 10
+ * 2026, Marcel: "Have her literally say the phone number").
+ */
+export function withSpokenPhone(script: string, offer: boolean): string {
+  const s = script.replace(PHONE_DIGITS, SPOKEN_PHONE);
+  if (wordsOnly(s).includes(wordsOnly(SPOKEN_PHONE))) return s;
+  const close = offer
+    ? `And here's Marcel's personal number, not some business line: ${SPOKEN_PHONE}. Again, that's ${SPOKEN_PHONE}. Give him a call, and he'll go over the engagement with you so you can get where you want to be.`
+    : `And here's Marcel's personal number, not some business line: ${SPOKEN_PHONE}. Again, that's ${SPOKEN_PHONE}. Give him a call, and he'll go over any of it with you.`;
+  return `${s.trimEnd()}\n\n${close}`;
+}
+
+/**
+ * The voice note walks them through their analysis (Dec 8 2026), and since
+ * Dec 10 2026 it then takes them to the offer under it like a salesperson
+ * who isn't salesy (Marcel: "go through the bottlenecks and just say, all of
+ * these issues that you have, we actually help solve them with everything
+ * below … Don't have her say exactly all of this stuff but implement all of
+ * these talking points … tie it all together with our process for the
+ * bottleneck analysis"), and gives them Marcel's personal number out loud.
+ * Without the offer (Marcel unticked it), the old close: no selling.
+ */
+const SYSTEM = `You write a voice note for Daniela, Nexli's AI avatar. Nexli builds client-acquisition systems for CPA firms (${AUDIENCE.written}). Marcel, Nexli's founder, ran a discovery call with a firm owner and wrote them a Bottleneck Analysis. Daniela records the simple version of it: one voice note that walks the owner through ALL of it, so they get every point without reading the document.{offerIntro} ElevenLabs reads your words out loud exactly as written.
 
 What she covers, in this order:
 1. Who she is, in the first two sentences: "Hi {first name}, it's Daniela, Nexli's AI avatar." Then that Marcel asked her to walk them through the Bottleneck Analysis from their call, and roughly how long it takes.
@@ -99,7 +137,7 @@ What she covers, in this order:
 4. Their number one bottleneck and why it's the one holding them back, then anything else holding them back.
 5. Each area that was discussed, one short paragraph each: what was heard, what it's costing them, what good looks like for them. Skip areas that weren't discussed.
 6. The plan of action, step by step ("first", "then", "after that").
-7. Close: the full written version is on the same page if they'd rather read it, and Marcel will gladly go over any of it with them.${"{offer}"}
+{close}
 
 How she sounds (the way people actually talk in a voice note, never like she's reading a report):
 - A sharp, warm advisor leaving a voice note for someone she respects. Conversational, direct, specific to them. "You" and "your firm".
@@ -109,16 +147,63 @@ How she sounds (the way people actually talk in a voice note, never like she's r
 - Never stiff or written-sounding: no "Firstly", "Additionally", "In conclusion", "It is important to note", no reading out headings or labels, no lists read aloud. Never ALL CAPS (it gets shouted), except CPA.
 - Written for the ear: every number, amount and percentage in words ("one point four million dollars", "twenty clients", "ten percent"), no symbols ($, %, &, /, #), no abbreviations other than CPA (write "CPA"). No lists, headings, markdown, emojis, stage directions or audio tags.
 - One paragraph per topic.
-- 450 to 650 words in all (three to four and a half minutes).
+- Marcel's phone number is always said digit by digit in words, exactly: "${SPOKEN_PHONE}". Never write it in digits.
+- {length}
 
 Rules:
-- Only what's in the analysis. Never invent numbers, results, clients or facts, and never round a figure into a new one.
-- Never promise results, never sell, never mention prices, fees or what Nexli charges, and never pressure them. It's their analysis, not a pitch.
+- Only what's in the analysis{offerFacts}. Never invent numbers, results, clients or facts, and never round a figure into a new one.
+{salesRules}
 - Never name real people other than the owner and Marcel, and never name other firms or TV shows.
 - First impression observations are about their website and how the firm comes across online; keep them fair and professional.`;
 
-const OFFER_LINE = `
-8. After the close, one sentence: right under her voice note they'll see what working with Nexli includes, and a link to book a follow-up call with Marcel to go over it. Never describe or price it.`;
+/** Without the offer: their analysis, nothing sold. */
+const PLAIN = {
+  offerIntro: "",
+  close: `7. Close: the full written version is on the same page if they'd rather read it, and Marcel will gladly go over any of it with them. Give Marcel's personal number (not a business line) and say it twice: "${SPOKEN_PHONE}".`,
+  length: "450 to 650 words in all (three to four and a half minutes).",
+  offerFacts: "",
+  salesRules: "- Never promise results, never sell, never mention prices, fees or what Nexli charges, and never pressure them. It's their analysis, not a pitch.",
+};
+
+/** With the offer under her voice note: the breakdown, then how working with Nexli solves it. */
+const WITH_OFFER = {
+  offerIntro:
+    " Then, like a good salesperson who never sounds salesy, she ties every problem she just walked through to how working with Nexli solves it (everything that's included is laid out on the page right below her voice note), and hands them to Marcel.",
+  close: `7. The bridge, in one or two sentences: every one of these issues is something Nexli actually solves, and all of it is laid out right below this voice note.
+8. What solves it, tied to THEIR bottlenecks by name (use "What's included below" in the brief: say which of their problems each piece fixes, in their terms; skip a piece that doesn't fit them). Work in all of Marcel's talking points below, in Daniela's own words.
+9. Referrals: if they're ready to actually scale, stop relying only on referrals. They keep their referrals while running ads, and the clients who come in from ads bring referrals of their own, so the two compound. Treat growth like a machine, not something that comes and goes: they need a system, and this is that system.
+10. The numbers: they've seen the numbers below, the monthly investment and the ad spend (never read prices or amounts out), and in Nexli's library they've seen what that monthly investment can turn into, from the best case down to the below-average scenario. Most importantly, Nexli helps dial in their sales process with them so they don't end up in that below-average scenario.
+11. Close, warm and direct: Daniela gives them Marcel's personal number, not some business number, and says it twice, digit by digit: "${SPOKEN_PHONE}". They should give him a call so Marcel can go over the engagement with them, together, so they can truly get where they want to be (their goal from the analysis, in a few words). One short last line: the full written analysis is on the same page, and there's a button below to book the follow-up call if they'd rather pick a time.
+
+Marcel's talking points (the ideas, never his words verbatim; fit each to this firm):
+- "All of these issues that you have, we actually help solve them with everything below."
+- The AI avatar, like Daniela herself: it's the face of their ads and their training, so the firm can scale without the owner being in everything, on camera and in every conversation. Unless they want to learn to build AI themselves, which takes a lot of time: learning AI infrastructure is a whole job of its own.
+- Nexli makes them look like the reputable business and the experts they truly are: the website is included, their own branded client portal is included, and they get their own AI avatar that matches their brand.
+- Their video ads are polarizing, like Nexli's own: they speak straight to the pain six- and seven-figure taxpayers are dealing with, so those are the people who come in.
+- Nexli builds them a funnel, and an education library like the one Nexli has (the one they went through before the call), which educates their prospects leading up to the call.
+- "Everything is below. Take a look at it again."`,
+  length: "700 to 900 words in all (about five to six minutes): about two thirds walking through the analysis, one third on how working with Nexli solves it, the referrals, the numbers and Marcel's number.",
+  offerFacts: " and in \"What's included below\"",
+  salesRules: `- Sell like a trusted advisor, not a pitchman: confident, warm, specific to them, never pushy. No hype ("game-changer", "revolutionary", "unlock", "skyrocket"), no scarcity, deadlines or limited spots, no pressure.
+- Never promise or guarantee results, never claim what the system will make them, never quote outcomes, testimonials or other clients' results. Say what each piece does and how it's built to work.
+- Never read out prices, fees or dollar amounts of the offer: point them to the numbers below.
+- Only the pieces listed in "What's included below"; never invent features, services or terms.`,
+};
+
+/** What's included under the voice note (offer.ts), each with the areas it fixes that need work for THIS firm. */
+export function includedText(a: Analysis): string {
+  const weak = new Map((a.areas ?? []).filter((x) => x.status === "needs-work" || x.status === "missing").map((x) => [x.id, x]));
+  const lines = SYSTEM_PIECES.map((p) => {
+    const fixes = p.fixes.map((id) => weak.get(id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
+    return `- ${p.title}. ${p.body}${fixes.length ? ` Fixes their: ${fixes.map((x) => `${x.name} (${STATUS_LABEL[x.status]})`).join(", ")}.` : ""}`;
+  });
+  return `What's included below (the Digital Rainmaker System, laid out on the page under the voice note, with the monthly investment, the separate ad budget and the button to book a follow-up call with Marcel):\n${lines.join("\n")}`;
+}
+
+export function systemPrompt(offer: boolean): string {
+  const parts: Record<string, string> = offer ? WITH_OFFER : PLAIN;
+  return SYSTEM.replace(/\{(offerIntro|close|length|offerFacts|salesRules)\}/g, (_, k: string) => parts[k]);
+}
 
 /** The analysis as Claude reads it (what the prospect sees, nothing of Marcel's private notes beyond it). */
 function analysisText(a: Analysis, name: string, firm: string | null): string {
@@ -151,9 +236,10 @@ function analysisText(a: Analysis, name: string, firm: string | null): string {
 
 /** Claude writes what Daniela says, from the analysis as it stands. */
 export async function writeVoiceScript(a: Analysis, name: string, firm: string | null): Promise<string> {
+  const offer = a.offer !== false;
   const raw = (await askClaude({
-    system: SYSTEM.replace("{offer}", a.offer !== false ? OFFER_LINE : ""),
-    content: [{ type: "text", text: `${analysisText(a, name, firm)}\n\nWrite Daniela's voice note.` }],
+    system: systemPrompt(offer),
+    content: [{ type: "text", text: `${analysisText(a, name, firm)}${offer ? `\n\n${includedText(a)}` : ""}\n\nWrite Daniela's voice note.` }],
     schema: {
       type: "object",
       additionalProperties: false,
@@ -169,7 +255,7 @@ export async function writeVoiceScript(a: Analysis, name: string, firm: string |
   const paras = (Array.isArray(raw.paragraphs) ? raw.paragraphs : []).filter((p): p is string => typeof p === "string" && Boolean(p.trim())).map((p) => p.trim());
   const script = paras.join("\n\n");
   if (!script) throw new VoiceNoteError("Claude didn't write anything for Daniela. Try again.");
-  return cleanScript(script);
+  return cleanScript(withSpokenPhone(script, offer));
 }
 
 /** A script as Marcel edited it: plain text, sane length, nothing ElevenLabs would read out oddly. */
