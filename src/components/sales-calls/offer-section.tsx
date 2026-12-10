@@ -24,6 +24,7 @@ import { ShimmerBox, STATUS_TONE, TONE, type Tone } from "@/components/sales-cal
 import { AdReel } from "@/components/sales-calls/demos/ad-reel";
 import { AvatarReel } from "@/components/sales-calls/demos/avatar-reel";
 import PortalDemo from "@/components/sales-calls/demos/portal-demo";
+import { ScenarioPost } from "@/components/sales-calls/demos/scenario-post";
 import { SiteFrame } from "@/components/sales-calls/demos/site-frame";
 import { FOLLOW_UP_CALL_URL, OFFER, OFFER_PHONE, SYSTEM_PIECES, type PieceDemo } from "@/lib/sales-calls/offer";
 import type { AnalysisArea } from "@/lib/sales-calls/types";
@@ -33,7 +34,9 @@ import type { AnalysisArea } from "@/lib/sales-calls/types";
  * with Nexli includes (each piece marked with the bottlenecks it fixes for
  * THIS firm), what it costs (laid out like nexli.net/booking-confirmed-b's
  * pricing: the three numbered cards, the 10% worked out, where the money
- * goes, the terms), then the follow-up call and Marcel's number.
+ * goes, the terms), the Nexli library's ad-spend scenarios post under the
+ * terms (Dec 10 2026, demos/scenario-post.tsx), then the follow-up call and
+ * Marcel's number.
  */
 
 const SURFACE = "linear-gradient(160deg, #101c33 0%, #0a1020 100%)";
@@ -302,6 +305,17 @@ export function OfferSection({ areas }: { areas: AnalysisArea[] }) {
               </li>
             ))}
           </ul>
+        </div>
+
+        {/* What the ad spend could turn into: the Nexli library's post (Dec 10 2026). */}
+        <div className="mt-7">
+          <div className="mb-4 text-center">
+            <Kicker>From the Nexli library</Kicker>
+            <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed" style={{ color: MUTED }}>
+              What your ad spend could turn into: best case, average and below average. Pick a budget and swipe.
+            </p>
+          </div>
+          <ScenarioPost />
         </div>
       </section>
 
