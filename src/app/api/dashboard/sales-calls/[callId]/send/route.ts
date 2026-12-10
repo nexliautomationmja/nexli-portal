@@ -31,7 +31,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       to = (typeof body.to === "string" ? body.to : row.email ?? "").trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return NextResponse.json({ error: "Add their email address first." }, { status: 400 });
       if (!row.shareToken) await db.update(salesCalls).set({ shareToken: token }).where(eq(salesCalls.id, row.id));
-      await sendAnalysisEmail(to, row.analysis ?? null, row.name, row.firm, url, row.analysis ? (row.voiceNote?.seconds ?? null) : null);
+      await sendAnalysisEmail(to, row.analysis ?? null, row.name, row.firm, url);
     } else if (body?.via === "sms") {
       if (!row.ghlContactId) return NextResponse.json({ error: "Texts go through GHL: this prospect needs a GHL contact (pick them from the Pipeline)." }, { status: 400 });
       const message = (typeof body.message === "string" && body.message.trim() ? body.message.trim() : analysisText(row.name, url, Boolean(row.analysis), row.voiceNote?.seconds ?? null)).slice(0, 1200);

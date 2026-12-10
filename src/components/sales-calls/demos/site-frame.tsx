@@ -7,15 +7,37 @@ import { ExternalLink, Lock, RotateCw } from "lucide-react";
  * nexli.net/sites/evergreen (public/sales-calls/evergreen-site.webp, 1280 ×
  * 5618) and the button opens the live site. Re-capture it when that site
  * changes.
+ *
+ * On a touch screen (Dec 10 2026, Marcel: "scrolling down causes scrolling on
+ * the demo website rather than the actual page … I don't want them to miss
+ * anything") the window doesn't scroll by itself: the whole site shows in the
+ * same frame and the page scrolls through it, the browser bar pinned under the
+ * page's chip bar until the site ends. A swipe always moves the page. With a
+ * mouse it's the scrolling window as before.
  */
 
 export const DEMO_SITE_URL = "https://www.nexli.net/sites/evergreen?theme=dark";
 
+/** The page's chip bar on screens under 1280px (doc-nav.tsx: py-2 around 30px chips), which the pinned browser bar sits under. */
+const CHIP_BAR = 46;
+
+const CSS = `
+.sf-frame { overflow: hidden; overflow: clip; }
+.sf-view { height: 420px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+@media (min-width: 640px) { .sf-view { height: 520px; } }
+@media (pointer: coarse) {
+  .sf-view { height: auto; overflow: visible; }
+  .sf-bar { position: sticky; top: ${CHIP_BAR}px; z-index: 10; }
+}
+@media (pointer: coarse) and (min-width: 1280px) { .sf-bar { top: 3px; } }
+`;
+
 export function SiteFrame() {
   return (
     <div>
-      <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0f172a] shadow-[0_40px_100px_-40px_rgba(0,0,0,0.8)]">
-        <div className="flex h-11 items-center gap-3 border-b border-white/[0.08] bg-[#111827] px-4">
+      <style>{CSS}</style>
+      <div className="sf-frame rounded-2xl border border-white/10 bg-[#0f172a] shadow-[0_40px_100px_-40px_rgba(0,0,0,0.8)]">
+        <div className="sf-bar flex h-11 items-center gap-3 border-b border-white/[0.08] bg-[#111827] px-4">
           <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
             <span className="h-3 w-3 rounded-full bg-[#ff5f57]" />
             <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
@@ -29,7 +51,7 @@ export function SiteFrame() {
           </div>
           <RotateCw className="h-[13px] w-[13px] shrink-0 text-white/35" aria-hidden="true" />
         </div>
-        <div className="h-[420px] overflow-y-auto overscroll-contain sm:h-[520px]" style={{ scrollbarWidth: "thin" }} tabIndex={0} aria-label="Example firm website (scroll it)">
+        <div className="sf-view" tabIndex={0} aria-label="Example firm website">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/sales-calls/evergreen-site.webp" alt="An example firm website Nexli built: Evergreen Tax & Advisory" width={1280} height={5618} loading="lazy" className="block h-auto w-full" />
         </div>

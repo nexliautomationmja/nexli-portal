@@ -628,7 +628,7 @@ function AnalysisStep({
             </div>
             <div className="mt-4 space-y-4">
               <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-neutral-400">Headline (the email&apos;s subject)</span>
+                <span className="text-xs font-semibold text-neutral-400">Headline</span>
                 <input value={draft.headline} onChange={(e) => set({ headline: e.target.value })} className={FIELD} />
               </label>
               <label className="block space-y-1.5">
