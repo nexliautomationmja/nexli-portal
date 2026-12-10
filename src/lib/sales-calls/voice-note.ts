@@ -172,7 +172,7 @@ const WITH_OFFER = {
   close: `7. The bridge, in one or two sentences: every one of these issues is something Nexli actually solves, and all of it is laid out right below this voice note.
 8. What solves it, tied to THEIR bottlenecks by name (use "What's included below" in the brief: say which of their problems each piece fixes, in their terms; skip a piece that doesn't fit them). Work in all of Marcel's talking points below, in Daniela's own words.
 9. Referrals: if they're ready to actually scale, stop relying only on referrals. They keep their referrals while running ads, and the clients who come in from ads bring referrals of their own, so the two compound. Treat growth like a machine, not something that comes and goes: they need a system, and this is that system.
-10. The numbers: they've seen the numbers below, the monthly investment and the ad spend (never read prices or amounts out), and they've seen what that monthly investment can turn into, from the best case down to the below-average scenario (the Nexli library's post with the three scenarios is right under the pricing, too). Most importantly, Nexli helps dial in their sales process with them so they don't end up in that below-average scenario.
+10. The numbers: the monthly investment and the ad spend are laid out below (never read prices or amounts out). Then she points them to the post right under the pricing, the one from Nexli's library: pick the monthly ad budget they'd run and swipe through what it could turn into, the best case, the average and the below-average scenario, plus the slide on the first ninety days of testing. Never read its figures out either; send them to look. Most importantly, Nexli helps dial in their sales process with them so they don't end up in that below-average scenario.
 11. Close, warm and direct: Daniela gives them Marcel's personal number, not some business number, and says it twice, digit by digit: "${SPOKEN_PHONE}". They should give him a call so Marcel can go over the engagement with them, together, so they can truly get where they want to be (their goal from the analysis, in a few words). One short last line: the full written analysis is on the same page, and there's a button below to book the follow-up call if they'd rather pick a time.
 
 Marcel's talking points (the ideas, never his words verbatim; fit each to this firm):
@@ -197,7 +197,7 @@ export function includedText(a: Analysis): string {
     const fixes = p.fixes.map((id) => weak.get(id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
     return `- ${p.title}. ${p.body}${fixes.length ? ` Fixes their: ${fixes.map((x) => `${x.name} (${STATUS_LABEL[x.status]})`).join(", ")}.` : ""}`;
   });
-  return `What's included below (the Digital Rainmaker System, laid out on the page under the voice note, with the monthly investment, the separate ad budget and the button to book a follow-up call with Marcel):\n${lines.join("\n")}`;
+  return `What's included below (the Digital Rainmaker System, laid out on the page under the voice note, with the monthly investment, the separate ad budget, then the Nexli library's ad-spend scenarios post right under the pricing (pick a monthly ad budget, swipe through best case, average, below average and the first ninety days of testing), then the button to book a follow-up call with Marcel):\n${lines.join("\n")}`;
 }
 
 export function systemPrompt(offer: boolean): string {
