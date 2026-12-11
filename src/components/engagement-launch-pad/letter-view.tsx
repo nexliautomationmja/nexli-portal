@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { LpCard } from "@/components/launch-pad";
-import type { BillingPlan } from "@/lib/drs-pricing";
+import { launchDaysOfLetter, type BillingPlan } from "@/lib/drs-pricing";
 import { drsLetterTerms } from "@/lib/engagement-defaults";
 import { acceleratorOfLetter, isPerformanceLetter, performanceLetterTerms } from "@/lib/drs-performance-letter";
 import type { EnterpriseTier } from "@/lib/enterprise-pricing";
@@ -43,6 +43,8 @@ export function EngagementLetterView({
   const agency = useMemo(() => (kind === "drs" && isPerformanceLetter(content) ? performanceLetterTerms(content) : null), [kind, content]);
   // Its Book of Business Accelerator add-on (Section 15), when the letter has one.
   const accelerator = useMemo(() => (agency ? acceleratorOfLetter(content) : null), [agency, content]);
+  // How soon this letter says launch comes (7 days, 14 at the latest since Dec 11 2026; older letters 21).
+  const launch = useMemo(() => launchDaysOfLetter(content), [content]);
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const { active, readPct, listRef, registerRef } = useSectionNav(sections, expanded);
 
@@ -77,7 +79,7 @@ export function EngagementLetterView({
 
         {sections.map((s, i) => {
           const base = metaMap[s.heading] ?? FALLBACK_META;
-          const summary = showSummaries ? (base.summary?.({ plan, tier, ...terms, ...(agency ? { agency } : {}), ...(accelerator ? { accelerator } : {}) }) ?? "") : "";
+          const summary = showSummaries ? (base.summary?.({ plan, tier, ...terms, launch, ...(agency ? { agency } : {}), ...(accelerator ? { accelerator } : {}) }) ?? "") : "";
           // A clause is only tucked away behind its summary — never on its own.
           const meta = summary ? base : { ...base, collapsed: false };
           return (

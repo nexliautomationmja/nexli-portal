@@ -33,12 +33,12 @@ import { initOnboarding } from "@/lib/onboarding";
 import { buildFoundationAgreementContent } from "@/lib/foundation-agreement";
 import {
   FOUNDATION_AGREEMENT_TEMPLATE_NAME,
-  FOUNDATION_LIVE_IN_DAYS,
   FOUNDATION_TIER,
   NEXLI_ADMIN_EMAIL,
   getPortalUrl,
 } from "@/lib/foundation-config";
 import { seedCpaTemplates } from "@/lib/cpa-engagement-templates";
+import { LAUNCH_LATEST_DAYS, LAUNCH_TARGET_DAYS } from "@/lib/drs-pricing";
 import { createPasswordSetupToken } from "@/lib/password-setup";
 import { ensureUniqueSlug, getFirmSiteByOwner } from "@/lib/firm-sites";
 import { slugify } from "@/lib/firm-site-generator";
@@ -251,7 +251,8 @@ async function sendWelcome(
     agreementUrl,
     dashboardUrl: `${getPortalUrl()}/login`,
     portalUrl: `${getPortalUrl()}/portal`,
-    liveInDays: FOUNDATION_LIVE_IN_DAYS,
+    liveInDays: LAUNCH_TARGET_DAYS,
+    liveLatestDays: LAUNCH_LATEST_DAYS,
     setupExpiresAt: expiresAt,
     productName,
   });

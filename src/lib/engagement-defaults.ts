@@ -53,7 +53,7 @@ import {
   TOTAL_MONTHLY_CENTS,
   TERM_MONTHS,
   ADVERTISED_SERVICE,
-  LAUNCH_TARGET_DAYS,
+  LAUNCH_WINDOW_LETTER,
   annualUpfrontCents,
   type BillingPlan,
 } from "./drs-pricing";
@@ -287,7 +287,6 @@ export function buildDrsTemplate(plan: BillingPlan = "monthly", setupCents: numb
   const adSpend = fmt(DRS_PRICING.AD_SPEND_MONTHLY_CENTS);
   const term = TERM_MONTHS[plan];
   const service = ADVERTISED_SERVICE;
-  const launchDays = LAUNCH_TARGET_DAYS;
   const annual = plan === "annual";
 
   // What the Platform Investment pays for (Phase 2) — never hosting.
@@ -327,7 +326,7 @@ Client: ${CLIENT_PLACEHOLDER} ("Client")
 
 Provider agrees to deliver the Digital Rainmaker System, a comprehensive digital infrastructure, automation and client-acquisition platform, in two phases:
 
-Phase 1 — Implementation (covered by the Setup Fee in Section 2). Launched within ${launchDays} days of Provider receiving all required client materials (30 days maximum, subject to Section 5). Provider will build and deliver the following:
+Phase 1 — Implementation (covered by the Setup Fee in Section 2). Launch is targeted ${LAUNCH_WINDOW_LETTER} after Provider receives all required client materials (30 days maximum, subject to Section 5). Provider will build and deliver the following:
 
 ${scopeText}
 
@@ -369,9 +368,9 @@ d) Initial Term and Renewal: This Agreement has an Initial Term of ${termWords(t
 
 5. PROJECT TIMELINE & CLIENT COOPERATION
 
-a) The setup phase (Phase 1) shall be completed within thirty (30) calendar days of this Agreement's effective date, with Launch targeted within ${launchDays} days of Provider's receipt of all required client materials (Section 1). Delays caused by third parties outside Provider's control, including the carriers' review of Client's A2P 10DLC registration and the advertising platforms' review of Client's advertising accounts, extend these timelines by the length of the delay.
+a) The setup phase (Phase 1) shall be completed within thirty (30) calendar days of this Agreement's effective date, with Launch targeted ${LAUNCH_WINDOW_LETTER} of Provider's receipt of all required client materials (Section 1). Delays caused by third parties outside Provider's control, including the carriers' review of Client's A2P 10DLC registration and the advertising platforms' review of Client's advertising accounts, extend these timelines by the length of the delay.
 
-b) Client agrees to provide timely cooperation, including but not limited to: DNS editor access, business information, brand assets, content materials, and responsiveness to Provider communications. Client shall submit all onboarding items requested on Provider's Launch Pad (including payment processing setup, DNS access, and the other items listed there) within five (5) days of receiving the Launch Pad link; the ${launchDays}-day launch timeline runs from Provider's receipt of all such items.
+b) Client agrees to provide timely cooperation, including but not limited to: DNS editor access, business information, brand assets, content materials, and responsiveness to Provider communications. Client shall submit all onboarding items requested on Provider's Launch Pad (including payment processing setup, DNS access, and the other items listed there) within five (5) days of receiving the Launch Pad link; the launch timeline runs from Provider's receipt of all such items.
 
 c) If Client fails to provide required access, materials, or cooperation within the 30-day setup period, the project shall be deemed complete regardless of outstanding deliverables, and Launch may occur as defined in Section 1. Provider is not responsible for delays caused by Client's non-cooperation.
 

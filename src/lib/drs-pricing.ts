@@ -238,7 +238,11 @@ export interface SetupScopeGroup {
 /**
  * Everything the one-time Setup Fee delivers (Phase 1 — Implementation).
  * Single source of truth for Section 1 of the engagement letter, the compose
- * UI, and the setup invoice. Grouped the way Marcel described it.
+ * UI, and the setup invoice. Grouped the way Marcel described it. Dec 11
+ * 2026 (Marcel: "get rid of the reputation management thing and the
+ * onboarding"): Onboarding Setup, Google Review Automation and Reputation
+ * Management are no longer in it. Keep the group titles: the signing page
+ * reads stored letters by them (parse.ts GROUP_TITLES).
  */
 export const SETUP_SCOPE: readonly SetupScopeGroup[] = [
   {
@@ -269,11 +273,6 @@ export const SETUP_SCOPE: readonly SetupScopeGroup[] = [
         detail: "E-signature engagement letter templates configured for Client's services.",
       },
       {
-        name: "Onboarding Setup",
-        detail:
-          "Client-facing onboarding (Launch Pad) and intake workflows configured for Client's new advisory clients.",
-      },
-      {
         name: "Contract Analyzer",
         detail: "AI contract-analysis tooling configured for Client's firm.",
       },
@@ -291,14 +290,6 @@ export const SETUP_SCOPE: readonly SetupScopeGroup[] = [
         name: "Funnel Sequencing",
         detail:
           "AI-powered lead capture, follow-up sequences, appointment scheduling and client-communication workflows, including A2P 10DLC registration for compliant SMS/text messaging.",
-      },
-      {
-        name: "Google Review Automation",
-        detail: "Automated review requests to grow Client's Google review count.",
-      },
-      {
-        name: "Reputation Management",
-        detail: "Monitoring and response workflows for Client's online reviews and reputation.",
       },
     ],
   },
@@ -349,12 +340,40 @@ export const ADVISORY_ENGAGEMENT = {
 } as const;
 
 /**
- * Launch timeline written into the engagement letter (Sections 1 and 5):
- * the acquisition system launches within this many days of receiving all
- * client materials. A timeline commitment, not a guarantee — there is no
- * credit if it slips.
+ * Launch timeline written into the engagement letter (Sections 1 and 5).
+ * Dec 11 2026 (Marcel: "we want to aim for 7 days. 14 days is the absolute
+ * latest … 30 days is the worst-case scenario if they can't get things over
+ * to me"): launch aims for LAUNCH_TARGET_DAYS after Nexli has every client
+ * item and comes no later than LAUNCH_LATEST_DAYS; the 30-day build window
+ * from the effective date stays as the backstop when the client is slow, and
+ * third-party reviews (texting registration, ad accounts) extend it. A
+ * commitment, not a guarantee — there is no credit if it slips. Letters sent
+ * before Dec 11 2026 say "within 21 days" (launchDaysOfLetter reads either).
  */
-export const LAUNCH_TARGET_DAYS = 21;
+export const LAUNCH_TARGET_DAYS = 7;
+export const LAUNCH_LATEST_DAYS = 14;
+
+const DAY_WORDS: Record<number, string> = { 5: "five", 7: "seven", 10: "ten", 14: "fourteen", 21: "twenty-one", 30: "thirty" };
+const spelledDays = (d: number) => `${DAY_WORDS[d] ?? String(d)} (${d})`;
+
+/** The letters' launch promise (Sections 1 and 5): "within seven (7) days, and no later than fourteen (14) days,". */
+export const LAUNCH_WINDOW_LETTER = `within ${spelledDays(LAUNCH_TARGET_DAYS)} days, and no later than ${spelledDays(LAUNCH_LATEST_DAYS)} days,`;
+
+/** How soon a letter says launch comes after Nexli has everything. `latest` is null on letters from before Dec 11 2026 (one number, 21). */
+export interface LaunchDays {
+  target: number;
+  latest: number | null;
+}
+
+/** What a letter says about launch, read from its own text (today's numbers when it doesn't say). */
+export function launchDaysOfLetter(content: string | null | undefined): LaunchDays {
+  const m = /Launch (?:is )?targeted within (?:[a-z-]+ \()?(\d+)\)? days(?:, and no later than (?:[a-z-]+ \()?(\d+)\)? days)?/.exec(content ?? "");
+  if (!m) return { target: LAUNCH_TARGET_DAYS, latest: LAUNCH_LATEST_DAYS };
+  return { target: Number(m[1]), latest: m[2] ? Number(m[2]) : null };
+}
+
+/** "7 days (14 at the latest)" · "21 days" */
+export const launchDaysText = (l: LaunchDays) => (l.latest ? `${l.target} days (${l.latest} at the latest)` : `${l.target} days`);
 
 /**
  * Pipeline economics: the default deal value of each open pipeline lead.

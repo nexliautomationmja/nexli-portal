@@ -1,5 +1,7 @@
 /** Sales call notes: the shapes the page, the API and the prospect's page share (client-safe). */
 
+import { hasFunnelSection } from "@/lib/sales-calls/funnels";
+
 /**
  * One pen stroke on a section's writing pad. Points are flattened
  * [x, y, pressure, …]: x and y in pad units (the pad is PAD_WIDTH wide, any
@@ -147,7 +149,8 @@ export interface VoicePlayback {
 export function analysisKey(a: Analysis | null): string {
   if (!a) return "";
   // The offer is in the key only when it's off (Dec 10 2026: her voice note sells only with the offer under it), so keys made with it on didn't change.
-  const text = JSON.stringify([a.headline, a.intro, a.lead ?? null, a.areas ?? null, a.bottlenecks, a.goal, a.plan, a.closing, ...(a.offer === false ? ["no-offer"] : [])]);
+  // The funnel only as "it's there" (Dec 11 2026: she points to it below and says how fast Nexli launches it, without naming it); absent, keys are as before.
+  const text = JSON.stringify([a.headline, a.intro, a.lead ?? null, a.areas ?? null, a.bottlenecks, a.goal, a.plan, a.closing, ...(a.offer === false ? ["no-offer"] : []), ...(hasFunnelSection(a.funnels) ? ["funnel"] : [])]);
   let h1 = 0x811c9dc5;
   let h2 = 5381;
   for (let i = 0; i < text.length; i++) {

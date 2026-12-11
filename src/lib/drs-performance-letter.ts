@@ -50,7 +50,7 @@ import {
   ACCELERATOR_UPFRONT_SAVING_CENTS,
   AGENCY,
   AGENCY_PREPAY_SAVING_CENTS,
-  LAUNCH_TARGET_DAYS,
+  LAUNCH_WINDOW_LETTER,
   SETUP_SCOPE,
   type AcceleratorBilling,
   type AgencyBilling,
@@ -204,7 +204,6 @@ export function buildDrsPerformanceLetter(billing: AgencyBilling = "monthly", ac
   const minBudget = fmt(AGENCY.MIN_AD_BUDGET_CENTS);
   const term = n(AGENCY.TERM_MONTHS);
   const notice = n(AGENCY.CANCEL_NOTICE_DAYS);
-  const launchDays = LAUNCH_TARGET_DAYS;
   // The worked example nexli.net's /pricing and /terms use.
   const exampleNet = 12_000_000;
   const exampleTotal = Math.round((exampleNet * percent) / 100);
@@ -288,7 +287,7 @@ Client: ${CLIENT_PLACEHOLDER} ("Client")
 
 Provider agrees to deliver the Digital Rainmaker System, a comprehensive digital infrastructure, automation and client-acquisition platform, in two phases. Both are paid for by the ${prepaid ? "Six-Month Prepayment and the Agency Fee" : "Agency Fee"} in Section 2. There is no setup fee.
 
-Phase 1 — Build (included in the Agency Fee; no setup fee). The build takes about ${launchDays} days from kickoff, subject to Section 5. Provider will build and deliver the following:
+Phase 1 — Build (included in the Agency Fee; no setup fee). Launch is targeted ${LAUNCH_WINDOW_LETTER} after Provider receives all required client materials, subject to Section 5. Provider will build and deliver the following:
 
 ${scopeText}
 
@@ -336,9 +335,9 @@ d) Initial Term and Renewal: This Agreement has an Initial Term of ${term} month
 
 5. PROJECT TIMELINE & CLIENT COOPERATION
 
-a) Work begins at a kickoff call once this Agreement is effective (Section 4(c)). The Phase 1 build shall be completed within ${n(30)} calendar days of the effective date, with Launch targeted within ${launchDays} days of Provider's receipt of all required client materials. Delays caused by third parties outside Provider's control, including the carriers' review of Client's A2P 10DLC registration and the advertising platforms' review of Client's advertising accounts, extend these timelines by the length of the delay. Billing and the Initial Term do not wait for Launch (Section 1).
+a) Work begins at a kickoff call once this Agreement is effective (Section 4(c)). The Phase 1 build shall be completed within ${n(30)} calendar days of the effective date, with Launch targeted ${LAUNCH_WINDOW_LETTER} of Provider's receipt of all required client materials. Delays caused by third parties outside Provider's control, including the carriers' review of Client's A2P 10DLC registration and the advertising platforms' review of Client's advertising accounts, extend these timelines by the length of the delay. Billing and the Initial Term do not wait for Launch (Section 1).
 
-b) Client agrees to provide timely cooperation, including but not limited to: DNS editor access, business information, brand assets, content materials, and responsiveness to Provider communications. Client shall submit all onboarding items requested on Provider's Launch Pad (including payment processing setup, DNS access, access to Client's advertising account with a valid payment method on it, and the other items listed there) within ${n(5)} days of receiving the Launch Pad link; the ${launchDays}-day launch timeline runs from Provider's receipt of all such items.
+b) Client agrees to provide timely cooperation, including but not limited to: DNS editor access, business information, brand assets, content materials, and responsiveness to Provider communications. Client shall submit all onboarding items requested on Provider's Launch Pad (including payment processing setup, DNS access, access to Client's advertising account with a valid payment method on it, and the other items listed there) within ${n(5)} days of receiving the Launch Pad link; the launch timeline runs from Provider's receipt of all such items.
 
 c) If Client fails to provide required access, materials, or cooperation within the 30-day build period, the build shall be deemed complete regardless of outstanding deliverables. Provider is not responsible for delays caused by Client's non-cooperation, and no fee is reduced, paused or refunded because of them.
 

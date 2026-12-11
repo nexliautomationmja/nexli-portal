@@ -459,7 +459,7 @@ async function seedOnboardingProgress(
       { segments: ["phases", "automations", "status"], value: "in_progress" },
       { segments: ["phases", "automations", "startedAt"], value: iso(daysAgo(5)) },
       { segments: ["phases", "automations", "targetDate"], value: isoDate(daysAhead(5)) },
-      { segments: ["phases", "automations", "note"], value: "Missed-call textback live; review engine next." },
+      { segments: ["phases", "automations", "note"], value: "Missed-call textback live; booking flows next." },
       { segments: ["tasks", "payment_setup", "status"], value: "approved" },
       { segments: ["tasks", "payment_setup", "submittedAt"], value: iso(daysAgo(16)) },
       { segments: ["tasks", "payment_setup", "reviewedAt"], value: iso(daysAgo(15)) },
@@ -478,7 +478,7 @@ async function seedOnboardingProgress(
     await appendActivity(engagementId, {
       actor: "agency",
       type: "phase_update",
-      message: "Automations & Reputation Management is now in the works ⚡",
+      message: "Automations is now in the works ⚡",
     });
     await appendActivity(engagementId, {
       actor: "client",

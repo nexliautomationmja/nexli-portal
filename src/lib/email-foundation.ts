@@ -30,6 +30,8 @@ export function buildWelcomeEmail(params: {
   agreementUrl?: string | null;
   dashboardUrl: string;
   liveInDays: number;
+  /** The latest it goes live (Dec 11 2026: 7 days, 14 at the latest). */
+  liveLatestDays?: number;
   setupExpiresAt?: Date | null;
   /** Product name in the heading; defaults to "Firm Foundation". */
   productName?: string;
@@ -46,6 +48,7 @@ export function buildWelcomeEmail(params: {
     agreementUrl,
     dashboardUrl,
     liveInDays,
+    liveLatestDays,
     setupExpiresAt,
     productName = "Firm Foundation",
     portalUrl = `${getPortalUrl()}/portal`,
@@ -85,7 +88,7 @@ export function buildWelcomeEmail(params: {
       <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Set your password</strong> using the button below.</p>
       <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Sign your service agreement</strong> (sent in a separate email).</p>
       <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Upload your logo and content</strong> in the dashboard so we can start your build.</p>
-      <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Go live within ${liveInDays} days</strong> of us receiving your assets.</p>
+      <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Go live within ${liveInDays} days</strong> of us receiving your assets${liveLatestDays ? ` (${liveLatestDays} at the latest)` : ""}.</p>
     </div>
     <div style="text-align:center;margin:28px 0;">
       ${emailButton(setupUrl, "Set Your Password")}

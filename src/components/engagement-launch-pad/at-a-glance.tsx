@@ -7,7 +7,9 @@ import {
   ACCELERATOR,
   DRS_PRICING,
   TERM_MONTHS,
-  LAUNCH_TARGET_DAYS,
+  launchDaysOfLetter,
+  launchDaysText,
+  type LaunchDays,
   type BillingPlan,
 } from "@/lib/drs-pricing";
 import { drsLetterTerms } from "@/lib/engagement-defaults";
@@ -123,8 +125,11 @@ export function DrsAtAGlance({
   plan,
   setupCents = DRS_PRICING.SETUP_FEE_CENTS,
   bonus: hasBonus = false,
+  launch = launchDaysOfLetter(null),
 }: {
   plan: BillingPlan;
+  /** How soon the letter says launch comes (its own text). */
+  launch?: LaunchDays;
   /** The letter's own Setup Fee ($40,000 now, $32,000 original). */
   setupCents?: number;
   /** The letter promises the first-month ad bonus (Section 3(e)). */
@@ -141,7 +146,7 @@ export function DrsAtAGlance({
     {
       n: 3,
       title: "Launch: first monthly invoice",
-      sub: `Ads go live once it's paid · ${LAUNCH_TARGET_DAYS} days after your materials`,
+      sub: `Ads go live once it's paid · ${launchDaysText(launch)} after your materials`,
     },
   ];
   const tiles: Tile[] = [
@@ -167,8 +172,8 @@ export function DrsAtAGlance({
     },
     {
       label: "Launch",
-      value: `${LAUNCH_TARGET_DAYS} days`,
-      sub: `within ${LAUNCH_TARGET_DAYS} days of receiving your materials`,
+      value: `${launch.target} days`,
+      sub: launch.latest ? `${launch.latest} at the latest · once we have your materials` : `within ${launch.target} days of receiving your materials`,
       accent: "cyan",
     },
   ];
@@ -182,7 +187,16 @@ export function DrsAtAGlance({
 }
 
 /** The Nov 19 2026 pricing: Agency Fee (or the six months prepaid) + Performance Pay, ad budget paid to the platform. */
-export function DrsPerformanceAtAGlance({ terms, accelerator = null }: { terms: PerformanceLetterTerms; accelerator?: AcceleratorTerms | null }) {
+export function DrsPerformanceAtAGlance({
+  terms,
+  accelerator = null,
+  launch = launchDaysOfLetter(null),
+}: {
+  terms: PerformanceLetterTerms;
+  accelerator?: AcceleratorTerms | null;
+  /** How soon the letter says launch comes (its own text). */
+  launch?: LaunchDays;
+}) {
   const f = agencyFigures(terms);
   const tiles: Tile[] = [
     f.prepay
@@ -221,7 +235,11 @@ export function DrsPerformanceAtAGlance({ terms, accelerator = null }: { terms: 
       }`,
     },
     { n: 2, title: "Launch Pad opens, build begins", sub: "Opens once paid · submit your items within 5 days" },
-    { n: 3, title: "Launch: your ads go live", sub: `About ${LAUNCH_TARGET_DAYS} days after your materials` },
+    {
+      n: 3,
+      title: "Launch: your ads go live",
+      sub: launch.latest ? `${launch.target} days after your materials · ${launch.latest} at the latest` : `About ${launch.target} days after your materials`,
+    },
   ];
   // The Book of Business Accelerator add-on (Section 15), in the gold band.
   const addOn: Bonus | undefined = accelerator
@@ -289,9 +307,9 @@ export function LetterAtAGlance({
   content?: string;
 }) {
   if (kind === "drs") {
-    if (isPerformanceLetter(content)) return <DrsPerformanceAtAGlance terms={performanceLetterTerms(content)} accelerator={acceleratorOfLetter(content)} />;
+    if (isPerformanceLetter(content)) return <DrsPerformanceAtAGlance terms={performanceLetterTerms(content)} accelerator={acceleratorOfLetter(content)} launch={launchDaysOfLetter(content)} />;
     const terms = drsLetterTerms(content);
-    return <DrsAtAGlance plan={plan} setupCents={terms.setupCents} bonus={terms.bonus} />;
+    return <DrsAtAGlance plan={plan} setupCents={terms.setupCents} bonus={terms.bonus} launch={launchDaysOfLetter(content)} />;
   }
   if (kind === "enterprise") return <EnterpriseAtAGlance tier={tier} />;
   return null;

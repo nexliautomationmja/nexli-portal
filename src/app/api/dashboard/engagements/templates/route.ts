@@ -11,7 +11,7 @@ import {
   DRS_ANNUAL_TEMPLATE_CONTENT,
   isCurrentDrsRevision,
 } from "@/lib/engagement-defaults";
-import { DRS_PRICING, type BillingPlan } from "@/lib/drs-pricing";
+import { DRS_PRICING, LAUNCH_WINDOW_LETTER, type BillingPlan } from "@/lib/drs-pricing";
 import {
   DRS_PERFORMANCE_MONTHLY_TEMPLATE_NAME,
   DRS_PERFORMANCE_MONTHLY_TEMPLATE_CONTENT,
@@ -81,8 +81,9 @@ function isStaleShippedRevision(content: string, tmpl: DefaultTemplate): boolean
   return (
     content.includes("SERVICE ENGAGEMENT AGREEMENT") &&
     // Today's Setup Fee exactly: stored rows at the original $32,000 refresh
-    // to the current price (the composer still offers the original).
-    !isCurrentDrsRevision(content, tmpl.plan, DRS_PRICING.SETUP_FEE_CENTS)
+    // to the current price (the composer still offers the original). And the
+    // Dec 11 2026 launch window (7 days, 14 at the latest; was 21).
+    (!isCurrentDrsRevision(content, tmpl.plan, DRS_PRICING.SETUP_FEE_CENTS) || !content.includes(LAUNCH_WINDOW_LETTER))
   );
 }
 

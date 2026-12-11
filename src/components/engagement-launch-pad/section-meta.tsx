@@ -11,7 +11,9 @@ import {
   FIRST_MONTH_AD_BONUS_CENTS,
   TOTAL_MONTHLY_CENTS,
   TERM_MONTHS,
-  LAUNCH_TARGET_DAYS,
+  launchDaysOfLetter,
+  launchDaysText,
+  type LaunchDays,
   annualUpfrontCents,
   type BillingPlan,
 } from "@/lib/drs-pricing";
@@ -38,7 +40,12 @@ export interface SummaryContext {
   agency?: PerformanceLetterTerms;
   /** That letter's Book of Business Accelerator add-on (Section 15), when it has one. */
   accelerator?: AcceleratorTerms;
+  /** DRS: how soon that letter says launch comes (7 days, 14 at the latest since Dec 11 2026; 21 before). */
+  launch?: LaunchDays;
 }
+
+/** The letter's own launch days (today's when the page didn't read them). */
+const launchOf = (ctx: SummaryContext): LaunchDays => ctx.launch ?? launchDaysOfLetter(null);
 
 export interface SectionMeta {
   icon: React.ReactNode;
@@ -77,8 +84,8 @@ export const DRS_SECTION_META: Record<string, SectionMeta> = {
     icon: PATHS.rocket,
     accent: "blue",
     body: "scope",
-    summary: () =>
-      `Nexli builds your complete system once (Phase 1, covered by the Setup Fee) — website, funnel, client portal, CRM, automations, launch ad creative and ad engineering — and launches it within ${LAUNCH_TARGET_DAYS} days of receiving your materials. After launch, Nexli maintains, supports and runs it all every month (Phase 2). Launch is the day the build is done and your first monthly invoice goes out; ads go live once it's paid. Hosting isn't part of Nexli's fees: you keep your own hosting provider.`,
+    summary: (ctx) =>
+      `Nexli builds your complete system once (Phase 1, covered by the Setup Fee) — website, funnel, client portal, CRM, automations, launch ad creative and ad engineering — and launches it within ${launchDaysText(launchOf(ctx))} of receiving your materials. After launch, Nexli maintains, supports and runs it all every month (Phase 2). Launch is the day the build is done and your first monthly invoice goes out; ads go live once it's paid. Hosting isn't part of Nexli's fees: you keep your own hosting provider.`,
   },
   "FEE STRUCTURE": {
     icon: PATHS.circleDollar,
@@ -114,8 +121,8 @@ export const DRS_SECTION_META: Record<string, SectionMeta> = {
   "PROJECT TIMELINE & CLIENT COOPERATION": {
     icon: X.calendar,
     accent: "amber",
-    summary: () =>
-      `Submit your Launch Pad items within 5 days of getting the link. Launch is targeted ${LAUNCH_TARGET_DAYS} days after Nexli has everything, and setup wraps within 30 days of the agreement's effective date (the day your up-front payment arrives). Third-party reviews — the carriers' review of your texting registration, the ad platforms' review of your ad accounts — move these dates by however long they take. If required access or materials aren't provided in the 30-day window, setup is treated as complete and launch can go ahead.`,
+    summary: (ctx) =>
+      `Submit your Launch Pad items within 5 days of getting the link. Launch is targeted ${launchDaysText(launchOf(ctx))} after Nexli has everything, and setup wraps within 30 days of the agreement's effective date (the day your up-front payment arrives). Third-party reviews — the carriers' review of your texting registration, the ad platforms' review of your ad accounts — move these dates by however long they take. If required access or materials aren't provided in the 30-day window, setup is treated as complete and launch can go ahead.`,
   },
   "INTELLECTUAL PROPERTY": {
     icon: X.shield,
@@ -205,6 +212,12 @@ export function agencyFigures(t: PerformanceLetterTerms) {
   };
 }
 
+/** How soon the build is done: since Dec 11 2026 a target and a latest day after Nexli has everything; before, "about 21 days from kickoff". */
+const buildLine = (l: LaunchDays) =>
+  l.latest
+    ? `Launch is aimed at ${l.target} days after Nexli has everything from you, ${l.latest} at the latest, and it's the day your ads go live.`
+    : `The build takes about ${l.target} days from kickoff, and launch is the day it's done and your ads go live.`;
+
 export const DRS_PERFORMANCE_SECTION_META: Record<string, SectionMeta> = {
   "SCOPE OF SERVICES": {
     icon: PATHS.rocket,
@@ -212,7 +225,7 @@ export const DRS_PERFORMANCE_SECTION_META: Record<string, SectionMeta> = {
     body: "scope",
     summary: (ctx) => {
       const f = agencyFigures(agencyOf(ctx));
-      return `Nexli builds your complete system — website, funnel, client portal, CRM, automations, launch ad creative and ad engineering — and then maintains, supports and runs it all every month. Both are covered by ${f.prepay ? `your ${f.prepay} six-month prepayment` : `the ${f.fee} monthly agency fee`}: there is no setup fee. The build takes about ${LAUNCH_TARGET_DAYS} days from kickoff, and launch is the day it's done and your ads go live. Billing and your ${f.term}-month term start at signing, so the build runs inside your first month. Hosting isn't part of Nexli's fees: you keep your own hosting provider.`;
+      return `Nexli builds your complete system — website, funnel, client portal, CRM, automations, launch ad creative and ad engineering — and then maintains, supports and runs it all every month. Both are covered by ${f.prepay ? `your ${f.prepay} six-month prepayment` : `the ${f.fee} monthly agency fee`}: there is no setup fee. ${buildLine(launchOf(ctx))} Billing and your ${f.term}-month term start at signing, so the build runs inside your first month. Hosting isn't part of Nexli's fees: you keep your own hosting provider.`;
     },
   },
   "FEE STRUCTURE": {
@@ -254,8 +267,8 @@ export const DRS_PERFORMANCE_SECTION_META: Record<string, SectionMeta> = {
   "PROJECT TIMELINE & CLIENT COOPERATION": {
     icon: X.calendar,
     accent: "amber",
-    summary: () =>
-      `Work starts with a kickoff call once your first payment arrives. Submit your Launch Pad items within 5 days of getting the link, including access to your ad account with a card on it. Launch is targeted ${LAUNCH_TARGET_DAYS} days after Nexli has everything, and the build wraps within 30 days. Third-party reviews — the carriers' review of your texting registration, the ad platforms' review of your ad accounts — move these dates by however long they take. Billing and your term don't wait for launch. If required access or materials aren't provided in the 30-day window, the build is treated as complete.`,
+    summary: (ctx) =>
+      `Work starts with a kickoff call once your first payment arrives. Submit your Launch Pad items within 5 days of getting the link, including access to your ad account with a card on it. Launch is targeted ${launchDaysText(launchOf(ctx))} after Nexli has everything, and the build wraps within 30 days. Third-party reviews — the carriers' review of your texting registration, the ad platforms' review of your ad accounts — move these dates by however long they take. Billing and your term don't wait for launch. If required access or materials aren't provided in the 30-day window, the build is treated as complete.`,
   },
   "INTELLECTUAL PROPERTY": {
     icon: X.shield,

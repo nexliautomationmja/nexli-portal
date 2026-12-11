@@ -219,16 +219,15 @@ export const PHASE_INFO: Record<
     ],
   },
   automations: {
-    title: "Automations & Reputation Management",
+    title: "Automations",
     emoji: "⚡",
     description:
-      "Instant lead follow-up, missed-call textback, and automatic review requests that build your reputation on autopilot.",
+      "Instant lead follow-up, missed-call textback, and appointment booking that run on autopilot.",
     features: [
       "24/7 inbound inquiry processing",
       "Instant follow-up sequences",
       "Missed-call textback",
       "Automated appointment booking",
-      "Review requests on autopilot",
       "Zero-touch prospect qualification",
     ],
   },

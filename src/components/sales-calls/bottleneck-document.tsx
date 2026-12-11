@@ -4,7 +4,7 @@ import { DocCard, DocHero, DocShell, ScoreRing, Signature, STATUS_TONE, StatusCh
 import type { DocNavItem } from "@/components/sales-calls/doc-nav";
 import { OfferSection } from "@/components/sales-calls/offer-section";
 import { FunnelSection } from "@/components/sales-calls/funnel-section";
-import { shownPicks } from "@/lib/sales-calls/funnels";
+import { hasFunnelSection } from "@/lib/sales-calls/funnels";
 import { methodArea, type AreaStatus } from "@/lib/sales-calls/methodology";
 import { VoicePlayer } from "@/components/sales-calls/voice-player";
 import { minutesLabel, type Analysis, type AnalysisArea, type VoicePlayback } from "@/lib/sales-calls/types";
@@ -94,7 +94,7 @@ export function BottleneckDocument({
   // What working with Nexli includes, the price and the follow-up call (Marcel's per-analysis switch; on unless he turns it off).
   const offer = a.offer !== false;
   // The funnel to run their ads into, one starred (absent on older analyses or taken off).
-  const funnel = shownPicks(a.funnels ?? undefined).some((p) => p.fit === "best");
+  const funnel = hasFunnelSection(a.funnels);
   const funnelNav: DocNavItem[] = funnel ? [{ id: "funnel", label: "Your funnel" }] : [];
   const offerNav: DocNavItem[] = offer
     ? [
@@ -210,7 +210,7 @@ export function BottleneckDocument({
             <VoicePlayer src={voice.src} seconds={voice.seconds} firstName={first} />
           </div>
         </section>
-        {funnel && <FunnelSection picks={a.funnels} index={1} />}
+        {funnel && <FunnelSection picks={a.funnels} index={1} fast={offer} />}
         {offer && <OfferSection areas={areas} />}
       </>
     );
@@ -352,7 +352,7 @@ export function BottleneckDocument({
         </DocCard>
       )}
 
-      {funnel && <FunnelSection picks={a.funnels} index={next()} />}
+      {funnel && <FunnelSection picks={a.funnels} index={next()} fast={offer} />}
 
       <section id="next" className="lp-card flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6" style={{ scrollMarginTop: 72 }}>
         <div className="min-w-0">

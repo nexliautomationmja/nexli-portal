@@ -11,7 +11,6 @@ import {
   Icon,
   PATHS,
   FacebookLogo,
-  GoogleGLogo,
   ProgressRing,
   SubmittedNote,
   LpCard,
@@ -49,7 +48,7 @@ import type { AvatarChoice } from "@/lib/ai-avatar-choice";
 // Launch Pad — client-facing onboarding page, styled to match
 // the Digital Rainmaker page (nexli.net/rainmaker): #020617 bg,
 // Syne gradient headlines, color-coded sections (website=blue,
-// automations=violet, portal=cyan, reputation=amber), floating
+// automations=violet, portal=cyan), floating
 // tinted icon chips, Step timeline, shimmer conic borders.
 // ══════════════════════════════════════════════════════════
 
@@ -454,14 +453,13 @@ export function OnboardingClient({ token }: { token: string }) {
               ⚡
             </p>
 
-            {/* Floating icon chips — website / automations / portal / reviews / ads */}
+            {/* Floating icon chips — website / automations / portal / ads / payments */}
             <div className="flex flex-wrap gap-3 mt-5 justify-center sm:justify-start">
               {(
                 [
                   ["blue", <Icon key="b" d={PATHS.monitor} size={28} className={ACCENT.blue.icon} />],
                   ["violet", <Icon key="v" d={PATHS.bot} size={28} className={ACCENT.violet.icon} />],
                   ["cyan", <Icon key="c" d={PATHS.layoutDashboard} size={28} className={ACCENT.cyan.icon} />],
-                  ["amber", <GoogleGLogo key="g" size={26} />],
                   ["emerald", <FacebookLogo key="f" size={26} />],
                   ["stripe", <Icon key="s" d={PATHS.creditCard} size={26} className="text-white" />],
                 ] as [Accent, React.ReactNode][]
@@ -742,27 +740,6 @@ function PhaseCard({ phase, accent }: { phase: PhaseData; accent: Accent }) {
       </div>
       {phase.features && <FeatureGrid features={phase.features} accent={accent} />}
 
-      {/* Reputation management — the amber "secret weapon" callout */}
-      {phase.id === "automations" && (
-        <div className="mt-5 rounded-2xl p-4 sm:p-5 border-2 border-dashed border-yellow-500/30 bg-yellow-500/5">
-          <div className="flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-yellow-500/20 shrink-0">
-              <GoogleGLogo size={20} />
-            </div>
-            <div>
-              <p className="font-bold mb-1 text-yellow-400">
-                Reputation Management — Your Secret Weapon
-              </p>
-              <p className="text-sm text-neutral-300">
-                Automatic review requests route your happiest customers straight
-                to Google. Most local businesses have 4 to 12 reviews sitting
-                there — the ones dominating search have 80 or more. We build
-                that engine for you.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
     </LpCard>
   );
 }

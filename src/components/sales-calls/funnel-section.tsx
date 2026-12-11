@@ -1,4 +1,5 @@
-import { ArrowRight, CalendarCheck, Funnel, Magnet, Presentation, Star } from "lucide-react";
+import { ArrowRight, CalendarCheck, Funnel, Magnet, Presentation, Star, Zap } from "lucide-react";
+import { LAUNCH_LATEST_DAYS, LAUNCH_TARGET_DAYS } from "@/lib/drs-pricing";
 import { DOC_TITLE } from "@/lib/sales-calls/doc-style";
 import { DocCard } from "@/components/sales-calls/doc-page";
 import { funnelById, shownPicks, type FunnelId, type FunnelPick } from "@/lib/sales-calls/funnels";
@@ -9,7 +10,9 @@ import { funnelById, shownPicks, type FunnelId, type FunnelPick } from "@/lib/sa
  * We'll have one that's starred that would work best"): the starred one, any
  * worth testing, and the ones not for now with the reason (their team). Under
  * the plan of action when they read, under Daniela's voice note when they
- * listen; she never says it.
+ * listen; she only points to it. With the offer on, the starred card says how
+ * fast Nexli launches it (Dec 11 2026, Marcel: "we can get you up and running
+ * within 7 days, 7 to 14 days, depending on how well you respond").
  */
 
 const ICON: Record<FunnelId, typeof Funnel> = { call: CalendarCheck, webinar: Presentation, magnet: Magnet };
@@ -27,7 +30,7 @@ function Flow({ steps, small = false }: { steps: string[]; small?: boolean }) {
   );
 }
 
-export function FunnelSection({ picks, index = 0 }: { picks: FunnelPick[] | null | undefined; index?: number }) {
+export function FunnelSection({ picks, index = 0, fast = false }: { picks: FunnelPick[] | null | undefined; index?: number; fast?: boolean }) {
   const shown = shownPicks(picks ?? undefined);
   const best = shown.find((p) => p.fit === "best");
   if (!best) return null;
@@ -63,6 +66,14 @@ export function FunnelSection({ picks, index = 0 }: { picks: FunnelPick[] | null
         <p className="mt-2 text-xs leading-relaxed text-neutral-400">
           <span className="font-semibold text-neutral-300">What it takes:</span> {f.needs}
         </p>
+        {fast && (
+          <p className="mt-3 flex items-start gap-2 rounded-xl bg-emerald-500/10 px-3 py-2.5 text-sm leading-snug text-emerald-100 ring-1 ring-emerald-400/25">
+            <Zap aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
+            <span>
+              We already have this funnel dialed in: <span className="font-bold text-white">up and running within {LAUNCH_TARGET_DAYS} days</span> of getting everything from you, {LAUNCH_LATEST_DAYS} at the latest.
+            </span>
+          </p>
+        )}
       </div>
 
       {tests.length > 0 && (

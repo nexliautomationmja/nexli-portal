@@ -13,6 +13,8 @@ import { getSupabase } from "@/lib/supabase";
 import { STATUS_LABEL } from "@/lib/sales-calls/methodology";
 import { OFFER_PHONE, SYSTEM_PIECES } from "@/lib/sales-calls/offer";
 import { analysisKey, VOICE_DEFAULT_SPEED, type Analysis, type VoiceCue, type VoiceNote } from "@/lib/sales-calls/types";
+import { hasFunnelSection } from "@/lib/sales-calls/funnels";
+import { LAUNCH_LATEST_DAYS, LAUNCH_TARGET_DAYS } from "@/lib/drs-pricing";
 
 /**
  * Daniela's voice note on a Bottleneck Analysis (Dec 8 2026, Marcel: "for
@@ -159,7 +161,7 @@ Rules:
 /** Without the offer: their analysis, nothing sold. */
 const PLAIN = {
   offerIntro: "",
-  close: `7. Close: the full written version is on the same page if they'd rather read it, and Marcel will gladly go over any of it with them. Give Marcel's personal number (not a business line) and say it twice: "${SPOKEN_PHONE}".`,
+  close: `{funnelStep}7. Close: the full written version is on the same page if they'd rather read it, and Marcel will gladly go over any of it with them. Give Marcel's personal number (not a business line) and say it twice: "${SPOKEN_PHONE}".`,
   length: "450 to 650 words in all.",
   offerFacts: "",
   salesRules: "- Never promise results, never sell, never mention prices, fees or what Nexli charges, and never pressure them. It's their analysis, not a pitch.",
@@ -169,7 +171,7 @@ const PLAIN = {
 const WITH_OFFER = {
   offerIntro:
     " Then, like a good salesperson who never sounds salesy, she ties every problem she just walked through to how working with Nexli solves it (everything that's included is laid out on the page right below her voice note), and hands them to Marcel.",
-  close: `7. The bridge, in one or two sentences: every one of these issues is something Nexli actually solves, and all of it is laid out right below this voice note.
+  close: `7. The bridge, in one or two sentences: every one of these issues is something Nexli actually solves, and all of it is laid out right below this voice note.{funnelStep}
 8. What solves it, tied to THEIR bottlenecks by name (use "What's included below" in the brief: say which of their problems each piece fixes, in their terms; skip a piece that doesn't fit them). Work in all of Marcel's talking points below, in Daniela's own words.
 9. Referrals: if they're ready to actually scale, stop relying only on referrals. They keep their referrals while running ads, and the clients who come in from ads bring referrals of their own, so the two compound. Treat growth like a machine, not something that comes and goes: they need a system, and this is that system.
 10. The numbers: the monthly investment and the ad spend are laid out below (never read prices or amounts out). Then she points them to the post right under the pricing, the one from Nexli's library: pick the monthly ad budget they'd run and swipe through what it could turn into, the best case, the average and the below-average scenario, plus the slide on the first ninety days of testing. Never read its figures out either; send them to look. Most importantly, Nexli helps dial in their sales process with them so they don't end up in that below-average scenario.
@@ -200,9 +202,29 @@ export function includedText(a: Analysis): string {
   return `What's included below (the Digital Rainmaker System, laid out on the page under the voice note, with the monthly investment, the separate ad budget, then the Nexli library's ad-spend scenarios post right under the pricing (pick a monthly ad budget, swipe through best case, average, below average and the first ninety days of testing), then the button to book a follow-up call with Marcel):\n${lines.join("\n")}`;
 }
 
-export function systemPrompt(offer: boolean): string {
+/**
+ * The funnel we recommend sits right under her voice note on the page (Dec 11
+ * 2026, Marcel: "below is the type of funnel that we recommend below this
+ * voice note, and with the funnel that we recommend, we already have systems
+ * dialed in that we can get you up and running within 7 working days … 7 to
+ * 14 days, depending on how well you respond"). She points to it without
+ * naming or explaining it; with the offer on she says how fast it launches.
+ */
+const SPOKEN_DAYS: Record<number, string> = { 5: "five", 7: "seven", 10: "ten", 14: "fourteen", 21: "twenty-one" };
+/** The launch days as she says them ("seven", "fourteen"). */
+const LAUNCH_WORDS = { target: SPOKEN_DAYS[LAUNCH_TARGET_DAYS] ?? String(LAUNCH_TARGET_DAYS), latest: SPOKEN_DAYS[LAUNCH_LATEST_DAYS] ?? String(LAUNCH_LATEST_DAYS) };
+
+const FUNNEL_STEP = {
+  offer: ` Then the funnel, in two or three sentences: right below this voice note is the funnel Nexli recommends for their team (don't name it or explain it; the page does). For that funnel Nexli already has the systems dialed in, so it can get them up and running within ${LAUNCH_WORDS.target} days, ${LAUNCH_WORDS.latest} at the latest, depending on how quickly they get Nexli everything it needs from them (their access and their ad account). Once they're live, their ads can be up and running.`,
+  plain: "7. One sentence: right below this voice note is the funnel recommended for their team (don't name it or explain it; the page does).\n",
+};
+
+export function systemPrompt(offer: boolean, funnel = false): string {
   const parts: Record<string, string> = offer ? WITH_OFFER : PLAIN;
-  return SYSTEM.replace(/\{(offerIntro|close|length|offerFacts|salesRules)\}/g, (_, k: string) => parts[k]);
+  const prompt = SYSTEM.replace(/\{(offerIntro|close|length|offerFacts|salesRules)\}/g, (_, k: string) => parts[k]);
+  if (offer) return prompt.replace("{funnelStep}", funnel ? FUNNEL_STEP.offer : "");
+  // Without the offer, the funnel line comes before the close, which moves down one.
+  return funnel ? prompt.replace("{funnelStep}7. Close:", `${FUNNEL_STEP.plain}8. Close:`) : prompt.replace("{funnelStep}", "");
 }
 
 /** The analysis as Claude reads it (what the prospect sees, nothing of Marcel's private notes beyond it). */
@@ -281,7 +303,7 @@ export function withListenTime(script: string, wpm: number = VOICE_WPM): string 
 export async function writeVoiceScript(a: Analysis, name: string, firm: string | null, wpm: number = VOICE_WPM): Promise<string> {
   const offer = a.offer !== false;
   const raw = (await askClaude({
-    system: systemPrompt(offer),
+    system: systemPrompt(offer, hasFunnelSection(a.funnels)),
     content: [{ type: "text", text: `${analysisText(a, name, firm)}${offer ? `\n\n${includedText(a)}` : ""}\n\nWrite Daniela's voice note.` }],
     schema: {
       type: "object",

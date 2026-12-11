@@ -88,4 +88,7 @@ export function orderedPicks(picks: FunnelPick[]): FunnelPick[] {
 }
 
 /** What the prospect sees: the starred one, the ones worth testing, and "not for now" only with a reason. */
-export const shownPicks = (picks: FunnelPick[] | undefined) => orderedPicks(picks ?? []).filter((p) => p.fit !== "skip" || p.why.trim());
+export const shownPicks = (picks: FunnelPick[] | null | undefined) => orderedPicks(picks ?? []).filter((p) => p.fit !== "skip" || p.why.trim());
+
+/** The analysis shows the funnel section (it has a starred funnel). */
+export const hasFunnelSection = (picks: FunnelPick[] | null | undefined) => shownPicks(picks).some((p) => p.fit === "best");
