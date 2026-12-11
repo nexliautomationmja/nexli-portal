@@ -23,11 +23,9 @@ export async function POST(
   }
 
   const what = body?.what;
-  if (what !== "welcome" && what !== "agreement") {
-    return NextResponse.json(
-      { error: "what must be 'welcome' or 'agreement'" },
-      { status: 400 }
-    );
+  // Only the welcome email: the Firm Foundation agreement was retired (Dec 11 2026).
+  if (what !== "welcome") {
+    return NextResponse.json({ error: "what must be 'welcome'" }, { status: 400 });
   }
 
   try {

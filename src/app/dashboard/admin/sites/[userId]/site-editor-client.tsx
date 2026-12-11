@@ -371,7 +371,7 @@ export function SiteEditorClient({ userId }: { userId: string }) {
               ) : null}
             </>
           ) : (
-            "Firm Foundation website"
+            "Firm website"
           )}
         </p>
       </div>

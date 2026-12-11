@@ -138,13 +138,14 @@ export async function POST(req: NextRequest) {
 
   const email = str(body.email);
   const firmName = str(body.firmName);
-  const tier = body.tier === "drs" ? "drs" : body.tier === "foundation" ? "foundation" : null;
+  // Firm Foundation was retired (Dec 11 2026): every firm is created as a Digital Rainmaker System client.
+  const tier = body.tier === undefined || body.tier === "drs" ? "drs" : null;
 
   const details: string[] = [];
   if (!email) details.push("email is required");
   else if (!EMAIL_RE.test(email)) details.push("email is invalid");
   if (!firmName) details.push("firmName is required");
-  if (!tier) details.push("tier must be 'drs' or 'foundation'");
+  if (!tier) details.push("Firm Foundation is retired: tier must be 'drs'");
   if (details.length > 0) {
     return NextResponse.json(
       { error: "Validation failed", details },
@@ -164,8 +165,6 @@ export async function POST(req: NextRequest) {
     stripeCustomerId: str(body.stripeCustomerId),
     stripeSubscriptionId: str(body.stripeSubscriptionId),
     subscriptionStatus: str(body.subscriptionStatus),
-    sendAgreement:
-      typeof body.sendAgreement === "boolean" ? body.sendAgreement : true,
     sendWelcome: typeof body.sendWelcome === "boolean" ? body.sendWelcome : true,
     source: "admin",
   };

@@ -33,7 +33,7 @@ export function buildWelcomeEmail(params: {
   /** The latest it goes live (Dec 11 2026: 7 days, 14 at the latest). */
   liveLatestDays?: number;
   setupExpiresAt?: Date | null;
-  /** Product name in the heading; defaults to "Firm Foundation". */
+  /** Product name in the heading; defaults to "Nexli Dashboard" (Firm Foundation was retired Dec 11 2026). */
   productName?: string;
   /**
    * Nexli client portal (magic-link login) where the firm owner is Nexli's
@@ -50,7 +50,7 @@ export function buildWelcomeEmail(params: {
     liveInDays,
     liveLatestDays,
     setupExpiresAt,
-    productName = "Firm Foundation",
+    productName = "Nexli Dashboard",
     portalUrl = `${getPortalUrl()}/portal`,
   } = params;
   const product = escapeHtml(productName);
@@ -86,7 +86,7 @@ export function buildWelcomeEmail(params: {
     <div style="margin:20px 0;padding:16px;background-color:${C.box};border:1px solid ${C.border};border-radius:12px;">
       <p style="margin:0 0 12px;color:${C.label};font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;">What happens next</p>
       <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Set your password</strong> using the button below.</p>
-      <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Sign your service agreement</strong> (sent in a separate email).</p>
+      ${agreementUrl ? `<p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Sign your service agreement</strong> (sent in a separate email).</p>` : ""}
       <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Upload your logo and content</strong> in the dashboard so we can start your build.</p>
       <p style="margin:4px 0;color:${C.body};font-size:13px;">&#x2022; <strong style="color:${C.ink};">Go live within ${liveInDays} days</strong> of us receiving your assets${liveLatestDays ? ` (${liveLatestDays} at the latest)` : ""}.</p>
     </div>
@@ -134,46 +134,6 @@ export function buildWelcomeEmail(params: {
 
   return {
     subject: `Welcome to ${productName} — set up your ${firmName} portal`,
-    html,
-  };
-}
-
-// ── Agreement reminder (resend of the signing link) ─────
-
-export function buildAgreementReminderEmail(params: {
-  firstName?: string | null;
-  firmName: string;
-  engageUrl: string;
-  expiresAt: Date;
-}): { subject: string; html: string } {
-  const { firstName, firmName, engageUrl, expiresAt } = params;
-  const greeting = firstName ? `Hi ${escapeHtml(firstName)}` : "Hi there";
-  const expDate = expiresAt.toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
-
-  const html = emailWrapper(`
-    <h1 style="margin:0 0 8px;color:${C.ink};font-size:22px;font-weight:800;">Your Service Agreement Is Waiting</h1>
-    <p style="margin:0 0 24px;color:${C.body};font-size:14px;">
-      ${greeting}, the Firm Foundation Service Agreement for <strong style="color:${C.ink};">${escapeHtml(firmName)}</strong> still needs your signature. We can&rsquo;t begin your website and portal build until it&rsquo;s signed.
-    </p>
-    <div style="text-align:center;margin:28px 0;">
-      ${emailButton(engageUrl, "Review &amp; Sign")}
-    </div>
-    <div style="text-align:center;">
-      <p style="margin:0;color:${C.fine};font-size:11px;">
-        This link expires ${expDate} &bull; No account required
-      </p>
-      <p style="margin:8px 0 0;color:${C.fine};font-size:10px;word-break:break-all;">
-        ${engageUrl}
-      </p>
-    </div>
-  `);
-
-  return {
-    subject: `Reminder: sign your Firm Foundation Service Agreement — ${firmName}`,
     html,
   };
 }

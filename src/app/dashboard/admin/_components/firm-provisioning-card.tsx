@@ -79,7 +79,6 @@ export function siteBadge(
 
 type Busy =
   | "welcome"
-  | "agreement"
   | "generate"
   | "preview"
   | "publish"
@@ -129,7 +128,8 @@ export function FirmProvisioningCard({ client, onChanged }: FirmProvisioningCard
   const site = client.site ?? null;
   const siteState = siteBadge(site?.status, site?.generatedBy);
 
-  async function resend(what: "welcome" | "agreement") {
+  // Only the welcome email: the Firm Foundation agreement was retired (Dec 11 2026).
+  async function resend(what: "welcome") {
     setBusy(what);
     setMessage(null);
     try {
@@ -142,12 +142,7 @@ export function FirmProvisioningCard({ client, onChanged }: FirmProvisioningCard
       if (!res.ok || !data?.ok) {
         setMessage({ tone: "err", text: data?.error || "Resend failed" });
       } else {
-        const label =
-          data.action === "agreement_created"
-            ? "Agreement created and sent."
-            : data.action === "agreement_resent"
-              ? "Agreement reminder sent."
-              : "Welcome email sent with a fresh password link.";
+        const label = "Welcome email sent with a fresh password link.";
         setMessage({ tone: "ok", text: label });
         onChanged();
       }
@@ -231,35 +226,22 @@ export function FirmProvisioningCard({ client, onChanged }: FirmProvisioningCard
     return data as IssuedLinks;
   }
 
-  async function copyLink(which: "setup" | "agreement") {
+  /** Mints a fresh set-password link and copies it (the one in the welcome email stops working). */
+  async function copySetupLink() {
     setBusy("links");
     setMessage(null);
     setShownLink(null);
     try {
-      // Reuse an already-issued agreement link (it doesn't rotate); always
-      // mint a fresh set-password link since that's what the admin asked for.
-      const issued = which === "agreement" && links ? links : await issueLinks();
+      const issued = await issueLinks();
       if (!issued) return;
-      const url = which === "setup" ? issued.setupUrl : issued.agreementUrl;
-      const label = which === "setup" ? "Set-password link" : "Agreement link";
-      if (!url) {
-        setMessage({
-          tone: "err",
-          text: client.foundationAgreementEngagementId
-            ? "Agreement is already signed — no signing link to copy."
-            : "No agreement exists yet. Use “Send agreement” first.",
-        });
-        return;
-      }
-      const copied = await copyText(url);
-      setShownLink({ label, url });
+      const label = "Set-password link";
+      const copied = await copyText(issued.setupUrl);
+      setShownLink({ label, url: issued.setupUrl });
       setMessage({
         tone: "ok",
-        text: copied
-          ? `${label} copied to clipboard.${which === "setup" ? " The link from the welcome email is now invalid." : ""}`
-          : `Clipboard unavailable — copy the ${label.toLowerCase()} below.`,
+        text: copied ? `${label} copied to clipboard. The link from the welcome email is now invalid.` : `Clipboard unavailable — copy the ${label.toLowerCase()} below.`,
       });
-      if (which === "setup") onChanged();
+      onChanged();
     } catch (err) {
       setMessage({ tone: "err", text: err instanceof Error ? err.message : "Network error" });
     } finally {
@@ -267,11 +249,6 @@ export function FirmProvisioningCard({ client, onChanged }: FirmProvisioningCard
     }
   }
 
-  const agreementState = !client.foundationAgreementEngagementId
-    ? { label: "Not created", cls: "badge-gray" }
-    : client.foundationAgreementSentAt
-      ? { label: `Sent ${fmtDate(client.foundationAgreementSentAt)}`, cls: "badge-emerald" }
-      : { label: "Created, not sent", cls: "badge-amber" };
 
   return (
     <GlassCard variant="compact" className="mb-6">
@@ -299,10 +276,6 @@ export function FirmProvisioningCard({ client, onChanged }: FirmProvisioningCard
             </span>
           </div>
           <div className="flex items-center gap-2">
-            <Label>Agreement</Label>
-            <span className={`badge ${agreementState.cls}`}>{agreementState.label}</span>
-          </div>
-          <div className="flex items-center gap-2">
             <Label>Welcome</Label>
             <span className={`badge ${client.welcomeEmailSentAt ? "badge-emerald" : "badge-gray"}`}>
               {client.welcomeEmailSentAt ? `Sent ${fmtDate(client.welcomeEmailSentAt)}` : "Not sent"}
@@ -322,45 +295,13 @@ export function FirmProvisioningCard({ client, onChanged }: FirmProvisioningCard
           </button>
           <button
             type="button"
-            onClick={() => resend("agreement")}
-            disabled={busy !== null}
-            className={BTN}
-            style={{ color: "var(--text-main)" }}
-            title={
-              client.foundationAgreementEngagementId
-                ? "Email the signing link again"
-                : "Create the Firm Foundation agreement and send it"
-            }
-          >
-            {busy === "agreement"
-              ? "Sending..."
-              : client.foundationAgreementEngagementId
-                ? "Resend agreement"
-                : "Send agreement"}
-          </button>
-          <button
-            type="button"
-            onClick={() => copyLink("setup")}
+            onClick={() => void copySetupLink()}
             disabled={busy !== null}
             className={BTN}
             style={{ color: "var(--text-main)" }}
             title="Mint a fresh set-password link and copy it. This invalidates the link that was emailed."
           >
             {busy === "links" ? "Working..." : "Copy set-password link"}
-          </button>
-          <button
-            type="button"
-            onClick={() => copyLink("agreement")}
-            disabled={busy !== null || !client.foundationAgreementEngagementId}
-            className={BTN}
-            style={{ color: "var(--text-main)" }}
-            title={
-              client.foundationAgreementEngagementId
-                ? "Copy the client's signing link"
-                : "Send the agreement first"
-            }
-          >
-            Copy agreement link
           </button>
         </div>
       </div>

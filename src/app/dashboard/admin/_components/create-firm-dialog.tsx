@@ -43,8 +43,6 @@ export function CreateFirmDialog({ open, onClose, onCreated }: CreateFirmDialogP
   const [firmName, setFirmName] = useState("");
   const [phone, setPhone] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
-  const [tier, setTier] = useState<"foundation" | "drs">("foundation");
-  const [sendAgreement, setSendAgreement] = useState(true);
   const [sendWelcome, setSendWelcome] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -68,8 +66,6 @@ export function CreateFirmDialog({ open, onClose, onCreated }: CreateFirmDialogP
     setFirmName("");
     setPhone("");
     setWebsiteUrl("");
-    setTier("foundation");
-    setSendAgreement(true);
     setSendWelcome(true);
     setError("");
     setResult(null);
@@ -91,8 +87,8 @@ export function CreateFirmDialog({ open, onClose, onCreated }: CreateFirmDialogP
           firmName,
           phone,
           websiteUrl,
-          tier,
-          sendAgreement: tier === "foundation" ? sendAgreement : false,
+          // Every firm is a Digital Rainmaker System client (Firm Foundation retired Dec 11 2026).
+          tier: "drs",
           sendWelcome,
         }),
       });
@@ -294,37 +290,9 @@ export function CreateFirmDialog({ open, onClose, onCreated }: CreateFirmDialogP
                   className="glass-input"
                 />
               </div>
-              <div className="sm:col-span-2">
-                <label htmlFor="cf-tier" className={labelClass} style={labelStyle}>
-                  Tier
-                </label>
-                <select
-                  id="cf-tier"
-                  value={tier}
-                  onChange={(e) => setTier(e.target.value as "foundation" | "drs")}
-                  className="w-full px-4 py-3 rounded-lg text-sm border border-[var(--glass-border)] focus:outline-none focus:border-blue-500/50"
-                  style={{ background: "var(--glass-bg)", color: "var(--text-main)" }}
-                >
-                  <option value="foundation">Firm Foundation ($497/mo)</option>
-                  <option value="drs">Digital Rainmaker System</option>
-                </select>
-              </div>
             </div>
 
             <div className="flex flex-col gap-2 pt-1">
-              <label
-                className={`flex items-center gap-2 text-sm ${tier !== "foundation" ? "opacity-50" : ""}`}
-                style={{ color: "var(--text-main)" }}
-              >
-                <input
-                  type="checkbox"
-                  checked={tier === "foundation" && sendAgreement}
-                  disabled={tier !== "foundation"}
-                  onChange={(e) => setSendAgreement(e.target.checked)}
-                  className="accent-blue-600"
-                />
-                Send Firm Foundation service agreement for e-signature
-              </label>
               <label className="flex items-center gap-2 text-sm" style={{ color: "var(--text-main)" }}>
                 <input
                   type="checkbox"

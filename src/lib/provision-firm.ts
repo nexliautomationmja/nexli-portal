@@ -23,16 +23,11 @@ import bcrypt from "bcryptjs";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { engagements, engagementSigners, firmSites, users } from "@/db/schema";
-import { buildEngagementRequestEmail, sendEmailWithLog } from "@/lib/email";
-import {
-  buildAgreementReminderEmail,
-  buildWelcomeEmail,
-} from "@/lib/email-foundation";
-import { createEngagement, getEngageUrl, getOnboardingUrl } from "@/lib/engagements";
+import { sendEmailWithLog } from "@/lib/email";
+import { buildWelcomeEmail } from "@/lib/email-foundation";
+import { getEngageUrl, getOnboardingUrl } from "@/lib/engagements";
 import { initOnboarding } from "@/lib/onboarding";
-import { buildFoundationAgreementContent } from "@/lib/foundation-agreement";
 import {
-  FOUNDATION_AGREEMENT_TEMPLATE_NAME,
   FOUNDATION_TIER,
   NEXLI_ADMIN_EMAIL,
   getPortalUrl,
@@ -63,14 +58,13 @@ export interface ProvisionInput {
   phone?: string;
   websiteUrl?: string;
   bookingUrl?: string;
-  /** The internal API only accepts 'foundation'; admin may also create 'drs'. */
-  tier: "foundation" | "drs";
+  /** Firm Foundation was retired (Dec 11 2026): every firm is created as 'drs'. */
+  tier: "drs";
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   subscriptionStatus?: string;
   subscriptionCurrentPeriodEnd?: string; // ISO
   subscriptionStartedAt?: string; // ISO
-  sendAgreement?: boolean;
   sendWelcome?: boolean;
   source?: ProvisionSource;
   /**
@@ -132,21 +126,6 @@ function ownerNameFrom(input: {
   return `${input.firstName ?? ""} ${input.lastName ?? ""}`.trim();
 }
 
-/**
- * Constant-time check of the internal API secret header.
- */
-export function checkProvisionSecret(
-  headerValue: string | null
-): "ok" | "unauthorized" | "unconfigured" {
-  const expected = process.env.PROVISION_SECRET;
-  if (!expected) return "unconfigured";
-  if (!headerValue) return "unauthorized";
-  const a = Buffer.from(headerValue);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return "unauthorized";
-  return crypto.timingSafeEqual(a, b) ? "ok" : "unauthorized";
-}
-
 async function loadUserById(id: string): Promise<UserRow | null> {
   const [row] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   return row ?? null;
@@ -184,54 +163,6 @@ async function loadAgreement(engagementId: string) {
     )
     .limit(1);
   return { engagement, signer: signer ?? null };
-}
-
-function agreementSubject(firmName: string): string {
-  return `${FOUNDATION_AGREEMENT_TEMPLATE_NAME} — ${firmName}`;
-}
-
-/**
- * Create the Foundation service agreement for a user (owned by the Nexli
- * admin) and stamp foundationAgreementEngagementId. Returns whether the
- * recipient email went out.
- */
-async function createFoundationAgreement(
-  user: UserRow,
-  ownerName: string,
-  admin: UserRow
-): Promise<{ engagementId: string; emailed: boolean; emailErrors: string[] }> {
-  const firmName = user.companyName || user.portalDisplayName || user.name || "";
-  const { engagement, emailErrors } = await createEngagement({
-    ownerId: admin.id,
-    senderName: admin.name || "Nexli Automation",
-    senderEmail: admin.email,
-    senderCompanyName: admin.companyName || "Nexli Automation LLC",
-    subject: agreementSubject(firmName),
-    content: buildFoundationAgreementContent({
-      firmName,
-      ownerName,
-      effectiveDate: user.subscriptionStartedAt || new Date(),
-    }),
-    expiresInDays: 30,
-    recipients: [{ name: ownerName || firmName, email: user.email }],
-    metadata: {
-      foundation: true,
-      foundationUserId: user.id,
-      stripeSubscriptionId: user.stripeSubscriptionId ?? null,
-    },
-  });
-
-  const emailed = emailErrors.length === 0;
-  await db
-    .update(users)
-    .set({
-      foundationAgreementEngagementId: engagement.id,
-      foundationAgreementSentAt: emailed ? new Date() : null,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, user.id));
-
-  return { engagementId: engagement.id, emailed, emailErrors };
 }
 
 async function sendWelcome(
@@ -288,8 +219,8 @@ export async function provisionFirm(
 
   const email = input.email.trim().toLowerCase();
   const firmName = input.firmName.trim();
-  const tier = input.tier === "drs" ? "drs" : FOUNDATION_TIER;
-  const sendAgreement = input.sendAgreement ?? true;
+  // Every new firm is a Digital Rainmaker System client (Firm Foundation retired Dec 11 2026).
+  const tier = "drs" as const;
   const sendWelcomeEmail = input.sendWelcome ?? true;
   const periodEnd = parseIso(input.subscriptionCurrentPeriodEnd);
   const startedAt = parseIso(input.subscriptionStartedAt);
@@ -404,7 +335,7 @@ export async function provisionFirm(
   }
 
   const ownerName = inputOwnerName || user.name || firmName;
-  const productName = tier === "drs" ? "Nexli Dashboard" : "Firm Foundation";
+  const productName = user.tier === FOUNDATION_TIER ? "Firm Foundation" : "Nexli Dashboard";
 
   // ── b. templates ───────────────────────────────────────
   try {
@@ -417,7 +348,7 @@ export async function provisionFirm(
     errors.push(`templates: ${errMsg(err)}`);
   }
 
-  // ── c/d. agreement (Foundation only) ───────────────────
+  // ── c/d. agreement (existing Firm Foundation accounts only) ──
   let admin: UserRow | null = null;
   try {
     admin = await loadAdmin();
@@ -428,72 +359,8 @@ export async function provisionFirm(
   let agreementUrl: string | null = null;
   let onboardingUrl: string | undefined;
 
-  if (tier === FOUNDATION_TIER && sendAgreement) {
-    if (!user.foundationAgreementEngagementId) {
-      if (!admin) {
-        steps.agreement = "failed";
-        steps.agreementEmail = "skipped";
-        errors.push("admin user not found");
-      } else {
-        try {
-          const res = await createFoundationAgreement(user, ownerName, admin);
-          steps.agreement = "created";
-          if (res.emailed) {
-            steps.agreementEmail = "sent";
-          } else {
-            steps.agreementEmail = "failed";
-            errors.push(`agreement email: ${res.emailErrors.join("; ")}`);
-          }
-          user = (await loadUserById(user.id)) ?? user;
-        } catch (err) {
-          steps.agreement = "failed";
-          steps.agreementEmail = "skipped";
-          errors.push(`agreement: ${errMsg(err)}`);
-        }
-      }
-    } else {
-      steps.agreement = "exists";
-      if (user.foundationAgreementSentAt) {
-        steps.agreementEmail = "already";
-      } else {
-        // d. engagement exists but the recipient email never went out.
-        try {
-          const found = await loadAgreement(user.foundationAgreementEngagementId);
-          if (!found?.signer) {
-            steps.agreementEmail = "failed";
-            errors.push("agreement email: recipient signer not found");
-          } else {
-            const engageUrl = getEngageUrl(found.signer.token);
-            const { subject, html } = buildEngagementRequestEmail({
-              clientName: found.signer.name,
-              senderName: admin?.name || "Nexli Automation",
-              subject: found.engagement.subject,
-              engageUrl,
-              expiresAt: found.engagement.expiresAt,
-            });
-            await sendEmailWithLog({
-              to: found.signer.email,
-              subject,
-              html,
-              recipientName: found.signer.name,
-              emailType: "engagement_request",
-              relatedId: found.engagement.id,
-              sentBy: admin?.id,
-            });
-            await db
-              .update(users)
-              .set({ foundationAgreementSentAt: new Date(), updatedAt: new Date() })
-              .where(eq(users.id, user.id));
-            steps.agreementEmail = "sent";
-            user = (await loadUserById(user.id)) ?? user;
-          }
-        } catch (err) {
-          steps.agreementEmail = "failed";
-          errors.push(`agreement email: ${errMsg(err)}`);
-        }
-      }
-    }
-  } else if (user.foundationAgreementEngagementId) {
+  // A Firm Foundation agreement from before it was retired (Dec 11 2026): new ones are never made.
+  if (user.foundationAgreementEngagementId) {
     steps.agreement = "exists";
     steps.agreementEmail = user.foundationAgreementSentAt ? "already" : "skipped";
   }
@@ -517,7 +384,7 @@ export async function provisionFirm(
           await initOnboarding(
             user.foundationAgreementEngagementId,
             "auto_sign",
-            tier === FOUNDATION_TIER ? "foundation" : "drs"
+            user.tier === FOUNDATION_TIER ? "foundation" : "drs"
           );
         } catch (err) {
           // Non-fatal: the page shows "isn't live yet" rather than breaking.
@@ -602,11 +469,12 @@ export async function provisionFirm(
 
 // ── Admin resend ──────────────────────────────────────────
 
-export type ResendWhat = "welcome" | "agreement";
+/** Only the welcome email since Firm Foundation (and its agreement) was retired, Dec 11 2026. */
+export type ResendWhat = "welcome";
 
 export interface ResendResult {
   ok: boolean;
-  action: "welcome_sent" | "agreement_created" | "agreement_resent";
+  action: "welcome_sent";
   error?: string;
 }
 
@@ -638,62 +506,5 @@ export async function resendFoundationEmail(
       return { ok: false, action: "welcome_sent", error: errMsg(err) };
     }
   }
-
-  // what === "agreement"
-  if (!admin) {
-    return { ok: false, action: "agreement_created", error: "admin user not found" };
-  }
-
-  if (!user.foundationAgreementEngagementId) {
-    try {
-      const res = await createFoundationAgreement(user, ownerName, admin);
-      return res.emailed
-        ? { ok: true, action: "agreement_created" }
-        : {
-            ok: false,
-            action: "agreement_created",
-            error: `created but email failed: ${res.emailErrors.join("; ")}`,
-          };
-    } catch (err) {
-      return { ok: false, action: "agreement_created", error: errMsg(err) };
-    }
-  }
-
-  const found = await loadAgreement(user.foundationAgreementEngagementId);
-  if (!found?.signer) {
-    return {
-      ok: false,
-      action: "agreement_resent",
-      error: "agreement engagement or recipient signer not found",
-    };
-  }
-  if (found.signer.status === "signed" || found.engagement.status === "signed") {
-    return { ok: false, action: "agreement_resent", error: "agreement already signed" };
-  }
-
-  try {
-    const firmName = user.companyName || user.portalDisplayName || user.name || "";
-    const { subject, html } = buildAgreementReminderEmail({
-      firstName: ownerName.split(" ")[0] || null,
-      firmName,
-      engageUrl: getEngageUrl(found.signer.token),
-      expiresAt: found.engagement.expiresAt,
-    });
-    await sendEmailWithLog({
-      to: found.signer.email,
-      subject,
-      html,
-      recipientName: found.signer.name,
-      emailType: "foundation_agreement_reminder",
-      relatedId: found.engagement.id,
-      sentBy: admin.id,
-    });
-    await db
-      .update(users)
-      .set({ foundationAgreementSentAt: new Date(), updatedAt: new Date() })
-      .where(eq(users.id, user.id));
-    return { ok: true, action: "agreement_resent" };
-  } catch (err) {
-    return { ok: false, action: "agreement_resent", error: errMsg(err) };
-  }
+  return { ok: false, action: "welcome_sent", error: "Only the welcome email can be resent." };
 }

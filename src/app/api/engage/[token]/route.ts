@@ -11,6 +11,7 @@ import {
   sendOnboardingWelcomeEmails,
 } from "@/lib/digital-rainmaker";
 import { initOnboarding } from "@/lib/onboarding";
+import { nexliLetterKind } from "@/lib/nexli-legal";
 import { getNexliAdminId } from "@/lib/foundation-project";
 import {
   isEnterpriseEngagement,
@@ -156,6 +157,10 @@ export async function POST(
   }
   if (signer.status === "signed") {
     return NextResponse.json({ error: "Already signed" }, { status: 410 });
+  }
+  // Firm Foundation was retired (Dec 11 2026): a Foundation agreement still out can't be signed.
+  if (nexliLetterKind(engagement.content) === "foundation") {
+    return NextResponse.json({ error: "Firm Foundation is no longer offered. Reply to Nexli's email and we'll set you up with what we offer now." }, { status: 410 });
   }
 
   let body: Record<string, unknown>;

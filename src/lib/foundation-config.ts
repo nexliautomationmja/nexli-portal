@@ -1,24 +1,15 @@
 /**
  * Firm Foundation tier — shared constants.
  *
- * The Foundation tier is the $497/mo self-serve product (website + branded
- * client portal). Provisioning is driven by the marketing app's Stripe
- * webhook calling POST /api/internal/provision.
+ * The Foundation tier was the $497/mo self-serve product (website + branded
+ * client portal). Retired: nexli.net stopped selling it on Nov 19 2026, and
+ * on Dec 11 2026 the portal stopped making Foundation firms and agreements
+ * (Marcel: "Delete the firm foundation"). FOUNDATION_TIER stays so any
+ * Foundation account and its signed agreement still work; the other helpers
+ * here (portal URL, admin email) are shared by every firm.
  */
 
 export const FOUNDATION_TIER = "foundation" as const;
-
-/**
- * Name of the auto-generated service agreement engagement. Must NOT contain
- * "digital rainmaker" — src/lib/digital-rainmaker.ts detects DRS templates by
- * that substring and would auto-invoice $10k on signature.
- */
-export const FOUNDATION_AGREEMENT_TEMPLATE_NAME =
-  "Firm Foundation Service Agreement";
-
-export const FOUNDATION_MONTHLY_CENTS = 49_700; // $497.00
-export const FOUNDATION_MIN_TERM_DAYS = 90;
-export const FOUNDATION_LIVE_IN_DAYS = 21;
 
 /** Nexli admin account that owns Foundation agreements (role = admin). */
 export const NEXLI_ADMIN_EMAIL =
