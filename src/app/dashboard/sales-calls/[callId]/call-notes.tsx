@@ -15,6 +15,7 @@ import { BODY_FONT, DOC } from "@/lib/sales-calls/doc-style";
 import { CLOSE, OPENING, SECTIONS, type CallSection } from "@/lib/sales-calls/template";
 import { analysisKey, CLONE_VERSION, emptyNotes, minutesLabel, VOICE_DEFAULT_SPEED, type Analysis, type AnalysisArea, type SalesCallView, type SectionNotes, type Stroke, type VoicePlayback } from "@/lib/sales-calls/types";
 import { METHOD, methodArea, STATUS_LABEL, type AreaStatus } from "@/lib/sales-calls/methodology";
+import { cleanFunnels, FIT_LABEL, FUNNELS, type FunnelFit, type FunnelPick } from "@/lib/sales-calls/funnels";
 
 /**
  * One sales call (Dec 8 2026), laid out like the engagement composer (Launch
@@ -471,6 +472,9 @@ function SectionBlock({
 }
 
 const lpLabel = "text-[10px] font-black uppercase tracking-[0.2em] text-neutral-400";
+/** JSON with object keys sorted, so a saved analysis and the draft compare equal whatever order their keys were added in. */
+const stableJson = (v: unknown) =>
+  JSON.stringify(v ?? null, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 const lpCard = "rounded-3xl border border-white/10 bg-white/[0.04] p-5";
 
 /** Step 2: Claude's Bottleneck Analysis from the notes, edited beside a live preview of the document they'll get. */
@@ -492,10 +496,10 @@ function AnalysisStep({
   const [drafting, setDrafting] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Analysis | null>(view.analysis);
-  const [saved, setSaved] = useState(JSON.stringify(view.analysis));
+  const [saved, setSaved] = useState(stableJson(view.analysis));
   const [busy, setBusy] = useState<string | null>(null);
   const [docView, setDocView] = useState<DocView>("listen");
-  const dirty = draft !== null && JSON.stringify(draft) !== saved;
+  const dirty = draft !== null && stableJson(draft) !== saved;
 
   async function write() {
     if (view.analysis && !window.confirm("Write the analysis again from the notes? Your edits to this one will be replaced.")) return;
@@ -507,7 +511,21 @@ function AnalysisStep({
     if (r.ok) {
       onChange(r.data.call);
       setDraft(r.data.call.analysis);
-      setSaved(JSON.stringify(r.data.call.analysis));
+      setSaved(stableJson(r.data.call.analysis));
+    } else setError(r.error);
+  }
+  /** Claude picks just the funnel (an analysis from before it existed, or to pick again); his other edits are saved first and kept. */
+  async function pickFunnels() {
+    if (draft?.funnels && !window.confirm("Have Claude pick their funnel again? Your edits to the funnel will be replaced.")) return;
+    if (!(await saveEdits())) return;
+    setError(null);
+    setBusy("funnels");
+    const r = await call<{ call: SalesCallView }>(api(view.id, "/analysis"), "POST", { only: "funnels" });
+    setBusy(null);
+    if (r.ok) {
+      onChange(r.data.call);
+      setDraft(r.data.call.analysis);
+      setSaved(stableJson(r.data.call.analysis));
     } else setError(r.error);
   }
   async function removeAnalysis() {
@@ -518,7 +536,7 @@ function AnalysisStep({
     if (r.ok) {
       onChange(r.data.call);
       setDraft(null);
-      setSaved("null");
+      setSaved(stableJson(null));
     } else setError(r.error);
   }
   async function saveEdits(): Promise<boolean> {
@@ -528,7 +546,7 @@ function AnalysisStep({
     setBusy(null);
     if (r.ok) {
       onChange(r.data.call);
-      setSaved(JSON.stringify(r.data.call.analysis));
+      setSaved(stableJson(r.data.call.analysis));
       return true;
     }
     setError(r.error);
@@ -731,6 +749,7 @@ function AnalysisStep({
               onRemove={(i) => remove("plan", i)}
               onAdd={() => setDraft((d) => (d ? { ...d, plan: [...d.plan, { step: "", detail: "" }] } : d))}
             />
+            <FunnelEditor picks={draft.funnels} busy={busy} onPicks={(funnels) => set({ funnels })} onPick={() => void pickFunnels()} />
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-neutral-400">Closing</span>
               {area(draft.closing, (v) => set({ closing: v }), "Closing")}
@@ -1393,6 +1412,118 @@ function SlotsPanel({ onRetry }: { onRetry: () => void }) {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * The funnel we recommend (Dec 11 2026): each funnel's fit for their team, one
+ * starred, and why. On their page under the plan (and under Daniela's voice
+ * note), never in what she says.
+ */
+function FunnelEditor({
+  picks,
+  busy,
+  onPicks,
+  onPick,
+}: {
+  picks: FunnelPick[] | null | undefined;
+  busy: string | null;
+  onPicks: (p: FunnelPick[] | null) => void;
+  onPick: () => void;
+}) {
+  const working = busy === "funnels";
+  const head = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-xs font-semibold text-neutral-400">The funnel we recommend</span>
+      {picks && (
+        <div className="flex gap-1">
+          <button type="button" onClick={() => onPicks(null)} disabled={Boolean(busy)} className="inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-neutral-400 hover:text-rose-300">
+            <Trash2 className="h-3.5 w-3.5" /> Take it off
+          </button>
+          <button type="button" onClick={onPick} disabled={Boolean(busy)} className="inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-cyan-300 hover:text-white">
+            <Sparkles className="h-3.5 w-3.5" /> Pick again
+          </button>
+        </div>
+      )}
+    </div>
+  );
+  if (working) {
+    return (
+      <div className="space-y-2">
+        {head}
+        <p className="flex items-center gap-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.06] p-3 text-xs text-violet-100">
+          <Sparkles className="h-4 w-4 animate-pulse text-violet-300" /> Claude is reading your notes for who&apos;s on camera and how busy their team is…
+        </p>
+      </div>
+    );
+  }
+  if (!picks) {
+    return (
+      <div className="space-y-2">
+        {head}
+        <div className="rounded-xl border border-dashed border-violet-400/30 bg-violet-500/[0.05] p-3">
+          <p className="text-xs leading-relaxed text-neutral-300">Not on this analysis. Claude reads your notes and stars the funnel that fits their team: the call funnel unless someone is good on camera and already makes content (then a webinar), never a lead magnet when the team is tied up.</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <button type="button" onClick={onPick} disabled={Boolean(busy)} className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-violet-500/20 px-3 text-xs font-bold text-violet-100 ring-1 ring-violet-400/30 hover:bg-violet-500/30">
+              <Sparkles className="h-3.5 w-3.5" /> Recommend their funnel
+            </button>
+            <button
+              type="button"
+              onClick={() => onPicks(cleanFunnels([{ id: "call", fit: "best", why: "" }]) ?? null)}
+              disabled={Boolean(busy)}
+              className="inline-flex min-h-9 items-center gap-1 rounded-full px-3 text-xs font-semibold text-neutral-300 hover:text-white"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add it myself
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const setFit = (id: string, fit: FunnelFit) =>
+    onPicks(picks.map((p) => (p.id === id ? { ...p, fit } : fit === "best" && p.fit === "best" ? { ...p, fit: "test" } : p)));
+  const setWhy = (id: string, why: string) => onPicks(picks.map((p) => (p.id === id ? { ...p, why } : p)));
+  return (
+    <div className="space-y-2">
+      {head}
+      <p className="text-[11px] leading-snug text-neutral-500">One is starred on their page. &ldquo;Not for now&rdquo; shows only with a reason. Daniela never says this part.</p>
+      {FUNNELS.map((f) => {
+        const p = picks.find((x) => x.id === f.id) ?? { id: f.id, fit: "skip" as const, why: "" };
+        return (
+          <div key={f.id} className={`space-y-2 rounded-xl border p-3 ${p.fit === "best" ? "border-amber-400/35 bg-amber-500/[0.06]" : "border-white/10 bg-white/[0.02]"}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-bold text-white">{f.name}</span>
+              <div className="flex rounded-full border border-white/10 bg-black/20 p-0.5" role="radiogroup" aria-label={`${f.name}: how it fits`}>
+                {(["best", "test", "skip"] as FunnelFit[]).map((fit) => (
+                  <button
+                    key={fit}
+                    type="button"
+                    role="radio"
+                    aria-checked={p.fit === fit}
+                    onClick={() => setFit(f.id, fit)}
+                    // The starred one can't be un-starred by tapping it: star another instead.
+                    disabled={p.fit === "best" && fit !== "best"}
+                    className={`min-h-8 rounded-full px-2.5 text-[11px] font-bold transition ${
+                      p.fit === fit ? (fit === "best" ? "bg-amber-400/25 text-amber-100" : "bg-white/15 text-white") : "text-neutral-400 hover:text-white disabled:opacity-40 disabled:hover:text-neutral-400"
+                    }`}
+                  >
+                    {FIT_LABEL[fit]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <textarea
+              value={p.why}
+              onChange={(e) => setWhy(f.id, e.target.value)}
+              rows={3}
+              aria-label={`${f.name}: why`}
+              placeholder={p.fit === "skip" ? "Why not for now (leave empty to keep it off their page)" : "Why it fits their team"}
+              className={`${FIELD} resize-y`}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }

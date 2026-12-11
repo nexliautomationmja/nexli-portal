@@ -3,6 +3,8 @@ import { DOC_HEADING } from "@/lib/sales-calls/doc-style";
 import { DocCard, DocHero, DocShell, ScoreRing, Signature, STATUS_TONE, StatusChip, TONE, docDate } from "@/components/sales-calls/doc-page";
 import type { DocNavItem } from "@/components/sales-calls/doc-nav";
 import { OfferSection } from "@/components/sales-calls/offer-section";
+import { FunnelSection } from "@/components/sales-calls/funnel-section";
+import { shownPicks } from "@/lib/sales-calls/funnels";
 import { methodArea, type AreaStatus } from "@/lib/sales-calls/methodology";
 import { VoicePlayer } from "@/components/sales-calls/voice-player";
 import { minutesLabel, type Analysis, type AnalysisArea, type VoicePlayback } from "@/lib/sales-calls/types";
@@ -24,6 +26,10 @@ import { minutesLabel, type Analysis, type AnalysisArea, type VoicePlayback } fr
  * (the real numbers, the #1 bottleneck, where they want to be), one line per
  * area and the plan's steps, each opening to the full detail on a tap, then
  * the offer. Their call notes are a link away.
+ *
+ * Both show the funnel we recommend for their team (Dec 11 2026,
+ * funnel-section.tsx): under the plan when they read, under Daniela's voice
+ * note when they listen.
  */
 
 export type DocView = "listen" | "read";
@@ -87,6 +93,9 @@ export function BottleneckDocument({
   const plan = a.plan.filter((s) => s.step.trim());
   // What working with Nexli includes, the price and the follow-up call (Marcel's per-analysis switch; on unless he turns it off).
   const offer = a.offer !== false;
+  // The funnel to run their ads into, one starred (absent on older analyses or taken off).
+  const funnel = shownPicks(a.funnels ?? undefined).some((p) => p.fit === "best");
+  const funnelNav: DocNavItem[] = funnel ? [{ id: "funnel", label: "Your funnel" }] : [];
   const offerNav: DocNavItem[] = offer
     ? [
         { id: "included", label: "What's included" },
@@ -102,12 +111,13 @@ export function BottleneckDocument({
   const listening = Boolean(voice) && view === "listen";
 
   const nav: DocNavItem[] = listening
-    ? [{ id: "overview", label: "Your score" }, { id: "listen", label: "Daniela's breakdown" }, ...offerNav]
+    ? [{ id: "overview", label: "Your score" }, { id: "listen", label: "Daniela's breakdown" }, ...funnelNav, ...offerNav]
     : [
         { id: "overview", label: "Your score" },
         ...(lead || top || a.goal.trim() ? [{ id: "glance", label: "At a glance" }] : []),
         ...(areas.length ? [{ id: "scorecard", label: "Area by area" }] : []),
         ...(plan.length ? [{ id: "plan", label: "Plan of action" }] : []),
+        ...funnelNav,
         ...offerNav,
       ];
 
@@ -200,6 +210,7 @@ export function BottleneckDocument({
             <VoicePlayer src={voice.src} seconds={voice.seconds} firstName={first} />
           </div>
         </section>
+        {funnel && <FunnelSection picks={a.funnels} index={1} />}
         {offer && <OfferSection areas={areas} />}
       </>
     );
@@ -340,6 +351,8 @@ export function BottleneckDocument({
           </ol>
         </DocCard>
       )}
+
+      {funnel && <FunnelSection picks={a.funnels} index={next()} />}
 
       <section id="next" className="lp-card flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6" style={{ scrollMarginTop: 72 }}>
         <div className="min-w-0">

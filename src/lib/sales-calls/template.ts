@@ -88,6 +88,8 @@ export const SECTIONS: CallSection[] = [
       "Who would be handling the sales calls?",
       "Are your calendars too full?",
       "Can you take on more business in terms of scale?",
+      // Dec 11 2026 (the funnel recommendation: a team that's tied up shouldn't run a lead magnet funnel).
+      "Does anyone have time to call new leads within minutes of them coming in?",
     ],
   },
   {
@@ -116,6 +118,8 @@ export const SECTIONS: CallSection[] = [
       "Do you have videos on YouTube?",
       "Do you have some sort of educational process?",
       "How do you handle the doubts before they come up: is it legal, could I get audited, is it a scam, I'm fine paying my fair share?",
+      // Dec 11 2026 (the funnel recommendation: someone good on camera who already makes content = a webinar).
+      "Is anyone at the firm good on camera and already recording content? Could they teach your tax planning process on a webinar?",
     ],
     coach:
       "Prospects show up having asked ChatGPT, and they'll trust it over the CPA: guilty until proven innocent. Planning has to land as an investment, not an expense (would you rather pay $30,000 for a plan or $300,000 to the IRS?), never a promised saving. No price without the why.",

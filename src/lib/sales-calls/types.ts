@@ -81,6 +81,11 @@ export interface Analysis {
   draftedAt: string;
   /** What working with Nexli includes, the price and the follow-up call at the bottom (offer.ts). Absent = shown. */
   offer?: boolean;
+  /**
+   * The funnel to run their ads into, for their team (funnels.ts, Dec 11 2026): every funnel's fit, exactly one starred.
+   * Absent on analyses from before; null = Marcel took it off. Not in Daniela's voice note, so not in analysisKey() either.
+   */
+  funnels?: import("@/lib/sales-calls/funnels").FunnelPick[] | null;
 }
 
 /**
