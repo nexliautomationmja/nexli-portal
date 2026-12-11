@@ -862,8 +862,9 @@ function cleanMix(raw: RawMix, c: CreatorContext, said: number[], dropped: strin
   return { shots, captions, cards, slides };
 }
 
-function finish(style: CreatorStyle, raw: RawPlan, c: CreatorContext, title: TitleAsk): CreatorResult {
-  const said = saidFigures(c.words, c.lines.map((l) => l.line));
+/** `alsoSaid`: figures to keep though she doesn't say them (a revision keeps the ones already on screen, typed by hand in ✎ Edit cards). */
+function finish(style: CreatorStyle, raw: RawPlan, c: CreatorContext, title: TitleAsk, alsoSaid: number[] = []): CreatorResult {
+  const said = [...saidFigures(c.words, c.lines.map((l) => l.line)), ...alsoSaid];
   const dropped: string[] = [];
   const plan: CreatorPlan =
     style === "cinematic"
@@ -1142,8 +1143,43 @@ export async function reviseCreatorPlan(c: CreatorContext, current: CreatorPlan,
     : returned
       ? { mode: "text", text: returned }
       : { mode: "none" };
-  const result = finish(c.style, raw, c, title);
+  const result = finish(c.style, raw, c, title, figuresOnScreen(current));
   return { ...result, plan: keepHandSpots(result.plan, current) };
+}
+
+/**
+ * Every figure on screen in a plan (Dec 11 2026). The plan's own figures
+ * passed the "she says it" check already, or were typed by hand in ✎ Edit
+ * cards — so a revision keeps them instead of dropping a typed figure she
+ * doesn't say.
+ */
+function figuresOnScreen(plan: CreatorPlan): number[] {
+  const out: number[] = [];
+  const text = (...t: (string | undefined)[]) => t.forEach((x) => x && out.push(...numbersIn(x)));
+  const cards: CinematicCard[] =
+    plan.style === "cinematic" ? plan.cinematic.cards : plan.style === "comparison" ? plan.comparison.cards : plan.style === "mix" ? plan.mix.cards : [];
+  const slides: KeynoteSlide[] = plan.style === "keynote" ? plan.keynote.slides : plan.style === "mix" ? plan.mix.slides : [];
+  for (const k of cards) {
+    if (k.kind === "people") text(k.title, k.chip);
+    else if (k.kind === "big" || k.kind === "check") text(k.label, k.text);
+    else if (k.kind === "counter") {
+      k.steps.forEach((s) => (text(s.label), out.push(s.value)));
+      text(k.badge);
+    } else text(k.button, k.title);
+  }
+  for (const s of slides) {
+    if (s.kind === "stat") text(s.label, s.value, s.suffix, s.sub);
+    else if (s.kind === "bars") {
+      text(s.label, s.suffix);
+      s.bars.forEach((b) => (text(b.label), out.push(b.value)));
+    } else if (s.kind === "trend") text(s.label, s.word, s.tag);
+    else {
+      text(s.label);
+      s.nodes.forEach((n) => text(n.text));
+    }
+  }
+  if (plan.style === "keynote" && plan.keynote.pill) text(plan.keynote.pill.text, plan.keynote.pill.title);
+  return out.filter((n) => Number.isFinite(n));
 }
 
 /**

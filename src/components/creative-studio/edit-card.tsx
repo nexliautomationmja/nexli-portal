@@ -25,6 +25,8 @@ import {
 import { cleanBox, windowRect, WINDOW_MAX_H, WINDOW_MIN_H } from "@/remotion/media-box";
 import { captionsUnderCard, CHEST_SPOT, comparisonSizeOf, HEAD_CARD_SIZE, HEAD_SPOT, type ComparisonCard, type CreatorPlan } from "@/remotion/creator/plan";
 import { cardKey, clockOf, MAX_COPIES, retimeComparison, showingsOf, type CardShowing } from "@/remotion/creator/comparison-timing";
+import { applyGraphicEdits, graphicsOf } from "@/remotion/creator/graphic-edit";
+import { editsOf, GraphicsPanel, graphicsDraftOf, graphicsNoun, type GraphicsDraft } from "@/components/creative-studio/graphics-panel";
 import { EDIT_STYLES, isCreatorStyle, NEW_STYLES, STYLE_LABEL, suggestedStyle, type NewStyle } from "@/lib/creative-studio/edit-styles";
 import {
   canHaveFx,
@@ -312,6 +314,8 @@ export function EditCard({
   const [cueDraft, setCueDraft] = useState<{ index: number; box: MediaBox; fit: "fill" | "fit" } | null>(null);
   // A Comparison edit's card timing being set (Dec 8 2026): each showing's card, when (typed) and for how long.
   const [cardTiming, setCardTiming] = useState<{ rows: { from: number; at: string; len: string; captions: boolean }[] } | null>(null);
+  // ✎ Edit cards (Dec 11 2026): a new-way edit's cards and slides being changed by hand.
+  const [graphics, setGraphics] = useState<GraphicsDraft | null>(null);
   const cueDrag = useRef<{ mode: "move" | "size"; dx: number; dy: number } | null>(null);
   const [showWords, setShowWords] = useState(false);
   const [view, setView] = useState<"auto" | "preview" | "render">("auto");
@@ -614,6 +618,7 @@ export function EditCard({
 
   function startMoving() {
     setCardTiming(null);
+    setGraphics(null);
     setEditing(null);
     setCueDraft(null);
     const first = movable[0];
@@ -662,6 +667,7 @@ export function EditCard({
     const c = latest?.props?.media?.cues[index];
     if (!c) return;
     setCardTiming(null);
+    setGraphics(null);
     setMoving(null);
     setEditing(null);
     setView("preview");
@@ -745,6 +751,7 @@ export function EditCard({
 
   function openEditor(target: TextTarget, text: string, start: number, end: number) {
     setCardTiming(null);
+    setGraphics(null);
     setMoving(null);
     setView("preview");
     const D = latest?.durationS ?? end;
@@ -853,6 +860,7 @@ export function EditCard({
   function startTiming() {
     if (!comparisonPlan) return;
     setMoving(null);
+    setGraphics(null);
     setEditing(null);
     setCueDraft(null);
     setCaptionDraft(null);
@@ -893,6 +901,32 @@ export function EditCard({
     setBusy(null);
     if (r.ok) {
       setCardTiming(null);
+      onChange(r.data);
+    } else onError(r.error);
+  }
+
+  // ---- ✎ Edit cards: every new-way card and slide, its words, numbers, icon and timing, or off.
+  const creatorPlan = latest?.props?.creator ?? null;
+  const graphicRows = useMemo(() => (creatorPlan && latest ? graphicsOf(creatorPlan, latest.durationS) : []), [creatorPlan, latest]);
+  function startGraphics() {
+    if (!creatorPlan || !latest) return;
+    setMoving(null);
+    setCardTiming(null);
+    setEditing(null);
+    setCueDraft(null);
+    setCaptionDraft(null);
+    setView("preview");
+    setGraphics(graphicsDraftOf(creatorPlan, latest.durationS));
+  }
+  const graphicsResult = graphics && creatorPlan && latest?.props ? applyGraphicEdits(creatorPlan, editsOf(graphics), latest.props.words, latest.durationS) : null;
+  const graphicsError = graphicsResult && "error" in graphicsResult ? graphicsResult.error : null;
+  async function saveGraphics() {
+    if (!graphics) return;
+    setBusy({ label: "Saving your changes…" });
+    const r = await send(api(`${p.id}/edit/graphics`), "POST", { items: editsOf(graphics) });
+    setBusy(null);
+    if (r.ok) {
+      setGraphics(null);
       onChange(r.data);
     } else onError(r.error);
   }
@@ -955,6 +989,7 @@ export function EditCard({
 
   function openLook() {
     setCardTiming(null);
+    setGraphics(null);
     setMoving(null);
     setEditing(null);
     setView("preview");
@@ -1023,7 +1058,8 @@ export function EditCard({
   const feedView = vertical && frame === "feed" && !moving && !cueDraft;
   const shownOutput = feedView ? feedOutput : latestOutput;
   const showRender = Boolean(shownOutput) && view !== "preview";
-  const timedProps = previewProps && timingDraft && "plan" in timingDraft ? { ...previewProps, creator: { style: "comparison" as const, comparison: timingDraft.plan } } : previewProps;
+  const retimedProps = previewProps && timingDraft && "plan" in timingDraft ? { ...previewProps, creator: { style: "comparison" as const, comparison: timingDraft.plan } } : previewProps;
+  const timedProps = retimedProps && graphicsResult && "plan" in graphicsResult ? { ...retimedProps, creator: graphicsResult.plan } : retimedProps;
   const framedProps = timedProps && feedView ? { ...timedProps, feed: true } : timedProps;
   const notes = edits.filter((e) => e.note);
 
@@ -1685,7 +1721,21 @@ export function EditCard({
                   </div>
                 </div>
               )}
-              <div className={moving || cardTiming ? "hidden" : "space-y-3"}>
+              {graphics && creatorPlan && (
+                <GraphicsPanel
+                  draft={graphics}
+                  setDraft={setGraphics}
+                  noun={graphicsNoun(creatorPlan)}
+                  error={graphicsError}
+                  busy={Boolean(busy)}
+                  onWatch={jump}
+                  onShow={still}
+                  now={() => playhead.current()}
+                  onSave={() => void saveGraphics()}
+                  onCancel={() => setGraphics(null)}
+                />
+              )}
+              <div className={moving || cardTiming || graphics ? "hidden" : "space-y-3"}>
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { label: "Style", value: STYLE_LABEL[latest.style] },
@@ -1866,6 +1916,16 @@ export function EditCard({
                       className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-100 hover:bg-cyan-500/20 hover:text-white"
                     >
                       🕑 Card timing
+                    </button>
+                  )}
+                  {!rendering && props && creatorPlan && graphicRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={startGraphics}
+                      disabled={Boolean(busy)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-100 hover:bg-cyan-500/20 hover:text-white"
+                    >
+                      ✎ Edit {graphicsNoun(creatorPlan).many}
                     </button>
                   )}
                   {!rendering && (
